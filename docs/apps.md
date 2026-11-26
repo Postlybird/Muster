@@ -61,6 +61,12 @@ It opens the demo (www.shifta.com.au until the switch-over; then set the reposit
 
 ## Getting them into the stores (after the company's D-U-N-S number)
 
+The D-U-N-S number came on 26/11/2026. What each store checks (their official pages, 26/11/2026):
+
+- **Apple** can find a new D-U-N-S number up to 2 business days after Dun & Bradstreet issues it. The person enrolling needs the authority to sign for the company (a director), an Apple Account with two-factor authentication and their legal first and last names, and a work email on the company's domain; the company needs a public, working website on that domain. Apple checks these, then emails the next steps, payment included (US$99 a year, shown in local currency).
+- **Google Play** needs the D-U-N-S number, with the legal name and address in the account's payments profile matching the Dun & Bradstreet record; the company's website, and the phone number the public would find for it (on its website or in that record); and a contact and developer email and phone, each checked with a one-time code. The closed test with 12 testers for 14 days applies to personal accounts made after 13/11/2023, not to organisation accounts.
+- **When:** sign up early, as the checks take time; submit the apps when shifts are about to start, as they open the live site and the reviewers need it working.
+
 The owner gets click-by-click steps for each, one at a time:
 
 1. **Apple Developer Program** as an organisation (US$99 a year), then the app in App Store Connect, an App Store Connect API key, and an Apple push key for Firebase.

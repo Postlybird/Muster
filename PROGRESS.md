@@ -482,7 +482,7 @@ _Last updated: 16/11/2026_
 - **Owner: photos of people for the home page.** Either allow the photo library in this environment (steps in our chat, 01/11/2026), and I'll pick free photos of people at work; or send me photos you have the rights to, like your own workers with their permission. Each person in the pictures (Laura, Jack, Priya, Daniel and Mei) then shows a photo instead of initials.
 - **Before opening each new state:** enter its public holidays (Admin → Rates → Public holidays) from the state's official list, and check its tickets in Admin → Catalogues → Tickets (who issues them, and whether they expire). The official state websites are blocked from our build environment, so we haven't loaded their holiday dates; we only have NSW's.
 - **Owner: before opening another state**, see "The next state after NSW" in `docs/launch-questions.md` (workers' compensation cover there, and a labour hire licence in QLD, VIC, SA and the ACT).
-- **Owner: email for support@shifta.com.au.** The site shows it, so mail to it needs to reach you: most domain sellers offer free email forwarding to your own inbox.
+- **Owner: email on shifta.com.au** (to decide, 26/11/2026). Apple's organisation enrolment needs a work email on the company's domain, the website asks people to email support@shifta.com.au, and replies to the app's emails go there too, so mail to the domain must reach you. Not VentraIP's free forwarding: its help page says turning it on replaces the domain's DNS settings, which would take the website and Shifta's emails offline. The choices and the recommendation: "Email on shifta.com.au" in `docs/launch-questions.md`.
 - **Try it:** sign up on the live site as a worker or a business, with test details only (in demo mode anyone with the outbox link can see the codes). Codes appear at `/dev/outbox`.
 - **Optional, any time:** turn on push notifications (Admin → Settings → Push notifications has the steps).
 - **Phase 2:** once you've looked over Phase 1, we'll propose the Phase 2 plan (brief §11: Stripe payments, the payroll provider's API, automated identity, police check and VEVO checks, in-app messages per shift, recurring jobs, smarter ranking and fuller reports) and wait for your OK before starting.
@@ -691,7 +691,7 @@ _Now, from anywhere (free, no company needed):_
 2. **Check "Shifta Pty Ltd" is free** on ASIC's register (a free search).
 3. ~~**Decide the recommendations** in `docs/launch-questions.md`~~: done 14/11/2026 ("yes to all").
 4. **The warehouse award's pay guide**, if warehouse work is to launch (see Next).
-5. **Small things:** a contact phone number (or email only), forwarding for support@shifta.com.au, and photos of people (optional).
+5. **Small things:** a contact phone number (or email only), an inbox for shifta.com.au (needed for Apple's enrolment too), and photos of people (optional).
 6. **Free accounts, any time:** Cloudflare Turnstile, and the ABN Lookup GUID if it hasn't come.
 
 Meanwhile we write the award questions for Fair Work's Employer Advisory Service (the documents were approved on 14/11/2026).
@@ -700,7 +700,7 @@ _Before launch, in this order (January 2027 in the first plan; the owner is now 
 
 1. ~~**Register the company** with ASIC~~: done 14/11/2026 (owner), ACN 704 151 360. Its name and ACN are in the business agreement, the casual contract and the privacy collection notice (version 1.1 of each), the privacy policy, the terms of use and the website's footer (15/11/2026).
 2. ~~**The company's ABN, GST (cash basis, decided 14/11/2026) and PAYG withholding**~~: done. ABN 93 704 151 360, active from 15/11/2026; GST and PAYG withholding registered on 16/11/2026 (owner), with the letters coming by post within 14 days. When they come, check GST is quarterly on the cash basis, and the start dates: if GST starts before 1 January 2027, a nil BAS for October to December is due by 28/02/2027. The live site starts with the ABN in "Our details on invoices".
-2a. **The D-U-N-S number** (free, about a week), which Apple and Google ask for: requested 14/11/2026 through Apple's D-U-N-S lookup; waiting for Dun & Bradstreet's email. Then the Apple Developer and Google Play accounts (`docs/apps.md`).
+2a. ~~**The D-U-N-S number**~~, which Apple and Google ask for: received 26/11/2026 (owner). Apple can find a new number up to 2 business days after Dun & Bradstreet issues it. Next, an inbox on shifta.com.au, as Apple needs a work email on the company's domain ("Email on shifta.com.au" in `docs/launch-questions.md`), then the Apple Developer and Google Play accounts (`docs/apps.md`).
 3. **A business bank account,** and cash for 2–3 weeks of wages.
 4. **Workers' compensation from icare** (required by law before anyone works); its rate for each work type goes into Admin.
 5. **A free ImmiAccount** with Home Affairs for the company, to check workers' visas in VEVO before their first shift (the law: nobody works without the right to).
@@ -743,6 +743,6 @@ _Launch:_
 - [x] `CRON_SECRET` made, added to Vercel and as a GitHub Actions secret (the same value). Scheduled jobs on since 30/10/2026.
 - [x] Domain shifta.com.au bought (30/10/2026).
 - [x] Domain connected in Vercel (01/11/2026): www.shifta.com.au is the main address and shifta.com.au leads to it. The DNS records are at VentraIP: an A record for shifta.com.au and a CNAME for www, as Vercel shows them; the NS records stay VentraIP's.
-- [ ] Email forwarding for support@shifta.com.au to your own inbox.
+- [ ] An inbox for shifta.com.au: support@, hello@ and a work address for Apple's enrolment ("Email on shifta.com.au" in `docs/launch-questions.md`).
 - [x] Keep the GitHub repository public (owner, 14/11/2026). Anyone can read the code and BRIEF.md, so nothing secret goes in them.
 - [ ] Optional: allow `ui.shadcn.com` and `abr.business.gov.au` in the cloud environment's network settings, so the shadcn CLI and the live ABN lookup work from the build container.
