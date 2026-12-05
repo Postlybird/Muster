@@ -482,6 +482,7 @@ _Last updated: 16/11/2026_
 - **Owner: photos of people for the home page.** Either allow the photo library in this environment (steps in our chat, 01/11/2026), and I'll pick free photos of people at work; or send me photos you have the rights to, like your own workers with their permission. Each person in the pictures (Laura, Jack, Priya, Daniel and Mei) then shows a photo instead of initials.
 - **Before opening each new state:** enter its public holidays (Admin → Rates → Public holidays) from the state's official list, and check its tickets in Admin → Catalogues → Tickets (who issues them, and whether they expire). The official state websites are blocked from our build environment, so we haven't loaded their holiday dates; we only have NSW's.
 - **Owner: before opening another state**, see "The next state after NSW" in `docs/launch-questions.md` (workers' compensation cover there, and a labour hire licence in QLD, VIC, SA and the ACT).
+- **Owner back in Sydney on 27/12/2026** (owner, 05/12/2026; the plan sent in chat that day). Before then, online: the email on shifta.com.au, Supabase's live project, the Google key, insurance quotes (icare and public liability), the payroll trial's questions, and an answer on the payment tiers. From 27/12: the business bank account, Vercel and the release, the insurance policies, payroll set-up, the margin, an ImmiAccount, the Long Service Corporation, and the award questions to Fair Work. Then opening for shifts: approve the first workers, open NSW, switch off the launch notice and email everyone. Government offices, insurers and banks slow down from 24/12 to early January.
 - **Owner: email on shifta.com.au** (to decide, 26/11/2026). Apple's organisation enrolment needs a work email on the company's domain, the website asks people to email support@shifta.com.au, and replies to the app's emails go there too, so mail to the domain must reach you. Not VentraIP's free forwarding: its help page says turning it on replaces the domain's DNS settings, which would take the website and Shifta's emails offline. The choices and the recommendation: "Email on shifta.com.au" in `docs/launch-questions.md`.
 - **Try it:** sign up on the live site as a worker or a business, with test details only (in demo mode anyone with the outbox link can see the codes). Codes appear at `/dev/outbox`.
 - **Optional, any time:** turn on push notifications (Admin → Settings → Push notifications has the steps).
@@ -738,7 +739,7 @@ _Launch:_
 
 - [x] Supabase organisation "Muster" and project `muster-dev` (Sydney region).
 - [x] GitHub Actions secrets: `SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_PASSWORD`, `SUPABASE_PROJECT_ID`, `SUPABASE_SECRET_KEY`.
-- [ ] ABN Lookup GUID requested at abr.business.gov.au. When it arrives, add `ABN_LOOKUP_GUID` to Vercel and to the cloud environment's variables.
+- [x] ABN Lookup GUID received 19/11/2026, kept in the owner's password manager. It goes into the live Vercel project as `ABN_LOOKUP_GUID`.
 - [x] Vercel project imported from GitHub, environment variables added (steps in README). Live at https://muster-two-mauve.vercel.app.
 - [x] `CRON_SECRET` made, added to Vercel and as a GitHub Actions secret (the same value). Scheduled jobs on since 30/10/2026.
 - [x] Domain shifta.com.au bought (30/10/2026).
