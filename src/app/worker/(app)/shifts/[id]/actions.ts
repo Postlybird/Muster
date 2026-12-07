@@ -11,6 +11,7 @@ import { failure, success, type ActionState } from "@/lib/forms";
 import { createClient } from "@/lib/supabase/server";
 import { acceptedUpload } from "@/lib/uploads";
 import {
+  flagWorkLimit,
   notifyAdminsSafety,
   notifyFirstApplicant,
   notifyIfFilled,
@@ -66,13 +67,21 @@ export async function takeShifts(
           p_note: note,
         });
   if (error) return saveFailed(error);
-  const results = (data ?? []).map((row) => row.result);
-  const outcome = takeOutcome(mode, results);
+  const rows = data ?? [];
+  const outcome = takeOutcome(
+    mode,
+    rows.map((row) => row.result),
+  );
   // On failure the page stays as it is, so they can read why.
   if (!outcome.ok) return failure(outcome.message);
   refresh(jobId);
-  if (mode === "auto") await notifyIfFilled(jobId);
-  else await notifyFirstApplicant(jobId);
+  if (mode === "auto") {
+    await notifyIfFilled(jobId);
+    const booked = rows
+      .filter((row) => row.result === "booked")
+      .map((row) => row.shift_id);
+    await flagWorkLimit(worker.id, jobId, booked);
+  } else await notifyFirstApplicant(jobId);
   return success(outcome.message);
 }
 

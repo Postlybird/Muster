@@ -112,7 +112,7 @@ export async function settleFlag(
   if (data) await followUp(outcome, data, note);
   revalidatePath("/admin/queues");
   revalidatePath(`/admin/queues/${flagId}`);
-  redirect("/admin/queues?settled=1");
+  redirect(`/admin/queues?settled=${outcome}`);
 }
 
 /**

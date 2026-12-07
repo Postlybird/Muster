@@ -354,19 +354,25 @@ async function alert(admin: Admin, booking: BookingAtRisk) {
     .eq("kind", "booking_at_risk")
     .eq("assignment_id", booking.assignmentId)
     .limit(1);
-  if (!flagged?.length) {
+  let flagId = flagged?.[0]?.id;
+  if (!flagId) {
     const { data: job } = await admin
       .from("jobs")
       .select("business_id")
       .eq("id", booking.jobId)
       .single();
-    await admin.from("admin_flags").insert({
-      kind: "booking_at_risk",
-      worker_id: booking.workerId,
-      business_id: job?.business_id ?? null,
-      assignment_id: booking.assignmentId,
-      summary: `Booked for ${booking.work} with ${booking.business} ${adminWhen}, but ${describe(booking.problems, ADMIN_PROBLEMS)}.`,
-    });
+    const { data: raised } = await admin
+      .from("admin_flags")
+      .insert({
+        kind: "booking_at_risk",
+        worker_id: booking.workerId,
+        business_id: job?.business_id ?? null,
+        assignment_id: booking.assignmentId,
+        summary: `Booked for ${booking.work} with ${booking.business} ${adminWhen}, but ${describe(booking.problems, ADMIN_PROBLEMS)}.`,
+      })
+      .select("id")
+      .single();
+    flagId = raised?.id;
   }
   await notify(
     "booking_at_risk",
@@ -392,7 +398,10 @@ async function alert(admin: Admin, booking: BookingAtRisk) {
       problem: describe(booking.problems, ADMIN_PROBLEMS),
     },
     {
-      url: `/admin/workers/${booking.workerId}`,
+      // The matter, where they decide; the worker's page if it wasn't saved.
+      url: flagId
+        ? `/admin/queues/${flagId}`
+        : `/admin/workers/${booking.workerId}`,
       dedupeKey: `admin_booking_at_risk:${booking.assignmentId}`,
     },
   );

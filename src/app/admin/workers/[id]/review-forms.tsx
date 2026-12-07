@@ -81,6 +81,8 @@ export type VevoDefaults = {
   conditions: string;
   workLimit: boolean;
   today: string;
+  /** The bridging_visa_recheck_months setting. */
+  bridgingRecheckMonths: number;
 };
 
 function VevoFields({
@@ -176,7 +178,7 @@ function VevoFields({
       <FormField
         id="next_check_due"
         label="Next VEVO check"
-        hint="Leave blank to use the visa expiry, or 3 months for a bridging visa with no end date."
+        hint={`Leave blank to use the visa expiry, or ${defaults.bridgingRecheckMonths} ${defaults.bridgingRecheckMonths === 1 ? "month" : "months"} for a bridging visa with no end date.`}
         error={errors?.next_check_due}
       >
         {(props) => (

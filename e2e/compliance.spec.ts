@@ -130,17 +130,27 @@ test("tickets are warned about, then expire, and a booking that needs them is fl
     (
       await service
         .from("admin_flags")
-        .select("summary")
+        .select("id, summary")
         .eq("kind", "booking_at_risk")
         .eq("assignment_id", booking!.id)
     ).data ?? [];
-  expect(await flags()).toEqual([
-    {
-      summary: expect.stringMatching(
-        /^Booked for Restoration technician with Harbour Restoration on .+, but a ticket the job needs expires before then\.$/,
-      ),
-    },
-  ]);
+  const [flag] = await flags();
+  expect(flag).toEqual({
+    id: expect.any(String),
+    summary: expect.stringMatching(
+      /^Booked for Restoration technician with Harbour Restoration on .+, but a ticket the job needs expires before then\.$/,
+    ),
+  });
+  // Admins are emailed a link to the matter, where they decide.
+  const { data: alerts } = await service
+    .from("notifications")
+    .select("url")
+    .eq("template", "admin_booking_at_risk")
+    .like("dedupe_key", `admin_booking_at_risk:${booking!.id}:%`);
+  expect(alerts?.length).toBeGreaterThan(0);
+  for (const alert of alerts ?? []) {
+    expect(alert.url).toBe(`/admin/queues/${flag!.id}`);
+  }
 
   // Expired yesterday: marked expired and he's told. The booking was
   // already flagged, so nobody hears about it twice.

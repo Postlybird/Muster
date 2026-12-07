@@ -94,6 +94,20 @@ export function outcomesFor(kind: string): OutcomeChoice[] {
   }
 }
 
+/** What the queues say once a matter is settled: who we told, if anyone. */
+export function settledMessage(outcome: string): string {
+  switch (outcome) {
+    case "remove":
+      return "Settled. We've told the worker and the business.";
+    case "no_show":
+    case "excuse":
+    case "lift":
+      return "Settled. We've told the worker.";
+    default:
+      return "Settled.";
+  }
+}
+
 /** The outcome an admin chose, if it's one open for this kind of matter. */
 export function chosenOutcome(
   kind: string,

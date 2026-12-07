@@ -7,6 +7,7 @@ import { pickOutcome } from "@/domain/bookings";
 import { failure, success, type ActionState } from "@/lib/forms";
 import { createClient } from "@/lib/supabase/server";
 import {
+  flagWorkLimit,
   notifyBooked,
   notifyNoShow,
   notifyShiftsCancelled,
@@ -115,7 +116,10 @@ export async function pickApplicant(
   const booked = rows
     .filter((row) => row.result === "booked")
     .map((row) => row.shift_id);
-  if (booked.length > 0) await notifyBooked(workerId, jobId, booked);
+  if (booked.length > 0) {
+    await notifyBooked(workerId, jobId, booked);
+    await flagWorkLimit(workerId, jobId, booked);
+  }
   revalidatePath(`/business/jobs/${jobId}`);
   revalidatePath("/business");
   return outcome.ok ? success(outcome.message) : failure(outcome.message);

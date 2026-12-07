@@ -333,6 +333,8 @@ export default async function WorkerReviewPage({
                     conditions: rights.visa_conditions ?? "",
                     workLimit: rights.work_limit_flag,
                     today,
+                    bridgingRecheckMonths:
+                      settings.bridging_visa_recheck_months,
                   }}
                 />
               ) : null}

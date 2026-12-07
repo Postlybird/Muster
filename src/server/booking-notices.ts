@@ -1,8 +1,9 @@
 import "server-only";
 
-import { formatDayShort, formatTime, zoneOf } from "@/lib/format";
+import { formatDayShort, formatTime, zoneNote, zoneOf } from "@/lib/format";
 import { shiftSummary } from "@/lib/job-format";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { workerName } from "@/lib/timesheet-format";
 
 import { notify, notifyAdmins } from "./notifications";
 
@@ -18,13 +19,14 @@ async function jobFacts(jobId: string) {
   const { data } = await admin
     .from("jobs")
     .select(
-      "id, posted_by, categories(name), sites(name, suburb, state), businesses(trading_name, legal_name), shifts(id, starts_at, ends_at, status)",
+      "id, posted_by, business_id, categories(name), sites(name, suburb, state), businesses(trading_name, legal_name), shifts(id, starts_at, ends_at, status)",
     )
     .eq("id", jobId)
     .maybeSingle();
   if (!data) return null;
   return {
     postedBy: data.posted_by,
+    businessId: data.business_id,
     category: data.categories?.name ?? "Work",
     site: data.sites?.name ?? "your site",
     suburb: data.sites?.suburb ?? "",
@@ -74,6 +76,68 @@ export async function notifyBooked(
       shifts: shiftSummary(booked, job.timeZone),
     },
     { url: `/worker/shifts/${jobId}`, urgent: soon(booked) },
+  );
+}
+
+/**
+ * When a worker whose visa limits their hours is booked, puts a "Visa work
+ * limit" matter in the queues and emails admins, so someone checks the
+ * booking keeps them within it (brief §4.4: flagged, not worked out, in v1).
+ */
+export async function flagWorkLimit(
+  workerId: string,
+  jobId: string,
+  shiftIds: readonly string[],
+) {
+  if (shiftIds.length === 0) return;
+  const admin = createAdminClient();
+  const { data: worker } = await admin
+    .from("workers")
+    .select(
+      "preferred_name, legal_first_name, legal_last_name, work_rights(work_limit_flag)",
+    )
+    .eq("id", workerId)
+    .single();
+  if (!worker?.work_rights?.work_limit_flag) return;
+  const job = await jobFacts(jobId);
+  if (!job) return;
+  const booked = job.shifts
+    .filter((s) => shiftIds.includes(s.id))
+    .sort((a, b) => a.starts_at.localeCompare(b.starts_at));
+  if (booked.length === 0) return;
+  const { data: first } = await admin
+    .from("assignments")
+    .select("id")
+    .eq("shift_id", booked[0]!.id)
+    .eq("worker_id", workerId)
+    .eq("status", "confirmed")
+    .maybeSingle();
+  // Our team works across states, so they're told which time it is.
+  const when = `${shiftSummary(booked, job.timeZone)}${zoneNote(job.timeZone)}`;
+  const { data: flag } = await admin
+    .from("admin_flags")
+    .insert({
+      kind: "work_limit",
+      worker_id: workerId,
+      business_id: job.businessId,
+      assignment_id: first?.id ?? null,
+      summary: `Booked for ${job.category} with ${job.business}: ${when}. Their visa limits their hours, so check this keeps them within it.`,
+    })
+    .select("id")
+    .single();
+  await notifyAdmins(
+    "admin_work_limit",
+    {
+      worker: workerName(worker),
+      work: job.category,
+      business: job.business,
+      when,
+    },
+    {
+      url: flag ? `/admin/queues/${flag.id}` : `/admin/workers/${workerId}`,
+      // Straight away if it starts within a day, so there's time to act.
+      urgent: soon(booked),
+    },
   );
 }
 

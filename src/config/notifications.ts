@@ -83,7 +83,7 @@ export const NOTIFICATION_CATEGORIES: Record<
   },
   checks: {
     label: "Checks",
-    help: "Bookings that no longer pass the rules, VEVO re-checks due, and each week's pay run to check.",
+    help: "Bookings that no longer pass the rules, workers whose visa limits their hours being booked, VEVO re-checks due, and each week's pay run to check.",
     critical: true,
   },
 };
@@ -825,7 +825,21 @@ export const TEMPLATES = {
       problem: "a ticket the job needs expires before then",
     },
     title: "Booking at risk: {{worker}} for {{business}}",
-    body: "{{worker}} is booked for {{work}} with {{business}} {{when}}, but {{problem}}.\n\nDecide whether the booking can go ahead, and tell the business if not: {{link}}",
+    body: "{{worker}} is booked for {{work}} with {{business}} {{when}}, but {{problem}}.\n\nDecide in the queues whether the booking can go ahead. If you take them off the shift, we tell the business: {{link}}",
+  }),
+  admin_work_limit: define({
+    audience: "admin",
+    category: "checks",
+    label: "Visa work limit",
+    when: "A worker whose visa limits their hours is booked (to every admin).",
+    values: {
+      worker: "Kenji Tanaka",
+      work: "Restoration technician",
+      business: "Harbour Restoration",
+      when: "Wed 4 Nov, 7:00 am – 3:00 pm",
+    },
+    title: "Visa work limit: {{worker}} booked with {{business}}",
+    body: "{{worker}} is booked for {{work}} with {{business}}: {{when}}. Their visa limits their hours, so check this keeps them within it and record what you found: {{link}}",
   }),
   vevo_recheck_due: define({
     audience: "admin",

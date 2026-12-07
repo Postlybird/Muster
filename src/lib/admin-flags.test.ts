@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { chosenOutcome, outcomesFor } from "./admin-flags";
+import { chosenOutcome, outcomesFor, settledMessage } from "./admin-flags";
 
 describe("settling matters in the queues", () => {
   it("offers the decisions that suit each kind", () => {
@@ -21,5 +21,15 @@ describe("settling matters in the queues", () => {
     expect(chosenOutcome("no_show", "")).toBeUndefined();
     // With one choice there's nothing to pick.
     expect(chosenOutcome("outside_site", "")).toBe("resolve");
+  });
+
+  it("says who was told only when someone was", () => {
+    expect(settledMessage("remove")).toBe(
+      "Settled. We've told the worker and the business.",
+    );
+    expect(settledMessage("lift")).toBe("Settled. We've told the worker.");
+    expect(settledMessage("keep")).toBe("Settled.");
+    expect(settledMessage("arrived")).toBe("Settled.");
+    expect(settledMessage("resolve")).toBe("Settled.");
   });
 });

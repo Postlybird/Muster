@@ -13,9 +13,10 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { FLAG_KINDS } from "@/lib/admin-flags";
+import { FLAG_KINDS, settledMessage } from "@/lib/admin-flags";
 import { requireAdmin } from "@/lib/auth";
 import { formatDateTime, formatDayShort, zoneOf } from "@/lib/format";
+import { textParam } from "@/lib/search-params";
 import { createClient } from "@/lib/supabase/server";
 import { workerName } from "@/lib/timesheet-format";
 
@@ -29,7 +30,9 @@ export default async function QueuesPage({
   searchParams,
 }: PageProps<"/admin/queues">) {
   await requireAdmin();
-  const { resolved, settled: justSettled } = await searchParams;
+  const params = await searchParams;
+  const resolved = textParam(params, "resolved");
+  const justSettled = textParam(params, "settled");
   const supabase = await createClient();
   const [{ data: queries }, { data: flags }, { data: settled }] =
     await Promise.all([
@@ -76,9 +79,7 @@ export default async function QueuesPage({
       ) : null}
       {justSettled ? (
         <Alert variant="success">
-          <AlertDescription>
-            Settled. Anyone affected has been told.
-          </AlertDescription>
+          <AlertDescription>{settledMessage(justSettled)}</AlertDescription>
         </Alert>
       ) : null}
 

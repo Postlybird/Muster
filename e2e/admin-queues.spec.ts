@@ -121,7 +121,10 @@ test("an admin takes a worker off a booking at risk, and the shift is offered ag
     .fill("your white card expires the day before");
   await page.getByRole("button", { name: "Settle it" }).click();
 
-  await expect(page).toHaveURL(/\/admin\/queues\?settled=1$/);
+  await expect(page).toHaveURL(/\/admin\/queues\?settled=remove$/);
+  await expect(
+    page.getByText("Settled. We've told the worker and the business."),
+  ).toBeVisible();
   await expect(
     page
       .getByRole("region", { name: "Recently settled" })
@@ -180,7 +183,9 @@ test("an admin settles a possible no-show: they were there", async ({
     .getByLabel("What was decided, and why")
     .fill("Supervisor confirmed by phone");
   await page.getByRole("button", { name: "Settle it" }).click();
-  await expect(page).toHaveURL(/\/admin\/queues\?settled=1$/);
+  await expect(page).toHaveURL(/\/admin\/queues\?settled=arrived$/);
+  // Nobody is messaged, so the banner doesn't say anyone was told.
+  await expect(page.getByText("Settled.", { exact: true })).toBeVisible();
 
   const { data: arrival } = await serviceClient()
     .from("attendance_events")
@@ -244,7 +249,8 @@ test("an admin reviews a worker on hold: their bookings, then lifting the hold",
     .getByLabel("What was decided, and why")
     .fill("Talked it through. Both were family emergencies.");
   await page.getByRole("button", { name: "Settle it" }).click();
-  await expect(page).toHaveURL(/\/admin\/queues\?settled=1$/);
+  await expect(page).toHaveURL(/\/admin\/queues\?settled=lift$/);
+  await expect(page.getByText("Settled. We've told the worker.")).toBeVisible();
 
   const { data: worker } = await service
     .from("workers")
@@ -258,4 +264,88 @@ test("an admin reviews a worker on hold: their bookings, then lifting the hold",
   expect(await messages(booking.workerId, "removed_from_shift", since)).toEqual(
     [expect.stringContaining("Your account is on hold.")],
   );
+});
+
+test("a worker whose visa limits their hours takes a shift, and admins are asked to check", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const since = new Date().toISOString();
+  const service = serviceClient();
+  const job = await postTestJob({
+    business: "Westside Cleaning",
+    site: "Blacktown office tower",
+    category: "Commercial cleaner",
+    fillMode: "auto",
+  });
+  posted.push(job.jobId);
+  const { data: worker } = await service
+    .from("workers")
+    .select("id, work_rights(work_limit_flag)")
+    .eq("legal_first_name", "Hannah")
+    .eq("legal_last_name", "Schmidt")
+    .single();
+  const { work_limit_flag: limited } = worker!.work_rights as unknown as {
+    work_limit_flag: boolean;
+  };
+  await service
+    .from("work_rights")
+    .update({ work_limit_flag: true })
+    .eq("worker_id", worker!.id);
+  undo.push(() =>
+    service
+      .from("work_rights")
+      .update({ work_limit_flag: limited })
+      .eq("worker_id", worker!.id),
+  );
+
+  await signInAsDemo(page, "Hannah Schmidt");
+  await page.goto(`/worker/shifts/${job.jobId}`);
+  await page.getByRole("button", { name: "Accept this shift" }).click();
+  await expect(
+    page.getByRole("heading", { name: "You're booked on 1 shift" }),
+  ).toBeVisible();
+
+  const { data: flags } = await service
+    .from("admin_flags")
+    .select("id, summary, business_id, assignments(shift_id)")
+    .eq("kind", "work_limit")
+    .eq("worker_id", worker!.id)
+    .gte("created_at", since);
+  expect(flags).toHaveLength(1);
+  const flag = flags![0]!;
+  raised.push(flag.id);
+  expect(flag.summary).toMatch(
+    /^Booked for Commercial cleaner with Westside Cleaning: .+\. Their visa limits their hours, so check this keeps them within it\.$/,
+  );
+  expect(flag.assignments).toEqual({ shift_id: job.shiftId });
+  // Every admin is emailed, with a link to the matter.
+  const { data: emails } = await service
+    .from("dev_outbox")
+    .select("recipient, subject, body")
+    .eq("channel", "email")
+    .gte("created_at", since)
+    .eq(
+      "subject",
+      "Visa work limit: Hannah Schmidt booked with Westside Cleaning",
+    );
+  expect(emails?.map((email) => email.recipient).sort()).toEqual([
+    "alex.morgan@demo.test",
+    "priya.shah@demo.test",
+  ]);
+  expect(emails![0]!.body).toContain(`/admin/queues/${flag.id}`);
+
+  // An admin checks their hours and records it. Nobody else is messaged.
+  await page.context().clearCookies();
+  await openMatter(page, flag.id);
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Visa work limit" }),
+  ).toBeVisible();
+  await expectAccessible(page);
+  await page
+    .getByLabel("What was decided, and why")
+    .fill("12 hours booked that fortnight, within the 48.");
+  await page.getByRole("button", { name: "Settle it" }).click();
+  await expect(page).toHaveURL(/\/admin\/queues\?settled=resolve$/);
+  await expect(page.getByText("Settled.", { exact: true })).toBeVisible();
 });
