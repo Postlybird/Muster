@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 07/12/2026_
+_Last updated: 08/12/2026_
 
 ## Status
 
@@ -486,6 +486,7 @@ _Last updated: 07/12/2026_
 - **Owner back in Sydney on 27/12/2026** (owner, 05/12/2026). The plan, with the marketing, sales outreach and cash-flow work, is kept in the owner's private "Shifta marketing campaign strategy" doc on claude.ai (07/12/2026); its business lists and figures stay out of this public repository. Before then, online: the email on shifta.com.au, Supabase's live project, the Google key, insurance quotes (icare and public liability), the payroll trial's questions, and an answer on the payment tiers. From 27/12: the business bank account, Vercel and the release, the insurance policies, payroll set-up, the margin, an ImmiAccount, the Long Service Corporation, and the award questions to Fair Work. Then opening for shifts: approve the first workers, open NSW, switch off the launch notice and email everyone. Government offices, insurers and banks slow down from 24/12 to early January.
 - **Monthly check** (07/12/2026, the owner's go-ahead on the recommendations): a scheduled task on claude.ai, on the 2nd of each month at 10:17 Sydney time, checks Fair Work's pay guides for the four awards and labour hire licensing news, and sends the owner a phone notification with anything that changed. It changes no files.
 - **Owner: email on shifta.com.au** (to decide, 26/11/2026). Apple's organisation enrolment needs a work email on the company's domain, the website asks people to email support@shifta.com.au, and replies to the app's emails go there too, so mail to the domain must reach you. Not VentraIP's free forwarding: its help page says turning it on replaces the domain's DNS settings, which would take the website and Shifta's emails offline. The choices and the recommendation: "Email on shifta.com.au" in `docs/launch-questions.md`.
+- **Owner: Codex as a second reviewer** (to decide, 08/12/2026). The choices and the recommendation: "A second reviewer: Codex" in `docs/launch-questions.md`.
 - **Try it:** sign up on the live site as a worker or a business, with test details only (in demo mode anyone with the outbox link can see the codes). Codes appear at `/dev/outbox`.
 - **Optional, any time:** turn on push notifications (Admin → Settings → Push notifications has the steps).
 - **Phase 2:** once you've looked over Phase 1, we'll propose the Phase 2 plan (brief §11: Stripe payments, the payroll provider's API, automated identity, police check and VEVO checks, in-app messages per shift, recurring jobs, smarter ranking and fuller reports) and wait for your OK before starting.
