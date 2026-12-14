@@ -319,7 +319,8 @@ test("a worker whose visa limits their hours takes a shift, and admins are asked
     /^Booked for Commercial cleaner with Westside Cleaning: .+\. Their visa limits their hours, so check this keeps them within it\.$/,
   );
   expect(flag.assignments).toEqual({ shift_id: job.shiftId });
-  // Every admin is emailed, with a link to the matter.
+  // Every admin is emailed, with a link to the matter. Other tests add admins
+  // of their own (admin-mfa.spec.ts), so check the demo ones.
   const { data: emails } = await service
     .from("dev_outbox")
     .select("recipient, subject, body")
@@ -329,11 +330,14 @@ test("a worker whose visa limits their hours takes a shift, and admins are asked
       "subject",
       "Visa work limit: Hannah Schmidt booked with Westside Cleaning",
     );
-  expect(emails?.map((email) => email.recipient).sort()).toEqual([
+  const toDemo = emails!.filter((email) =>
+    email.recipient.endsWith("@demo.test"),
+  );
+  expect(toDemo.map((email) => email.recipient).sort()).toEqual([
     "alex.morgan@demo.test",
     "priya.shah@demo.test",
   ]);
-  expect(emails![0]!.body).toContain(`/admin/queues/${flag.id}`);
+  expect(toDemo[0]!.body).toContain(`/admin/queues/${flag.id}`);
 
   // An admin checks their hours and records it. Nobody else is messaged.
   await page.context().clearCookies();
