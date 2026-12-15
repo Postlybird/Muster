@@ -69,7 +69,7 @@ test("an admin sees who has looked at a worker's records", async ({ page }) => {
       .getByRole("region", { name: /entr(y|ies)$/ })
       .getByRole("row")
       .nth(1),
-  ).toContainText("Viewed documents: Worker details");
+  ).toContainText("Viewed: Worker details");
   await expectAccessible(page);
 
   await page
