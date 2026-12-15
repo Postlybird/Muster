@@ -15,7 +15,7 @@ The owner said go on 16/11/2026, then brought the switch-over forward from Janua
 | Service | What it's for | What we need from it |
 |---|---|---|
 | Twilio | Texts: mobile codes, call-outs, reminders | Account SID, auth token, and a Messaging Service whose sender is the registered sender name "Shifta" (ACMA Sender ID Register, through Twilio, with the ABN). In its messaging settings: texts to Australia only (geo permissions), and SMS pumping protection on |
-| Resend | Every email, sign-in codes included | The domain shifta.com.au verified (Resend's DNS records at VentraIP, named `send` and `resend._domainkey`, beside Google's mail records; the SPF record on shifta.com.au itself stays Google's), an API key, and the from address (like hello@shifta.com.au) |
+| Resend | Every email, sign-in codes included | The domain shifta.com.au verified (Resend's DNS records at VentraIP, named `send`, `rsend` and `resend._domainkey`, beside Google's mail records; the SPF record on shifta.com.au itself stays Google's), an API key, and the from address (like hello@shifta.com.au) |
 | Google Cloud | Address search (Places API (New)) | An API key limited to the Places API (New), with billing on, a daily cap on Places requests (Quotas) and a budget alert, so a flood of searches can't run up the bill |
 | Cloudflare Turnstile | The bot check on sign-in and register | A widget for www.shifta.com.au: site key and secret key |
 | ABN Lookup | Checking businesses' ABNs | The GUID from abr.business.gov.au |
