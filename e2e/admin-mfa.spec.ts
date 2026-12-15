@@ -11,10 +11,12 @@ import {
 async function signInByEmail(page: Page, email: string) {
   await page.goto("/login?as=business");
   await page.getByLabel("Email address").fill(email);
+  // Only a code sent now: signing in again, the last one is still there.
+  const sentAfter = new Date();
   await page.getByRole("button", { name: "Email me a code" }).click();
   await page
     .getByLabel("6-digit code")
-    .fill(await readCodeFromOutbox(page, email));
+    .fill(await readCodeFromOutbox(page, email, { sentAfter }));
   await page.getByRole("button", { name: "Sign in" }).click();
 }
 
@@ -58,6 +60,11 @@ test("admins need an authenticator app as well as their email", async ({
   await expect(
     page.getByRole("link", { name: "Restoration technician" }),
   ).toBeVisible();
+  // Admin → Team lists them, with their app set up.
+  await page.goto("/admin/team");
+  const me = page.getByRole("row").filter({ hasText: email });
+  await expect(me).toContainText("Test Admin (you)");
+  await expect(me.getByText("Set up", { exact: true })).toBeVisible();
 
   // Next time: just the code. Codes can't be reused, so use the next one.
   await page.context().clearCookies();

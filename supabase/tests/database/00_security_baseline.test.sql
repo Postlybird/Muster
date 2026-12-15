@@ -37,10 +37,10 @@ select is(
     where n.nspname = 'public'
       and p.prosecdef
       and not exists (
-        select 1 from unnest(coalesce(p.proconfig, '{}')) c where c like 'search_path=%'
+        select 1 from unnest(coalesce(p.proconfig, '{}')) c where c = 'search_path=""'
       )),
   null,
-  'every SECURITY DEFINER function pins its search_path'
+  'every SECURITY DEFINER function sets an empty search_path'
 );
 
 select is(

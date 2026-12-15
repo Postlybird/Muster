@@ -136,6 +136,13 @@ test("a worker reports a safety issue and admins hear straight away", async ({
   await page
     .getByLabel("What's wrong?")
     .fill("Water pooling under a live power board on level 3.");
+  await page.locator("#photo").setInputFiles("scripts/seed/assets/photo-1.png");
+  await expect(
+    page
+      .locator("#photo")
+      .locator("..")
+      .getByText(/^Uploaded/),
+  ).toBeVisible();
   await page.getByRole("button", { name: "Send to our team" }).click();
   await expect(
     page.getByText(/We've told our team about the safety issue/),
@@ -148,6 +155,26 @@ test("a worker reports a safety issue and admins hear straight away", async ({
     .gte("created_at", since)
     .like("subject", "Safety issue at Blacktown office tower%");
   expect(emails?.length).toBeGreaterThan(0);
+
+  // Our team sees the photo, and viewing it is in the audit log (brief §4.9).
+  const { data: flag } = await serviceClient()
+    .from("admin_flags")
+    .select("id")
+    .eq("kind", "safety")
+    .eq("assignment_id", (await assignmentOf(shift.shiftId, shift.workerId))!)
+    .single();
+  await page.context().clearCookies();
+  await signInAsDemo(page, "Alex Morgan");
+  await page.goto(`/admin/queues/${flag!.id}`);
+  await expect(page.getByRole("img", { name: "Photo 1" })).toBeVisible();
+  await page.goto("/admin/audit?table=safety_reports&kind=views");
+  await expect(
+    page
+      .getByRole("row")
+      .filter({ hasText: "Viewed safety photos: Safety report" })
+      .filter({ hasText: "Priya Patel" })
+      .first(),
+  ).toBeVisible();
 });
 
 test("the business hears when someone hasn't clocked in, and can confirm they're there", async ({

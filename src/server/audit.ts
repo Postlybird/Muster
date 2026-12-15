@@ -10,6 +10,9 @@ import { requestClientInfo } from "./request";
  * §4.9: who viewed, changed or verified any worker document or personal
  * record). Changes to rows are logged by database triggers; this is for
  * views and actions outside the database.
+ *
+ * Returns whether the entry was written. A view of a personal record, file
+ * or export is logged before anything is shown, and not shown if it wasn't.
  */
 export async function logAccess(
   action: string,
@@ -17,7 +20,7 @@ export async function logAccess(
   recordId: string,
   subjectProfileId: string | null,
   context: Record<string, Json> = {},
-): Promise<void> {
+): Promise<boolean> {
   const supabase = await createClient();
   const { ip, userAgent } = await requestClientInfo();
   const { error } = await supabase.rpc("log_access_event", {
@@ -29,5 +32,9 @@ export async function logAccess(
     p_ip: ip && /^[0-9a-fA-F:.]+$/.test(ip) ? ip : undefined,
     p_user_agent: userAgent?.slice(0, 500) ?? undefined,
   });
-  if (error) console.error("Couldn't write the access log", error);
+  if (error) {
+    console.error("Couldn't write the access log", error);
+    return false;
+  }
+  return true;
 }

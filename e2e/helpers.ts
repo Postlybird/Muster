@@ -373,7 +373,13 @@ export async function createPendingWorker(
       ),
     });
   }
-  return { workerId, email, mobile, name: `Pat ${lastName}` };
+  return {
+    workerId,
+    profileId: created.user.id,
+    email,
+    mobile,
+    name: `Pat ${lastName}`,
+  };
 }
 
 /** A random ABN with a valid checksum (the demo register accepts any). */

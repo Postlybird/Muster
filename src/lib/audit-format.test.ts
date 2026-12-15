@@ -12,8 +12,10 @@ describe("the audit log in plain words", () => {
     expect(recordLabel("worker_credentials")).toBe("Ticket");
     expect(recordLabel("mystery_things")).toBe("Mystery things");
     expect(actionLabel("update")).toBe("Changed");
+    expect(actionLabel("view_worker")).toBe("Viewed");
     expect(actionLabel("view_documents")).toBe("Viewed documents");
-    expect(actionLabel("export_payroll")).toBe("Export payroll");
+    expect(actionLabel("export_payroll")).toBe("Downloaded payroll file");
+    expect(actionLabel("announce_launch")).toBe("Announce launch");
   });
 
   it("says who did it", () => {

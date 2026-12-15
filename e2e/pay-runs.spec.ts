@@ -169,6 +169,19 @@ test("an admin runs the week's pay and invoices, and the business sees its invoi
   expect(readFileSync((await csv.path())!, "utf8")).toContain(
     `"Al-Sayed, Fatima",${formatCalendarDate(day)},10:00,14:00,0,`,
   );
+  // The download is in the audit log, with its week (brief §4.9).
+  const audit = await page.context().newPage();
+  await audit.goto("/admin/audit?table=pay_runs&kind=views");
+  await expect(
+    audit
+      .getByRole("row")
+      .filter({ hasText: "Downloaded payroll file: Pay run" })
+      .filter({
+        hasText: `week: ${formatCalendarDate(week.start)} to ${formatCalendarDate(week.end)}`,
+      })
+      .first(),
+  ).toBeVisible();
+  await audit.close();
 
   // Westside's invoice: its PDF, then the payment arrives.
   const invoice = page

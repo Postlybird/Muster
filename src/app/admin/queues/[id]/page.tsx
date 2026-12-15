@@ -89,10 +89,22 @@ export default async function FlagPage({
         : Promise.resolve({ data: null }),
     ]);
 
-  // Safety photos are the worker's, so viewing them is logged (brief §4.9).
+  // Safety photos are the worker's, so viewing them is logged first (brief
+  // §4.9); if it can't be, they stay hidden.
   const photos: { url: string | null; label: string }[] = [];
+  let photosHidden = false;
   for (const report of reports ?? []) {
     if (report.photo_paths.length === 0) continue;
+    const logged = await logAccess(
+      "view_safety_photos",
+      "safety_reports",
+      report.id,
+      worker?.profile_id ?? null,
+    );
+    if (!logged) {
+      photosHidden = true;
+      continue;
+    }
     const { data: signed } = await supabase.storage
       .from("safety-photos")
       .createSignedUrls(report.photo_paths, 300);
@@ -102,12 +114,6 @@ export default async function FlagPage({
         label: `Photo ${photos.length + 1}`,
       });
     }
-    await logAccess(
-      "view_safety_photos",
-      "safety_reports",
-      report.id,
-      worker?.profile_id ?? null,
-    );
   }
 
   const open = flag.status === "open";
@@ -219,6 +225,12 @@ export default async function FlagPage({
                 />
               ))}
             </div>
+          ) : null}
+          {photosHidden ? (
+            <p className="text-sm text-destructive">
+              We couldn&apos;t record that you viewed the photos, so
+              they&apos;re hidden. Try again in a moment.
+            </p>
           ) : null}
         </Section>
       ) : null}

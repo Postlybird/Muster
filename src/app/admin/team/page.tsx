@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/table";
 import { requireAdmin } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { createClient } from "@/lib/supabase/server";
 
 import { resetAuthenticator } from "./actions";
 
@@ -21,8 +22,11 @@ export const metadata: Metadata = { title: "Admin team" };
 
 export default async function AdminTeamPage() {
   const me = await requireAdmin();
+  // Names and emails with the admin's own access; the secret key only for
+  // whether each has an authenticator app, which only Supabase Auth knows.
+  const supabase = await createClient();
   const admin = createAdminClient();
-  const { data: admins } = await admin
+  const { data: admins } = await supabase
     .from("profiles")
     .select("id, full_name, email")
     .eq("role", "admin")

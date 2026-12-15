@@ -40,8 +40,12 @@ const ACTION_LABELS: Readonly<Record<string, string>> = {
   insert: "Added",
   update: "Changed",
   delete: "Removed",
+  // Opening a worker's record, with any files it showed (15/12/2026).
+  view_worker: "Viewed",
+  // Before 15/12/2026, a worker's record was logged only when it had files.
   view_documents: "Viewed documents",
   view_safety_photos: "Viewed safety photos",
+  export_payroll: "Downloaded payroll file",
 };
 
 function sentence(code: string): string {

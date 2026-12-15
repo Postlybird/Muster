@@ -99,37 +99,59 @@ export default async function WorkerReviewPage({
     getAllSettings(),
   ]);
 
-  // Short-lived links to the files on this page; viewing them is logged.
-  const viewed: string[] = [];
-  async function link(bucket: Bucket, path: string | null, what: string) {
+  // Opening a worker's record is logged before anything on it is shown
+  // (brief §4.9), naming the files it shows. If the log can't be written,
+  // the record stays hidden.
+  const documents = [
+    worker.photo_path && "photo",
+    rights?.evidence_path && "citizenship evidence",
+    identity?.document_path && "photo ID",
+    identity?.selfie_path && "selfie",
+    ...(tickets ?? [])
+      .filter((t) => t.document_path)
+      .map((t) => t.credential_types?.name ?? "ticket"),
+  ].filter((what): what is string => Boolean(what));
+  const logged = await logAccess(
+    "view_worker",
+    "workers",
+    worker.id,
+    worker.profile_id,
+    documents.length > 0 ? { documents } : {},
+  );
+  if (!logged) {
+    return (
+      <Alert variant="destructive">
+        <AlertDescription>
+          We couldn&apos;t record that you opened this worker&apos;s record, so
+          it&apos;s hidden. Try again in a moment.
+        </AlertDescription>
+      </Alert>
+    );
+  }
+
+  // Short-lived links to the files, made once the view is logged.
+  async function link(bucket: Bucket, path: string | null) {
     if (!path) return null;
     const { data } = await supabase.storage
       .from(bucket)
       .createSignedUrl(path, 300);
-    if (data?.signedUrl) viewed.push(what);
     return data?.signedUrl ?? null;
   }
   const [photoUrl, evidenceUrl, idUrl, selfieUrl, ticketUrls] =
     await Promise.all([
-      link("worker-photos", worker.photo_path, "photo"),
-      link("identity", rights?.evidence_path ?? null, "citizenship evidence"),
-      link("identity", identity?.document_path ?? null, "photo ID"),
-      link("identity", identity?.selfie_path ?? null, "selfie"),
+      link("worker-photos", worker.photo_path),
+      link("identity", rights?.evidence_path ?? null),
+      link("identity", identity?.document_path ?? null),
+      link("identity", identity?.selfie_path ?? null),
       Promise.all(
         (tickets ?? []).map((t) =>
           link(
             credentialBucket(t.credential_types?.kind ?? "ticket"),
             t.document_path,
-            t.credential_types?.name ?? "ticket",
           ),
         ),
       ),
     ]);
-  if (viewed.length > 0) {
-    await logAccess("view_documents", "workers", worker.id, worker.profile_id, {
-      documents: viewed,
-    });
-  }
 
   const today = sydneyDateKey(new Date());
   const legalName = [worker.legal_first_name, worker.legal_last_name]

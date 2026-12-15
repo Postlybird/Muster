@@ -1,10 +1,14 @@
 import { getPayrollExporter } from "@/adapters/payroll";
+import { formatCalendarDate } from "@/lib/format";
 import { payrollLines } from "@/lib/pay-runs";
 import { createClient } from "@/lib/supabase/server";
+import { logAccess } from "@/server/audit";
 
 /**
  * The run's payroll file (brief §4.8) for the payroll provider's timesheet
- * import. Only admins can read a run's lines (row level security).
+ * import. Only admins can read a run's lines (row level security). It holds
+ * every worker's pay for the week, so each download is logged first (brief
+ * §4.9), and the file isn't sent if it can't be.
  */
 export async function GET(
   _request: Request,
@@ -29,6 +33,15 @@ export async function GET(
     )
     .eq("pay_run_id", id);
   if (error) return new Response("Couldn't load the run.", { status: 502 });
+  const logged = await logAccess("export_payroll", "pay_runs", id, null, {
+    week: `${formatCalendarDate(run.period_start)} to ${formatCalendarDate(run.period_end)}`,
+  });
+  if (!logged) {
+    return new Response(
+      "We couldn't record the download, so the file wasn't sent. Try again in a moment.",
+      { status: 503 },
+    );
+  }
   const lines = payrollLines(rows ?? []).sort(
     (a, b) =>
       a.workerName.localeCompare(b.workerName) ||
