@@ -13,6 +13,7 @@ What goes into App Store Connect and the Google Play Console for the phone apps 
 - **Support:** https://www.shifta.com.au/contact
 - **Privacy policy:** https://www.shifta.com.au/privacy
 - **Deleting an account (Google):** https://www.shifta.com.au/delete-account
+- **Contact email:** hello@shifta.com.au (Google shows it on the listing; Apple asks for one with the review contact)
 
 **Description:**
 

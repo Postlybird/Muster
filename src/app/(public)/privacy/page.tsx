@@ -37,12 +37,13 @@ const EMAIL = (
  * Principles (14/11/2026), including APP 1's rule on decisions made by
  * computer programs, from 10/12/2026. The collection notice section says
  * what the `privacy_collection_notice` agreement says. Approved by the
- * owner (14/11/2026); names the company with its ACN (15/11/2026).
+ * owner (14/11/2026); names the company with its ACN (15/11/2026) and
+ * our one email address (15/12/2026).
  */
 export default function PrivacyPage() {
   return (
     <LegalPage title="Privacy policy">
-      <p className="text-sm text-muted-foreground">Last updated 15/11/2026</p>
+      <p className="text-sm text-muted-foreground">Last updated 15/12/2026</p>
       <p>
         {legalEntity()} supplies workers to businesses as a labour hire
         provider: workers are our casual employees. To do that we need some

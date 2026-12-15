@@ -15,7 +15,7 @@ function tagValue(tag: string): string {
  * Real email through Resend (brief §8), chosen with EMAIL_PROVIDER=resend.
  * RESEND_API_KEY is the key; EMAIL_FROM is who it's from, on a domain
  * verified in Resend (like "Shifta <hello@shifta.com.au>"). Replies go to
- * EMAIL_REPLY_TO, or the support address.
+ * EMAIL_REPLY_TO, or our email address.
  */
 export class ResendEmailSender implements EmailSender {
   readonly name = "resend";

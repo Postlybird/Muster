@@ -55,7 +55,7 @@ ABN_LOOKUP_GUID=<…>
 NEXT_PUBLIC_TURNSTILE_SITE_KEY=<Turnstile site key>
 ```
 
-Only for the app stores' reviews (`docs/apps.md`), and not checked by the build: `APP_REVIEW_EMAIL` (an address of ours) and `APP_REVIEW_CODE` (6 digits). The fixed code works only while an admin has switched review sign-in on.
+Only for the app stores' reviews (`docs/apps.md`), and not checked by the build: `APP_REVIEW_EMAIL` (an address of ours that isn't anyone's sign-in, like hello+review@shifta.com.au) and `APP_REVIEW_CODE` (6 digits). The fixed code works only while an admin has switched review sign-in on.
 
 ## The GitHub environment "live"
 
@@ -91,10 +91,10 @@ The workflows also refuse to run from any branch but `main`.
 2. In Vercel, move www.shifta.com.au and shifta.com.au from the demo project to the live project, and give the demo project demo.shifta.com.au (a CNAME record at VentraIP).
 3. In `deploy/muster-dev/supabase/config.toml`, set `site_url` to https://demo.shifta.com.au and push: the demo's sign-in links and scheduled jobs follow it. Set the demo Vercel project's `NEXT_PUBLIC_SITE_URL` to match.
 4. Run `live-deploy.yml` again (Actions → "Deploy the live site" → Run workflow), so the scheduled jobs check passes against the live site.
-5. The owner signs in on the live site once; run "Make an admin on the live site" with their email. They set up an authenticator app at their next sign-in.
-6. The owner enters, in Admin → Settings: company details (the legal name and ABN are already there), bank account, margin, on-costs (including the workers' compensation rate) and anything else marked as a placeholder; and checks the approved documents in Admin → Agreements.
+5. The owner signs in on the live site once; run "Make an admin on the live site" with their email, hello@shifta.com.au. They set up an authenticator app at their next sign-in.
+6. The owner enters, in Admin → Settings: company details (the legal name, ABN and email are already there), bank account, margin, on-costs (including the workers' compensation rate) and anything else marked as a placeholder; and checks the approved documents in Admin → Agreements.
 7. Run-through with the owner's own email and mobile: sign-in code by email (the bot check first: it couldn't be tried from the build environment, where Cloudflare is blocked), the mobile saved at sign-up (no code while texts are off), a site address search, a test shift booked (open NSW for it, then close it again), and its messages. Then archive the test records.
-8. **The owner's company signs up as the first business** (owner, 18/11/2026), with an email other than the admin's, as each login has one role. An admin approves it in Admin → Businesses.
+8. **The owner's company signs up as the first business** (owner, 18/11/2026), with an email other than the admin's, as each login has one role (like hello+business@shifta.com.au, which arrives in the same inbox). An admin approves it in Admin → Businesses.
 9. **No shifts before workers' compensation** (owner, 16/11/2026): the live site starts with every state closed, so businesses can sign up and set up shifts but can't post them. Workers can sign up and send their documents, but approve none until the cover starts, as approving a worker starts their employment. The launch notice is on from the start (owner, 20/11/2026), so every page says "Shifts start in early 2027" and that we'll email people when we open.
 10. **Opening for shifts**, once icare's cover is in place: in Admin → Settings, switch off the launch notice; open NSW in Admin → Licences; then, back in Settings, press "Email everyone that we're open". It tells each worker and business user once, 80 a press; on Resend's free plan (100 emails a day), press again the next day for the rest.
 

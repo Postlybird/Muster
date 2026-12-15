@@ -458,13 +458,14 @@ export const SETTINGS = {
       email: z.union([z.literal(""), z.email("Enter an email address")]),
       phone: z.string().trim().max(20),
     }),
-    // The company's name and ABN from the start (owner, 15/11/2026);
-    // invoices wait for the bank details.
+    // The company's name and ABN (owner, 15/11/2026) and our one email
+    // address (owner, 15/12/2026) from the start; invoices wait for the
+    // bank details.
     defaultValue: {
       legal_name: brand.legalName,
       abn: brand.abn.replace(/\s/g, ""),
       address: "",
-      email: "",
+      email: brand.supportEmail,
       phone: "",
     },
     input: {

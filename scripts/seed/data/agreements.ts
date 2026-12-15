@@ -201,8 +201,9 @@ We also email you this link, so you keep a copy.
     // (APP 5's notice, and APP 1's new rule on decisions made by computer
     // programs, from 10/12/2026). 1.0: 0.2 as the owner approved it
     // (14/11/2026), without the draft label. 1.1 (owner, 15/11/2026): names
-    // the company, with its ACN.
-    version: "1.1",
+    // the company, with its ACN. 1.2 (owner, 15/12/2026): our one email
+    // address, hello@shifta.com.au.
+    version: "1.2",
     title: "Privacy collection notice",
     body: `${legalEntity()} is the labour hire business that employs you. Contact us about your information at ${brand.supportEmail}.
 

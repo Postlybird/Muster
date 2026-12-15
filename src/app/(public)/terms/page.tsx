@@ -29,12 +29,12 @@ function Section({
  * The rules for using the website and app. Checked 14/11/2026 against the
  * Australian Consumer Law (unfair terms) and the approved agreements, and
  * approved by the owner (14/11/2026); names the company with its ACN
- * (15/11/2026).
+ * (15/11/2026) and our one email address (15/12/2026).
  */
 export default function TermsPage() {
   return (
     <LegalPage title="Terms of use">
-      <p className="text-sm text-muted-foreground">Last updated 15/11/2026</p>
+      <p className="text-sm text-muted-foreground">Last updated 15/12/2026</p>
       <p>
         These terms cover using the {brand.name} website and app, run by{" "}
         {legalEntity()}. By signing up or using them, you agree to these terms

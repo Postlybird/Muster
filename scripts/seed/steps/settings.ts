@@ -7,7 +7,8 @@ import {
 } from "../data/settings";
 
 /**
- * Demo company and bank names from before the rename to Shifta. Where a
+ * Demo company and bank names from before the rename to Shifta, and our
+ * email address before hello@shifta.com.au (owner, 15/12/2026). Where a
  * setting still has one, nobody has changed it, so it takes the new demo
  * value.
  */
@@ -21,6 +22,11 @@ const RENAMED_DEMO_VALUES: { key: string; field: string; old: string }[] = [
     key: "bank_details",
     field: "account_name",
     old: "Muster Labour Hire (demo)",
+  },
+  {
+    key: "company_details",
+    field: "email",
+    old: "support@shifta.com.au",
   },
 ];
 

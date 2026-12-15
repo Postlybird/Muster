@@ -12,7 +12,11 @@ export const brand = {
   area: "Sydney",
   description:
     "Connecting great businesses with great people, one shift at a time. Sydney businesses book checked, job-ready staff in minutes; workers pick up shifts on their phone and get paid every week.",
-  supportEmail: "support@shifta.com.au",
+  /**
+   * Our one email address (owner, 15/12/2026): the website, the apps and the
+   * documents give it, and replies to our emails go to it.
+   */
+  supportEmail: "hello@shifta.com.au",
   /**
    * The company behind the brand (owner, 15/11/2026), named with its ACN in
    * the agreements, the legal pages and the footer. Its ABN (active from

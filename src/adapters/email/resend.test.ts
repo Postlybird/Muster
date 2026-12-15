@@ -52,7 +52,7 @@ describe("ResendEmailSender", () => {
     expect(JSON.parse(init.body as string)).toEqual({
       from: "Shifta <hello@example.com>",
       to: ["accounts@example.com"],
-      reply_to: "support@shifta.com.au",
+      reply_to: "hello@shifta.com.au",
       subject: "Tax invoice INV-1001",
       text: "Your invoice is attached.",
       tags: [{ name: "template", value: "invoice" }],
