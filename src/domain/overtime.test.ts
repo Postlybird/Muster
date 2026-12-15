@@ -19,7 +19,14 @@ const booked = (
   day: string,
   hours: number,
   bookedAt = "2026-11-01T00:00:00Z",
-): BookedHours => ({ shiftId, bookedAt, day, minutes: hours * 60 });
+  dailyLimitMinutes = DAY,
+): BookedHours => ({
+  shiftId,
+  bookedAt,
+  day,
+  minutes: hours * 60,
+  dailyLimitMinutes,
+});
 
 describe("weekStart", () => {
   it("is the Monday of the date's week", () => {
@@ -102,25 +109,61 @@ describe("priorHours", () => {
 });
 
 describe("overtimeFromOtherShifts", () => {
+  const wednesday = (minutes: number) => ({ day: "2026-11-04", minutes });
+
   it("is false with no other hours, even for a shift long enough for overtime of its own", () => {
-    expect(overtimeFromOtherShifts(NO_PRIOR_HOURS, 600, limits)).toBe(false);
+    expect(overtimeFromOtherShifts(wednesday(600), [], limits)).toBe(false);
   });
 
   it("is true when the day's hours pass the daily limit", () => {
-    const prior = { dayMinutes: 360, weekOrdinaryMinutes: 360 };
-    expect(overtimeFromOtherShifts(prior, 240, limits)).toBe(true); // 10 h
-    expect(overtimeFromOtherShifts(prior, 96, limits)).toBe(false); // exactly 7.6 h
+    const six = [booked("a", "2026-11-04", 6)];
+    expect(overtimeFromOtherShifts(wednesday(240), six, limits)).toBe(true); // 10 h
+    expect(overtimeFromOtherShifts(wednesday(96), six, limits)).toBe(false); // exactly 7.6 h
   });
 
   it("is true when the week's ordinary hours pass the weekly limit", () => {
     // Four full days already: 30.4 ordinary hours, so a fifth makes 38.
-    const four = { dayMinutes: 0, weekOrdinaryMinutes: 4 * DAY };
-    expect(overtimeFromOtherShifts(four, DAY, limits)).toBe(false);
+    const four = ["2026-11-02", "2026-11-03", "2026-11-05", "2026-11-06"].map(
+      (day, i) => booked(`d${i}`, day, DAY / 60),
+    );
+    expect(overtimeFromOtherShifts(wednesday(DAY), four, limits)).toBe(false);
     // Hours past the daily limit are overtime already, not counted twice.
-    expect(overtimeFromOtherShifts(four, 8 * 60, limits)).toBe(false);
+    expect(overtimeFromOtherShifts(wednesday(8 * 60), four, limits)).toBe(
+      false,
+    );
     // Five full days: a sixth day's shift is past the weekly limit.
-    const five = { dayMinutes: 0, weekOrdinaryMinutes: 5 * DAY };
-    expect(overtimeFromOtherShifts(five, 4 * 60, limits)).toBe(true);
+    const five = [...four, booked("d4", "2026-11-07", DAY / 60)];
+    expect(overtimeFromOtherShifts(wednesday(4 * 60), five, limits)).toBe(true);
+    // Other weeks don't count.
+    expect(
+      overtimeFromOtherShifts(
+        wednesday(4 * 60),
+        five.map((b) => ({ ...b, day: "2026-11-10" })),
+        limits,
+      ),
+    ).toBe(false);
+  });
+
+  it("counts each earlier day towards the week up to its own limit, never less than this shift's", () => {
+    // Monday to Thursday, 8 hours a day on rates with an 8-hour day: 32
+    // ordinary hours, so a 7.6-hour Friday on a 7.6-hour day passes 38.
+    const labouring = ["2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05"];
+    const friday = { day: "2026-11-06", minutes: DAY };
+    expect(
+      overtimeFromOtherShifts(
+        friday,
+        labouring.map((day, i) => booked(`l${i}`, day, 8, undefined, 480)),
+        limits,
+      ),
+    ).toBe(true);
+    // Four 7.6-hour days and a 7.6-hour Friday make 38, whatever Friday's limit.
+    expect(
+      overtimeFromOtherShifts(
+        { ...friday, minutes: 456 },
+        labouring.map((day, i) => booked(`c${i}`, day, 7.6)),
+        { ...limits, dailyMinutes: 480 },
+      ),
+    ).toBe(false);
   });
 });
 

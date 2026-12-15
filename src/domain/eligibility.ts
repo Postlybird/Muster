@@ -1,7 +1,6 @@
 import { policeCheckAcceptedUntil } from "./onboarding";
 import {
   overtimeFromOtherShifts,
-  priorHours,
   type BookedHours,
   type OvertimeLimits,
 } from "./overtime";
@@ -177,21 +176,16 @@ export function checkEligibility(
   ) {
     reasons.push("overlapping_shift");
   }
-  if (shift.overtimeClosed && worker.bookedHours?.length) {
-    const prior = priorHours(
-      { shiftId: "", bookedAt: null, day: shift.date },
+  if (
+    shift.overtimeClosed &&
+    worker.bookedHours?.length &&
+    overtimeFromOtherShifts(
+      { day: shift.date, minutes: shift.overtimeClosed.minutes },
       worker.bookedHours,
-      shift.overtimeClosed.limits.dailyMinutes,
-    );
-    if (
-      overtimeFromOtherShifts(
-        prior,
-        shift.overtimeClosed.minutes,
-        shift.overtimeClosed.limits,
-      )
-    ) {
-      reasons.push("overtime");
-    }
+      shift.overtimeClosed.limits,
+    )
+  ) {
+    reasons.push("overtime");
   }
 
   return {

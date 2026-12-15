@@ -219,6 +219,7 @@ describe("who can work a shift", () => {
         bookedAt: "2026-11-01T00:00:00Z",
         day: "2026-11-05",
         minutes: 180,
+        dailyLimitMinutes: 456,
       },
     ];
     expect(reasons({ bookedHours: sameDay }, { overtimeClosed })).toEqual([

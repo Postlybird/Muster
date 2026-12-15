@@ -89,6 +89,8 @@ export default async function PayRunsPage() {
             to include {plan.queried === 1 ? "it" : "them"}.
           </>
         ),
+        plan.held > 0 &&
+          `${plural(plan.held, "approved timesheet")} ${plan.held === 1 ? "waits" : "wait"} for the hours of a shift the same worker booked earlier that week, which decide what's overtime. ${plan.held === 1 ? "It goes" : "They go"} in the first run after those are settled.`,
         plan.skipped > 0 &&
           `${plural(plan.skipped, "booking")} can't be worked out because ${plan.skipped === 1 ? "its" : "their"} rates are missing. ${plan.skipped === 1 ? "It's" : "They're"} left out.`,
         plan.missingPayrollIds.length > 0 &&

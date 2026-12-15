@@ -26,6 +26,7 @@ import {
   payrollWorkType,
   type InvoicePart,
 } from "./pay-run-format";
+import { allRows } from "./supabase/all-rows";
 import type { Database, Json } from "./supabase/database.types";
 import { workerName } from "./timesheet-format";
 
@@ -75,6 +76,11 @@ export type PayRunPlan = {
   waiting: number;
   /** Hours queried by the business and not yet settled. */
   queried: number;
+  /**
+   * Approved hours held back while the worker's hours from a shift booked
+   * earlier that week aren't settled (owner, 15/12/2026).
+   */
+  held: number;
   /** Owed, but with no rates to work them out: left for a later run. */
   skipped: number;
   /** Workers being paid who have no payroll employee ID yet. */
@@ -102,13 +108,6 @@ function numberOrNull(value: number | string | null): number | null {
 }
 
 /**
- * Works out a week's run without saving it (brief §4.8): every line owed
- * from that week or before, and one invoice per business issued on
- * `issuedOn`. Approved hours are paid as costed, so cost them first
- * (costTimesheetsWith). Rates are admin-only, so `client` holds the
- * service-role key.
- */
-/**
  * The approved hours a week's run would pay. A worker's hours add up across
  * their week (owner, 02/11/2026), so a booking cancelled or changed since
  * can move overtime between their shifts: these are costed again just
@@ -118,15 +117,58 @@ export async function owedTimesheetIdsWith(
   client: Client,
   week: Week,
 ): Promise<string[]> {
-  const { data, error } = await client.rpc("pay_run_candidates", {
-    p_until: weekEndsAt(week, TIME_ZONE).toISOString(),
-  });
-  if (error) throw new Error(`Couldn't find what's owed: ${error.message}`);
-  return (data ?? []).flatMap((candidate) =>
+  const owed = await owedUntil(
+    client,
+    weekEndsAt(week, TIME_ZONE).toISOString(),
+  );
+  return owed.flatMap((candidate) =>
     candidate.timesheet_id ? [candidate.timesheet_id] : [],
   );
 }
 
+/** Everything a run up to a moment can pay, however many lines. */
+function owedUntil(client: Client, until: string) {
+  return allRows("what's owed", (first, last) =>
+    client
+      .rpc("pay_run_candidates", { p_until: until })
+      .order("assignment_id")
+      .range(first, last),
+  );
+}
+
+/** How many timesheets from before a moment are in a state. */
+async function countHours(
+  client: Client,
+  status: "submitted" | "disputed",
+  until: string,
+): Promise<number> {
+  const { count, error } = await client
+    .from("timesheets")
+    .select("id", { count: "exact", head: true })
+    .eq("status", status)
+    .lt("start_at", until);
+  if (error) throw new Error(`Couldn't count hours: ${error.message}`);
+  return count ?? 0;
+}
+
+/** How many approved timesheets a run up to a moment holds back. */
+async function countHeld(client: Client, until: string): Promise<number> {
+  const { count, error } = await client.rpc(
+    "pay_run_held",
+    { p_until: until },
+    { count: "exact", head: true },
+  );
+  if (error) throw new Error(`Couldn't count held hours: ${error.message}`);
+  return count ?? 0;
+}
+
+/**
+ * Works out a week's run without saving it (brief §4.8): every line owed
+ * from that week or before, and one invoice per business issued on
+ * `issuedOn`. Approved hours are paid as costed, so cost them first
+ * (costTimesheetsWith). Rates are admin-only, so `client` holds the
+ * service-role key.
+ */
 export async function planPayRunWith(
   client: Client,
   week: Week,
@@ -134,13 +176,9 @@ export async function planPayRunWith(
   issuedOn: string,
 ): Promise<PayRunPlan> {
   const until = weekEndsAt(week, TIME_ZONE).toISOString();
-  const { data: candidates, error } = await client.rpc("pay_run_candidates", {
-    p_until: until,
-  });
-  if (error) throw new Error(`Couldn't find what's owed: ${error.message}`);
-  const owed = candidates ?? [];
+  const owed = await owedUntil(client, until);
 
-  const [bookings, sheets, unsettled] = await Promise.all([
+  const [bookings, sheets, waiting, queried, held] = await Promise.all([
     inBatches(
       owed.map((c) => c.assignment_id),
       async (batch) => {
@@ -167,15 +205,10 @@ export async function planPayRunWith(
         return data ?? [];
       },
     ),
-    client
-      .from("timesheets")
-      .select("status")
-      .in("status", ["submitted", "disputed"])
-      .lt("start_at", until),
+    countHours(client, "submitted", until),
+    countHours(client, "disputed", until),
+    countHeld(client, until),
   ]);
-  if (unsettled.error) {
-    throw new Error(`Couldn't count hours: ${unsettled.error.message}`);
-  }
 
   const bookingById = new Map(bookings.map((b) => [b.id, b]));
   const sheetById = new Map(sheets.map((s) => [s.id, s]));
@@ -347,10 +380,9 @@ export async function planPayRunWith(
       gstPct: settings.gst_pct,
       termsDays: (id) => terms.get(id) ?? settings.invoice_payment_terms_days,
     }),
-    waiting: (unsettled.data ?? []).filter((t) => t.status === "submitted")
-      .length,
-    queried: (unsettled.data ?? []).filter((t) => t.status === "disputed")
-      .length,
+    waiting,
+    queried,
+    held,
     skipped,
     missingPayrollIds: [...missingPayrollIds].sort(),
   };

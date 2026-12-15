@@ -16,6 +16,7 @@ import {
   type HoursRules,
   type StateCode,
 } from "@/domain/pay";
+import { bookedHoursOf, loadBookedHours } from "@/lib/booked-hours";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 import { getAllSettings } from "./settings";
@@ -69,31 +70,20 @@ async function notesFor(targets: Target[]): Promise<Map<string, OvertimeNote>> {
   const states = [
     ...new Set((shifts ?? []).flatMap((s) => s.jobs?.sites?.state ?? [])),
   ];
-  const [{ data: booked, error: bookedError }, { data: holidays }] =
-    await Promise.all([
-      admin.rpc("worker_booked_minutes", {
-        p_worker_ids: [...new Set(priced.map((target) => target.workerId))],
-        p_from: new Date(Math.min(...starts) - 9 * 86_400_000).toISOString(),
-        p_to: new Date(Math.max(...starts) + 9 * 86_400_000).toISOString(),
-      }),
-      admin.from("public_holidays").select("state, date").in("state", states),
-    ]);
-  if (bookedError) {
-    throw new Error(`Couldn't load booked hours: ${bookedError.message}`);
-  }
+  const [booked, { data: holidays }] = await Promise.all([
+    loadBookedHours(
+      admin,
+      [...new Set(priced.map((target) => target.workerId))],
+      new Date(Math.min(...starts) - 9 * 86_400_000),
+      new Date(Math.max(...starts) + 9 * 86_400_000),
+    ),
+    admin.from("public_holidays").select("state, date").in("state", states),
+  ]);
   const hoursOf = new Map<string, BookedHours[]>();
   const dayOf = new Map<string, string>();
-  for (const row of booked ?? []) {
-    hoursOf.set(row.worker_id, [
-      ...(hoursOf.get(row.worker_id) ?? []),
-      {
-        shiftId: row.shift_id,
-        bookedAt: row.booked_at,
-        day: row.day,
-        minutes: row.minutes,
-      },
-    ]);
-    dayOf.set(row.shift_id, row.day);
+  for (const [workerId, rows] of booked) {
+    hoursOf.set(workerId, rows.map(bookedHoursOf));
+    for (const row of rows) dayOf.set(row.shift_id, row.day);
   }
 
   const dailyDefault = Math.round(settings.daily_overtime_after_hours * 60);

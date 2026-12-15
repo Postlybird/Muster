@@ -20,6 +20,7 @@ import {
 import { makePricer, type PricingData } from "@/domain/pricing";
 import { hourlyPayCents } from "@/domain/rates";
 
+import { bookedHoursOf, loadBookedHours } from "./booked-hours";
 import { loadPricingData } from "./pricing";
 import type { Database, Json } from "./supabase/database.types";
 
@@ -142,36 +143,22 @@ function dailyLimitOf(rules: CostRules | null | undefined): number | null {
  * check (owner, 02/11/2026). Only needed when a shift is closed to workers
  * on overtime.
  */
-async function loadBookedHours(
+async function bookedHoursAround(
   client: Client,
   workerIds: string[],
   shifts: ShiftContext[],
 ): Promise<Map<string, BookedHours[]>> {
-  const byWorker = new Map<string, BookedHours[]>();
   const closed = shifts.filter((shift) => shift.overtimeClosed);
-  if (closed.length === 0 || workerIds.length === 0) return byWorker;
+  if (closed.length === 0) return new Map();
   const weeks = closed.map((shift) => weekStart(shift.facts.date)).sort();
   const from = new Date(`${weeks[0]}T00:00:00Z`);
   from.setUTCDate(from.getUTCDate() - 1);
   const to = new Date(`${weeks[weeks.length - 1]}T00:00:00Z`);
   to.setUTCDate(to.getUTCDate() + 8);
-  const { data, error } = await client.rpc("worker_booked_minutes", {
-    p_worker_ids: workerIds,
-    p_from: from.toISOString(),
-    p_to: to.toISOString(),
-  });
-  if (error) throw new Error(`Couldn't load booked hours: ${error.message}`);
-  for (const row of data ?? []) {
-    const list = byWorker.get(row.worker_id) ?? [];
-    list.push({
-      shiftId: row.shift_id,
-      bookedAt: row.booked_at,
-      day: row.day,
-      minutes: row.minutes,
-    });
-    byWorker.set(row.worker_id, list);
-  }
-  return byWorker;
+  const rows = await loadBookedHours(client, workerIds, from, to);
+  return new Map(
+    [...rows].map(([workerId, list]) => [workerId, list.map(bookedHoursOf)]),
+  );
 }
 
 async function loadShifts(
@@ -564,7 +551,7 @@ async function withBookedHours(
   candidates: Candidate[],
   shifts: ShiftContext[],
 ): Promise<Candidate[]> {
-  const hours = await loadBookedHours(
+  const hours = await bookedHoursAround(
     client,
     candidates.map((candidate) => candidate.id),
     shifts,

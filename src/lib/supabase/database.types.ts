@@ -4279,6 +4279,16 @@ export type Database = {
           timesheet_id: string;
         }[];
       };
+      pay_run_held: {
+        Args: { p_until: string };
+        Returns: {
+          timesheet_id: string;
+        }[];
+      };
+      pay_waits_on_earlier_hours: {
+        Args: { p_assignment_id: string };
+        Returns: boolean;
+      };
       post_job: { Args: { p_job_id: string }; Returns: undefined };
       preview_shift_offers: {
         Args: Record<PropertyKey, never>;
@@ -4433,6 +4443,24 @@ export type Database = {
       withdraw_applications: {
         Args: { p_shift_ids: string[] };
         Returns: number;
+      };
+      worker_booked_hours: {
+        Args: { p_from: string; p_to: string; p_worker_ids: string[] };
+        Returns: {
+          assignment_id: string;
+          booked_at: string;
+          break_minutes: number;
+          cost_rules: Json;
+          daily_limit: number;
+          day: string;
+          finish_at: string;
+          minutes: number;
+          settled: boolean;
+          shift_id: string;
+          start_at: string;
+          state: string;
+          worker_id: string;
+        }[];
       };
       worker_booked_minutes: {
         Args: { p_from: string; p_to: string; p_worker_ids: string[] };

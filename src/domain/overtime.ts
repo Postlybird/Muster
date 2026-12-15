@@ -18,8 +18,10 @@ export type BookedHours = {
   bookedAt: string;
   /** The local date the shift starts on. */
   day: string;
-  /** Worked minutes: the approved hours once there are some, else the roster. */
+  /** Worked minutes: the hours once they're in, else the roster. */
   minutes: number;
+  /** The daily overtime limit on its rates. */
+  dailyLimitMinutes: number;
 };
 
 /** A worker's hours with us before a shift, for splitShift(). */
@@ -99,21 +101,45 @@ export function priorHours(
 /**
  * Whether a worker's other hours put some of a shift into overtime that it
  * wouldn't have on its own: the check for shifts workers take themselves,
- * which the business hasn't opened to workers on overtime. The database's
- * book_worker() makes the same check.
+ * which the business hasn't opened to workers on overtime. `others` are the
+ * worker's other bookings; those in the shift's week count. Each day counts
+ * towards the week up to the highest daily limit of its bookings and this
+ * shift, so the check is never laxer than the pay, which reads each earlier
+ * shift on its own rates and all of them on this shift's (owner,
+ * 15/12/2026). The database's overtime_from_other_shifts() is the same.
  */
 export function overtimeFromOtherShifts(
-  prior: PriorHours,
-  minutes: number,
+  shift: { day: string; minutes: number },
+  others: readonly BookedHours[],
   limits: OvertimeLimits,
 ): boolean {
-  const daily =
-    prior.dayMinutes > 0 && prior.dayMinutes + minutes > limits.dailyMinutes;
+  const week = weekStart(shift.day);
+  const days = new Map<string, { minutes: number; cap: number }>();
+  for (const booking of others) {
+    if (weekStart(booking.day) !== week) continue;
+    const day = days.get(booking.day);
+    days.set(booking.day, {
+      minutes: (day?.minutes ?? 0) + booking.minutes,
+      cap: Math.max(day?.cap ?? limits.dailyMinutes, booking.dailyLimitMinutes),
+    });
+  }
+  let weekOrdinary = 0;
+  for (const day of days.values()) {
+    weekOrdinary += Math.min(day.minutes, day.cap);
+  }
+  const today = days.get(shift.day) ?? {
+    minutes: 0,
+    cap: limits.dailyMinutes,
+  };
   const weekAfter =
-    prior.weekOrdinaryMinutes -
-    Math.min(prior.dayMinutes, limits.dailyMinutes) +
-    Math.min(prior.dayMinutes + minutes, limits.dailyMinutes);
-  return daily || weekAfter > limits.weeklyMinutes;
+    weekOrdinary -
+    Math.min(today.minutes, today.cap) +
+    Math.min(today.minutes + shift.minutes, today.cap);
+  return (
+    (today.minutes > 0 &&
+      today.minutes + shift.minutes > limits.dailyMinutes) ||
+    weekAfter > limits.weeklyMinutes
+  );
 }
 
 /**

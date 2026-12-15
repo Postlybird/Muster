@@ -4,6 +4,7 @@ import { priorHours, weekStart, type BookedHours } from "@/domain/overtime";
 import { STATE_TIME_ZONES, type CostRules, type StateCode } from "@/domain/pay";
 import { costTimesheet, PAYABLE_STATUSES } from "@/domain/timesheets";
 
+import { bookedHoursOf, loadBookedHours } from "./booked-hours";
 import type { Database, Json } from "./supabase/database.types";
 
 type Client = SupabaseClient<Database>;
@@ -90,24 +91,14 @@ export async function costTimesheetsWith(
   const workerIds = [...new Set(first.map((row) => row.worker_id))];
   const booked = new Map<string, BookedHours[]>();
   const dayOf = new Map<string, string>();
-  for (const batch of batches(workerIds)) {
-    const { data, error } = await client.rpc("worker_booked_minutes", {
-      p_worker_ids: batch,
-      p_from: from.toISOString(),
-      p_to: to.toISOString(),
-    });
-    if (error) throw new Error(`Couldn't load booked hours: ${error.message}`);
-    for (const row of data ?? []) {
-      const list = booked.get(row.worker_id) ?? [];
-      list.push({
-        shiftId: row.shift_id,
-        bookedAt: row.booked_at,
-        day: row.day,
-        minutes: row.minutes,
-      });
-      booked.set(row.worker_id, list);
-      dayOf.set(row.assignment_id, row.day);
-    }
+  for (const [workerId, rows] of await loadBookedHours(
+    client,
+    workerIds,
+    from,
+    to,
+  )) {
+    booked.set(workerId, rows.map(bookedHoursOf));
+    for (const row of rows) dayOf.set(row.assignment_id, row.day);
   }
 
   // The workers' other approved hours in the same weeks.
