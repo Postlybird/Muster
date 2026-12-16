@@ -88,7 +88,7 @@ export type AllowanceRowValues = {
   /** Dollars, as typed. */
   amount: string;
   when: AllowanceTrigger;
-  /** Hours, for late overtime. */
+  /** Hours, for overtime. */
   after_hours: string;
 };
 
@@ -100,7 +100,7 @@ export function allowanceRowsFrom(
     name: a.name,
     amount: (a.payCents / 100).toFixed(2),
     when: a.when,
-    after_hours: a.when === "late_overtime" ? String(a.afterMinutes / 60) : "",
+    after_hours: a.when === "overtime" ? String(a.afterMinutes / 60) : "",
   }));
   while (rows.length < ALLOWANCE_ROWS) {
     rows.push({ name: "", amount: "", when: "each_shift", after_hours: "" });

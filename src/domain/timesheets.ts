@@ -93,7 +93,6 @@ export function costTimesheet(
   hoursRules: HoursRules,
   costRules: CostRules,
   earlier?: EarlierHours,
-  bookedFinish?: Date,
 ): {
   minutes: MinutesByType;
   cost: ShiftCost;
@@ -108,7 +107,7 @@ export function costTimesheet(
       before,
     );
     const cost = costShift(minutes, costRules, {
-      lateOvertimeMinutes: lateOvertimeMinutes(minutes, hours, bookedFinish),
+      overtimeMinutes: after.dayOvertimeMinutes - before.dayOvertimeMinutes,
       paidToday: earlier?.paidToday,
     });
     return { minutes, cost, before, after };
@@ -126,25 +125,6 @@ function sameHours(a: PriorHours, b: PriorHours): boolean {
     a.saturdayMinutes === b.saturdayMinutes &&
     a.weekOrdinaryMinutes === b.weekOrdinaryMinutes
   );
-}
-
-/**
- * Overtime worked after the booked finish (owner, 03/11/2026): hours nobody
- * asked for the day before, which some allowances depend on. It's the
- * overtime, up to the time past the booked finish.
- */
-export function lateOvertimeMinutes(
-  minutes: MinutesByType,
-  hours: TimesheetHours,
-  bookedFinish: Date | undefined,
-): number {
-  if (!bookedFinish) return 0;
-  const late = Math.max(
-    0,
-    minuteSpan(hours.start, hours.finish).end -
-      Math.floor(bookedFinish.getTime() / MINUTE),
-  );
-  return Math.min(late, minutes.overtime + minutes.overtime_after);
 }
 
 /**

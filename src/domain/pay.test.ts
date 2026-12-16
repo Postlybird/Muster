@@ -654,7 +654,7 @@ describe("allowances (owner, 03/11/2026)", () => {
   };
   const meal = {
     name: "Meal allowance",
-    when: "late_overtime" as const,
+    when: "overtime" as const,
     afterMinutes: 120,
     payCents: 1753,
     billCents: allowanceBillCents(1753, 23.45, 12, 18),
@@ -685,18 +685,60 @@ describe("allowances (owner, 03/11/2026)", () => {
     );
   });
 
-  it("for late overtime, once it's more than the hours set", () => {
-    const names = (late: number) =>
+  it("for overtime, once the shift has more than the hours set (owner, 16/12/2026)", () => {
+    const names = (
+      minutes: Partial<MinutesByType>,
+      facts?: Parameters<typeof costShift>[2],
+    ) =>
       (
-        costShift(eightHours, rules, { lateOvertimeMinutes: late })
-          .allowances ?? []
+        costShift({ ...emptyMinutes(), ...minutes }, rules, facts).allowances ??
+        []
       ).map((a) => a.name);
-    expect(names(0)).toEqual(["Fares and travel allowance"]);
-    expect(names(120)).toEqual(["Fares and travel allowance"]);
-    expect(names(121)).toEqual([
+    expect(names({ ordinary: 456, overtime: 120 })).toEqual([
+      "Fares and travel allowance",
+    ]);
+    expect(names({ ordinary: 456, overtime: 120, overtime_after: 1 })).toEqual([
       "Fares and travel allowance",
       "Meal allowance",
     ]);
+    // Whatever rate it's paid at: a cleaner's Sunday overtime is paid at the
+    // Sunday rate, so the split says how much of the shift is overtime.
+    expect(names({ sunday: 600 })).toEqual(["Fares and travel allowance"]);
+    expect(names({ sunday: 600 }, { overtimeMinutes: 144 })).toEqual([
+      "Fares and travel allowance",
+      "Meal allowance",
+    ]);
+  });
+
+  it("for each hour paid, the minimum engagement's too (owner, 16/12/2026)", () => {
+    const carter = {
+      name: "Furniture carter allowance",
+      when: "each_hour" as const,
+      afterMinutes: 0,
+      payCents: 73,
+      billCents: allowanceBillCents(73, 23.45, 12, 18),
+    };
+    expect(carter.billCents).toBe(96);
+    const hourly: CostRules = { ...rules, allowances: [carter] };
+    const allowanceFor = (minutes: number) =>
+      costShift({ ...emptyMinutes(), ordinary: minutes }, hourly)
+        .allowances?.[0];
+    expect(allowanceFor(480)).toEqual({
+      name: "Furniture carter allowance",
+      payCents: 584,
+      billCents: 768,
+    });
+    // 2 hours worked, paid 4.
+    expect(allowanceFor(120)).toMatchObject({ payCents: 292, billCents: 384 });
+    // $3.285 for 4.5 hours, to the nearest cent.
+    expect(allowanceFor(270)).toMatchObject({ payCents: 329, billCents: 432 });
+    const cost = costShift({ ...emptyMinutes(), ordinary: 480 }, hourly);
+    expect(cost.payCents).toBe(
+      costShift(
+        { ...emptyMinutes(), ordinary: 480 },
+        { ...hourly, allowances: [] },
+      ).payCents + 584,
+    );
   });
 
   it("aren't paid on a shift with no hours, or kept from before", () => {
@@ -720,13 +762,13 @@ describe("allowances (owner, 03/11/2026)", () => {
     expect(names({ paidToday: ["Tool allowance"] })).toEqual([
       "Fares and travel allowance",
     ]);
-    // An earlier shift that day paid the fares: not again, but late
-    // overtime still counts.
+    // An earlier shift that day paid the fares: not again, but overtime
+    // still counts.
     expect(names({ paidToday: ["Fares and travel allowance"] })).toEqual([]);
     expect(
       names({
         paidToday: ["Fares and travel allowance"],
-        lateOvertimeMinutes: 121,
+        overtimeMinutes: 121,
       }),
     ).toEqual(["Meal allowance"]);
   });

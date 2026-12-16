@@ -181,7 +181,7 @@ const AWARD_RULE_FIELDS = [
 
 /**
  * The allowance rows on the rate card form: a name, the amount paid, and
- * when (each shift worked, or late overtime past some hours).
+ * when (each shift, once a day, over some hours of overtime, or each hour).
  */
 function readAllowances(formData: FormData): {
   allowances: Allowance[];
@@ -214,7 +214,7 @@ function readAllowances(formData: FormData): {
         (trigger) => trigger === formData.get(`allowance_when_${i}`),
       ) ?? "each_shift";
     let afterMinutes = 0;
-    if (when === "late_overtime") {
+    if (when === "overtime") {
       const text = String(formData.get(`allowance_after_${i}`) ?? "").trim();
       const hours = Number(text);
       if (!text || !Number.isFinite(hours) || hours < 0 || hours > 12) {

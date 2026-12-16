@@ -192,13 +192,21 @@ describe("allowances on a rate card", () => {
         {
           name: "Meal allowance",
           pay_cents: 1753,
-          when: "late_overtime",
+          when: "overtime",
           after_hours: 2,
+        },
+        {
+          name: "Furniture carter allowance",
+          pay_cents: 73,
+          when: "each_hour",
+          after_hours: 1,
         },
         { name: "", pay_cents: 100, when: "each_shift" },
         { name: "No amount", when: "each_shift" },
         { name: "Daily", pay_cents: 100, when: "each_day", after_hours: 3 },
         { name: "Unknown", pay_cents: 100, when: "weekly" },
+        // No longer paid this way (owner, 16/12/2026).
+        { name: "Late", pay_cents: 100, when: "late_overtime", after_hours: 2 },
         "not an allowance",
       ]),
     ).toEqual([
@@ -211,10 +219,17 @@ describe("allowances on a rate card", () => {
       {
         name: "Meal allowance",
         payCents: 1753,
-        when: "late_overtime",
+        when: "overtime",
         afterMinutes: 120,
       },
-      // Once a day (owner, 14/11/2026); hours after only matter for late overtime.
+      // Hours after only matter for overtime.
+      {
+        name: "Furniture carter allowance",
+        payCents: 73,
+        when: "each_hour",
+        afterMinutes: 0,
+      },
+      // Once a day (owner, 14/11/2026).
       { name: "Daily", payCents: 100, when: "each_day", afterMinutes: 0 },
     ]);
     expect(allowancesFrom(null)).toEqual([]);
@@ -225,17 +240,24 @@ describe("allowances on a rate card", () => {
       {
         name: "Meal allowance",
         pay_cents: 1753,
-        when: "late_overtime",
+        when: "overtime",
         after_hours: 2.5,
       },
+      { name: "Furniture carter allowance", pay_cents: 73, when: "each_hour" },
     ]);
     expect(allowancesFrom(allowancesToRow(allowances))).toEqual(allowances);
     expect(allowancesToRow(allowances)).toEqual([
       {
         name: "Meal allowance",
         pay_cents: 1753,
-        when: "late_overtime",
+        when: "overtime",
         after_hours: 2.5,
+      },
+      {
+        name: "Furniture carter allowance",
+        pay_cents: 73,
+        when: "each_hour",
+        after_hours: null,
       },
     ]);
   });

@@ -3,7 +3,7 @@ import { formatInTimeZone } from "date-fns-tz";
 import {
   billRuleFromRow,
   costShift,
-  splitShift,
+  splitShiftTally,
   STATE_TIME_ZONES,
   sumCosts,
   totalOnCostPct,
@@ -156,9 +156,9 @@ export function makePricer(scope: PricingScope, data: PricingData) {
       date,
     });
     const rateCard = rateCardFromRow(card);
-    let minutes: MinutesByType;
+    let split: ReturnType<typeof splitShiftTally>;
     try {
-      minutes = splitShift(
+      split = splitShiftTally(
         {
           start: shift.start,
           end: shift.end,
@@ -228,8 +228,10 @@ export function makePricer(scope: PricingScope, data: PricingData) {
     return {
       ok: true,
       date,
-      minutes,
-      cost: costShift(minutes, rules),
+      minutes: split.minutes,
+      cost: costShift(split.minutes, rules, {
+        overtimeMinutes: split.after.dayOvertimeMinutes,
+      }),
       rules,
       card: {
         id: card.id,

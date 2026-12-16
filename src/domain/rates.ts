@@ -117,24 +117,26 @@ export const DEFAULT_SUPER_FREE_TYPES: readonly SuperFreeType[] = [
  * When an award's allowance is paid (owner, 03/11/2026), as data on the
  * rate card: on every shift worked; once a day, on a worker's first shift
  * with us that day (like the building award's fares and travel, for each
- * day worked; owner, 14/11/2026); or when the worker stays more than some
- * hours past the booked finish in overtime: overtime nobody asked for the
- * day before, which is when, for example, the cleaning award pays a meal
- * allowance.
+ * day worked; owner, 14/11/2026); when the shift has more than some hours
+ * of overtime, whatever rate they're paid at (like the cleaning award's
+ * meal allowance); or for each hour paid (a casual's share of a weekly
+ * allowance, a 38th of it an hour, like the transport award's furniture
+ * carter allowance; owner, 16/12/2026).
  */
 export const ALLOWANCE_TRIGGERS = [
   "each_shift",
   "each_day",
-  "late_overtime",
+  "overtime",
+  "each_hour",
 ] as const;
 export type AllowanceTrigger = (typeof ALLOWANCE_TRIGGERS)[number];
 
 export type Allowance = {
   name: string;
-  /** Paid to the worker each time. */
+  /** Paid to the worker each time, or each hour for each_hour. */
   payCents: number;
   when: AllowanceTrigger;
-  /** late_overtime: paid once that overtime is more than this. */
+  /** overtime: paid once the shift's overtime is more than this. */
   afterMinutes: number;
 };
 
@@ -157,7 +159,7 @@ export function allowancesFrom(value: unknown): Allowance[] {
         payCents,
         when,
         afterMinutes:
-          when === "late_overtime" && Number.isFinite(afterHours)
+          when === "overtime" && Number.isFinite(afterHours)
             ? Math.round(Math.max(0, afterHours) * 60)
             : 0,
       },
@@ -171,7 +173,7 @@ export function allowancesToRow(allowances: readonly Allowance[]) {
     name: a.name,
     pay_cents: a.payCents,
     when: a.when,
-    after_hours: a.when === "late_overtime" ? a.afterMinutes / 60 : null,
+    after_hours: a.when === "overtime" ? a.afterMinutes / 60 : null,
   }));
 }
 

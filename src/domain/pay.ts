@@ -528,8 +528,9 @@ export type PricedAllowance = {
   name: string;
   when: AllowanceTrigger;
   afterMinutes: number;
+  /** Each time, or each hour for each_hour. */
   payCents: number;
-  /** Excluding GST. */
+  /** Excluding GST; each hour for each_hour. */
   billCents: number;
 };
 
@@ -568,8 +569,13 @@ export type CostAllowance = {
 
 /** What a shift's allowances depend on, beyond its hours. */
 export type ShiftFacts = {
-  /** Overtime worked after the booked finish: nobody asked for it ahead. */
-  lateOvertimeMinutes?: number;
+  /**
+   * The shift's minutes in overtime, whatever rate they're paid at (a
+   * cleaner's Sunday overtime is paid at the Sunday rate): splitShiftTally()'s
+   * dayOvertimeMinutes, less the prior hours'. Without it, the minutes paid
+   * at an overtime rate.
+   */
+  overtimeMinutes?: number;
   /**
    * Once-a-day allowances, by name, that a shift booked earlier that day
    * carries: the worker is paid each once a day (owner, 14/11/2026), with
@@ -697,25 +703,37 @@ export function allowanceBillCents(
   );
 }
 
-/** The allowances a shift earns: those for each shift, and late overtime's. */
+/** The allowances a shift earns, those for each hour for the hours paid. */
 function shiftAllowances(
   rules: Pick<CostRules, "allowances">,
+  minutes: MinutesByType,
   paidMinutes: number,
   facts: ShiftFacts = {},
 ): CostAllowance[] {
   if (paidMinutes <= 0) return [];
+  const overtime =
+    facts.overtimeMinutes ?? minutes.overtime + minutes.overtime_after;
   return (rules.allowances ?? [])
     .filter((a) => {
       switch (a.when) {
         case "each_shift":
+        case "each_hour":
           return true;
         case "each_day":
           return !facts.paidToday?.includes(a.name);
-        case "late_overtime":
-          return (facts.lateOvertimeMinutes ?? 0) > a.afterMinutes;
+        case "overtime":
+          return overtime > a.afterMinutes;
       }
     })
-    .map(({ name, payCents, billCents }) => ({ name, payCents, billCents }));
+    .map(({ name, when, payCents, billCents }) =>
+      when === "each_hour"
+        ? {
+            name,
+            payCents: forMinutes(payCents, paidMinutes),
+            billCents: forMinutes(billCents, paidMinutes),
+          }
+        : { name, payCents, billCents },
+    );
 }
 
 /** The hourly bill rate (excluding GST) for a rate type. */
@@ -800,7 +818,12 @@ export function costShift(
   const urgentBillCents = rules.urgent
     ? percentOf(hoursBill, rules.urgent.billPct)
     : 0;
-  const allowances = shiftAllowances(rules, workedMinutes + topUp, facts);
+  const allowances = shiftAllowances(
+    rules,
+    minutes,
+    workedMinutes + topUp,
+    facts,
+  );
   const allowancePay = allowances.reduce((sum, a) => sum + a.payCents, 0);
   const allowanceBill = allowances.reduce((sum, a) => sum + a.billCents, 0);
   const payCents = hoursPay + urgentPayCents + allowancePay;

@@ -457,10 +457,10 @@ export function RateCardForm({
         <legend className="px-1 text-sm font-medium">Allowances</legend>
         <p className="text-sm text-muted-foreground">
           The award&apos;s allowances, paid to the worker and charged to the
-          business (without super). For example, a fares and travel allowance on
-          every shift worked, or a meal allowance when someone stays more than 2
-          hours past the booked finish in overtime. Leave a row blank if it
-          isn&apos;t needed.
+          business (without super). For example, a fares and travel allowance
+          once a day, a meal allowance when a shift has more than 2 hours of
+          overtime, or a casual&apos;s share of a weekly allowance for each hour
+          (a 38th of it). Leave a row blank if it isn&apos;t needed.
         </p>
         {values.allowances.map((row, i) => (
           <div
@@ -506,8 +506,11 @@ export function RateCardForm({
                   <option value="each_day">
                     Once a day, with the first shift booked that has it
                   </option>
-                  <option value="late_overtime">
-                    For overtime past the booked finish
+                  <option value="overtime">
+                    When a shift has more overtime than some hours
+                  </option>
+                  <option value="each_hour">
+                    For each hour paid (the amount an hour)
                   </option>
                 </NativeSelect>
               )}
@@ -515,7 +518,7 @@ export function RateCardForm({
             <FormField
               id={`allowance_after_${i}`}
               label="After (hours)"
-              hint="For overtime past the booked finish."
+              hint="Hours of overtime in the shift."
               error={fieldErrors?.[`allowance_after_${i}`]}
             >
               {(props) => (

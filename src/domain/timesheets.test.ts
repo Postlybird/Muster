@@ -9,7 +9,6 @@ import {
 } from "./pay";
 import {
   costTimesheet,
-  lateOvertimeMinutes,
   enteredHours,
   isLateArrival,
   isPayable,
@@ -155,77 +154,76 @@ describe("costing a timesheet", () => {
   });
 });
 
-describe("overtime past the booked finish (owner, 03/11/2026)", () => {
-  const hours = {
-    start: sydney("2026-11-04T07:00"),
-    finish: sydney("2026-11-04T18:00"),
-    breakMinutes: 30,
-  };
-  const minutes = {
-    ...emptyMinutes(),
-    ordinary: 456,
-    overtime: 120,
-    overtime_after: 54,
-  };
-
-  it("is the overtime, up to the time past the booked finish", () => {
-    expect(
-      lateOvertimeMinutes(minutes, hours, sydney("2026-11-04T15:30")),
-    ).toBe(150);
-    expect(
-      lateOvertimeMinutes(minutes, hours, sydney("2026-11-04T17:00")),
-    ).toBe(60);
-    // Booked for all of it: none was late.
-    expect(
-      lateOvertimeMinutes(minutes, hours, sydney("2026-11-04T18:00")),
-    ).toBe(0);
-    expect(lateOvertimeMinutes(minutes, hours, undefined)).toBe(0);
-    // Stayed late, but not into overtime.
-    expect(
-      lateOvertimeMinutes(
-        { ...emptyMinutes(), ordinary: 240 },
-        { ...hours, finish: sydney("2026-11-04T11:30") },
-        sydney("2026-11-04T10:00"),
-      ),
-    ).toBe(0);
-  });
-
-  it("pays an allowance for it when the card has one", () => {
+describe("allowances and earlier hours", () => {
+  it("pays the meal allowance on more than 2 hours of overtime, at whatever rate (owner, 16/12/2026)", () => {
+    // A cleaning card: on a Sunday, overtime is paid at the Sunday rate.
     const withMeal: CostRules = {
       ...costRules,
+      card: {
+        baseRateCents: 2748,
+        multipliers: {
+          ordinary: 1.25,
+          saturday: 1.75,
+          sunday: 2.25,
+          public_holiday: 2.75,
+          overtime: 1.75,
+          overtime_after: 2.25,
+          night: 1.25,
+        },
+        award: {
+          overtimeAfterMinutes: 456,
+          tierMinutes: 120,
+          saturdayLaterFrom: null,
+          ordinaryHours: null,
+          earlyLate: null,
+          nightShiftFinishesBy: null,
+        },
+      },
       allowances: [
         {
           name: "Meal allowance",
-          when: "late_overtime",
+          when: "overtime",
           afterMinutes: 120,
           payCents: 1753,
           billCents: 2300,
         },
       ],
     };
-    const day = {
-      start: sydney("2026-11-04T07:00"),
-      finish: sydney("2026-11-04T18:00"),
-      breakMinutes: 30,
+    const meals = (finish: string) =>
+      costTimesheet(
+        {
+          start: sydney(`${finish.slice(0, 10)}T07:00`),
+          finish: sydney(finish),
+          breakMinutes: 30,
+        },
+        hoursRules,
+        withMeal,
+      ).cost.allowances?.map((a) => a.name);
+    // Wednesday: 10 hours worked, 2.4 of them overtime, booked or not.
+    expect(meals("2026-11-04T17:30")).toEqual(["Meal allowance"]);
+    // Exactly 2 hours of overtime: not more than 2.
+    expect(meals("2026-11-04T17:06")).toEqual([]);
+    // Sunday: the same hours, all paid at the Sunday rate.
+    expect(meals("2026-11-08T17:30")).toEqual(["Meal allowance"]);
+    // Earlier hours that day can put the shift into overtime.
+    const earlier = {
+      dayOrdinaryMinutes: 360,
+      dayOvertimeMinutes: 0,
+      saturdayMinutes: 0,
+      weekOrdinaryMinutes: 360,
     };
-    const late = costTimesheet(
-      day,
-      hoursRules,
-      withMeal,
-      undefined,
-      sydney("2026-11-04T15:30"),
-    );
-    expect(late.cost.allowances?.map((a) => a.name)).toEqual([
-      "Meal allowance",
-    ]);
-    const booked = costTimesheet(
-      day,
-      hoursRules,
-      withMeal,
-      undefined,
-      sydney("2026-11-04T18:00"),
-    );
-    expect(booked.cost.allowances).toEqual([]);
+    expect(
+      costTimesheet(
+        {
+          start: sydney("2026-11-04T13:00"),
+          finish: sydney("2026-11-04T17:00"),
+          breakMinutes: 0,
+        },
+        hoursRules,
+        withMeal,
+        { own: earlier, asThisShift: earlier, paidToday: [] },
+      ).cost.allowances?.map((a) => a.name),
+    ).toEqual(["Meal allowance"]);
   });
 
   it("pays a once-a-day allowance only when no earlier-booked shift that day carries it (owner, 14/11/2026)", () => {
