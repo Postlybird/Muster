@@ -167,11 +167,15 @@ export async function emailEveryoneWereOpen(): Promise<ActionState> {
     .eq("open_for_work", true);
   if (!count) return failure("Open a state for work in Licences first.");
 
+  // Recorded before anyone is emailed; if it can't be, nobody is.
+  if (
+    !(await logAccess("announce_launch", "settings", "launch_notice", null))
+  ) {
+    return failure(
+      "We couldn't record this in the audit log, so nobody was emailed. Try again in a moment.",
+    );
+  }
   const { told, left } = await announceLaunch();
-  await logAccess("announce_launch", "settings", "launch_notice", null, {
-    told,
-    left,
-  });
   if (told === 0) return success("Everyone has already been told.");
   return success(
     left > 0

@@ -16,6 +16,10 @@ describe("the audit log in plain words", () => {
     expect(actionLabel("view_documents")).toBe("Viewed documents");
     expect(actionLabel("export_payroll")).toBe("Downloaded payroll file");
     expect(actionLabel("announce_launch")).toBe("Announce launch");
+    expect(recordLabel("auth.mfa_factors")).toBe("Authenticator app");
+    expect(actionLabel("reset_authenticator_failed")).toBe(
+      "Reset didn't finish",
+    );
   });
 
   it("says who did it", () => {

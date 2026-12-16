@@ -5,6 +5,7 @@ import {
   randomEmail,
   readCodeFromOutbox,
   serviceClient,
+  signInAsDemo,
   totp,
 } from "./helpers";
 
@@ -23,7 +24,7 @@ async function signInByEmail(page: Page, email: string) {
 test("admins need an authenticator app as well as their email", async ({
   page,
 }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(150_000);
   const email = randomEmail("admin");
   const supabase = serviceClient();
   const { data, error } = await supabase.auth.admin.createUser({
@@ -78,4 +79,38 @@ test("admins need an authenticator app as well as their email", async ({
   await page.getByLabel("6-digit code from your app").fill(totp(secret));
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page).toHaveURL(/\/admin$/);
+
+  // They lose their phone: another admin resets the app, on the record.
+  await page.context().clearCookies();
+  await signInAsDemo(page, "Alex Morgan");
+  await page.goto("/admin/team");
+  const row = page.getByRole("row").filter({ hasText: email });
+  await expect(row.getByText("Set up", { exact: true })).toBeVisible();
+  await row.getByRole("button", { name: "Reset app" }).click();
+  await page
+    .getByRole("dialog", { name: "Reset Test Admin's authenticator app?" })
+    .getByRole("button", { name: "Reset", exact: true })
+    .click();
+  await expect(
+    page.getByText(
+      "Reset. They'll set up their app again next time they sign in.",
+    ),
+  ).toBeVisible();
+  await expect(row.getByText("Not set up", { exact: true })).toBeVisible();
+  const { data: entries } = await supabase
+    .from("audit_log")
+    .select("action, context")
+    .eq("subject_profile_id", data.user!.id)
+    .like("action", "reset_authenticator%");
+  expect(entries).toEqual([
+    { action: "reset_authenticator", context: { factors: 1 } },
+  ]);
+
+  // Their next sign-in asks them to set up the app again.
+  await page.context().clearCookies();
+  await signInByEmail(page, email);
+  await expect(page).toHaveURL(/\/mfa$/);
+  await expect(
+    page.getByRole("heading", { name: "Set up your authenticator app" }),
+  ).toBeVisible();
 });

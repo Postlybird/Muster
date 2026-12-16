@@ -7,7 +7,12 @@ import { failure, success, type ActionState } from "@/lib/forms";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { logAccess } from "@/server/audit";
 
-/** Removes another admin's authenticator app so they can set it up again. */
+/**
+ * Removes another admin's authenticator app so they can set it up again.
+ * Only our record says which admin did it (the app lives in Supabase's
+ * sign-in system), so it's written first, and if it can't be, nothing
+ * changes (audit 03).
+ */
 export async function resetAuthenticator(
   profileId: string,
 ): Promise<ActionState> {
@@ -27,22 +32,37 @@ export async function resetAuthenticator(
     userId: profileId,
   });
   if (error) return failure("Couldn't load their authenticator app.");
-  for (const factor of data.factors) {
-    const { error: deleteError } = await admin.auth.admin.mfa.deleteFactor({
-      id: factor.id,
-      userId: profileId,
-    });
-    if (deleteError) return failure("Couldn't reset it. Please try again.");
-  }
-  await logAccess(
+  const factors = data.factors.length;
+  const recorded = await logAccess(
     "reset_authenticator",
     "auth.mfa_factors",
     profileId,
     profileId,
-    {
-      factors: data.factors.length,
-    },
+    { factors },
   );
+  if (!recorded) {
+    return failure(
+      "We couldn't record the reset, so nothing was changed. Try again in a moment.",
+    );
+  }
+  for (const [removed, factor] of data.factors.entries()) {
+    const { error: deleteError } = await admin.auth.admin.mfa.deleteFactor({
+      id: factor.id,
+      userId: profileId,
+    });
+    if (deleteError) {
+      // The history says it didn't finish, and how far it got.
+      await logAccess(
+        "reset_authenticator_failed",
+        "auth.mfa_factors",
+        profileId,
+        profileId,
+        { factors, removed },
+      );
+      revalidatePath("/admin/team");
+      return failure("Couldn't reset it. Please try again.");
+    }
+  }
   revalidatePath("/admin/team");
   return success(
     "Reset. They'll set up their app again next time they sign in.",

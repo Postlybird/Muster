@@ -14,15 +14,19 @@ export type SetupResult =
 export async function startAuthenticatorSetup(): Promise<SetupResult> {
   await requireRole("admin");
   const supabase = await createClient();
-  const { data: factors } = await supabase.auth.mfa.listFactors();
-  if ((factors?.totp ?? []).length > 0) {
+  const { data: factors, error: lookupError } =
+    await supabase.auth.mfa.listFactors();
+  if (lookupError) {
+    return { ok: false, error: "Couldn't start the setup. Please try again." };
+  }
+  if (factors.totp.length > 0) {
     return {
       ok: false,
       error: "You already have an authenticator app set up.",
     };
   }
   // Clear any half-finished setup, then start again.
-  for (const factor of factors?.all ?? []) {
+  for (const factor of factors.all) {
     if (factor.status === "unverified") {
       await supabase.auth.mfa.unenroll({ factorId: factor.id });
     }

@@ -71,6 +71,16 @@ counting towards that Saturday and the note for a higher rate
 the key that stops an invoice being emailed twice
 (`src/adapters/email/resend.test.ts`).
 
+## Sign-in and our team's controls (Codex's third check, 16/12/2026)
+
+- `e2e/admin-mfa.spec.ts`: another admin resets a lost authenticator app;
+  it's in the audit log, and the next sign-in sets the app up again.
+- `src/app/admin/team/actions.test.ts`: the reset is recorded before the
+  app is removed, nothing changes if it can't be, and a reset that doesn't
+  finish is recorded too.
+- `src/lib/authenticator.test.ts`: a lookup that failed reads "Couldn't
+  check", never "Not set up".
+
 ## The Phase 1 acceptance run
 
 Brief §11: Phase 1 is done when "an admin can onboard 10 workers and 3

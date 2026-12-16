@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
 import { SignOutButton } from "@/components/layout/sign-out-button";
+import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -22,8 +23,34 @@ export default async function MfaPage() {
   if (!adminNeedsSecondFactor(user)) redirect("/admin");
 
   const supabase = await createClient();
-  const { data } = await supabase.auth.mfa.listFactors();
-  const factor = data?.totp?.[0];
+  const { data, error } = await supabase.auth.mfa.listFactors();
+  // A failed lookup isn't "no app": asking them to set one up would be
+  // wrong (and Supabase would refuse it anyway).
+  if (error) {
+    return (
+      <Card className="mx-auto max-w-md">
+        <CardHeader>
+          <CardTitle>
+            <h1 className="text-xl">Authenticator app</h1>
+          </CardTitle>
+          <CardDescription>
+            We couldn&apos;t check your authenticator app just now. Try again in
+            a moment.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {/* A plain request, so the check runs again. */}
+          <form action="/mfa" method="get">
+            <Button type="submit" size="lg">
+              Try again
+            </Button>
+          </form>
+          <SignOutButton className="-ml-3" />
+        </CardContent>
+      </Card>
+    );
+  }
+  const factor = data.totp[0];
 
   return (
     <Card className="mx-auto max-w-md">
