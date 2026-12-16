@@ -153,7 +153,7 @@ export const SETTINGS = {
   }),
   app_review_sign_in: define({
     label: "Let the app stores' reviewers sign in",
-    help: "Switch on only while Apple or Google is reviewing the app: their account then signs in with its fixed code. Switch it off when the review is done. Ten wrong codes switch it off.",
+    help: "Switch on only while Apple or Google is reviewing the app: their account then signs in with its fixed code. Switch it off when the review is done. Ten wrong codes switch it off. If a reviewer deletes the account, save again with it on to open the account again.",
     group: "workers",
     schema: z.boolean(),
     // The one exception to "no passwords" (owner, 14/11/2026), so it's off

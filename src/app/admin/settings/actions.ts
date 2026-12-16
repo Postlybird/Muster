@@ -108,24 +108,20 @@ export async function saveSettingsGroup(
     return failure("Some values need fixing. Nothing was saved.", fieldErrors);
   }
 
+  // Switching review sign-in on gets the reviewers' account ready first, so
+  // it's never on with the account half made (saving again reopens it).
+  if (reviewOn) {
+    const ready = await prepareReviewAccount();
+    if (!ready.ok) {
+      return failure(`${ready.error} Nothing was saved. Try again.`);
+    }
+  }
+
   const supabase = await createClient();
   const { error } = await supabase
     .from("settings")
     .upsert(rows, { onConflict: "key" });
   if (error) return failure(`Couldn't save: ${error.message}`);
-
-  // Switching review sign-in on gets the reviewers' account ready.
-  if (reviewOn) {
-    const ready = await prepareReviewAccount();
-    if (!ready.ok) {
-      await supabase
-        .from("settings")
-        .update({ value: false })
-        .eq("key", "app_review_sign_in");
-      revalidatePath("/admin/settings");
-      return failure(`${ready.error} Review sign-in is still off.`);
-    }
-  }
 
   revalidatePath("/admin/settings");
   return success(

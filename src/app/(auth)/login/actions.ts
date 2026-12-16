@@ -37,6 +37,13 @@ const verifyCodeSchema = z.object({
   next: z.string().max(500).optional(),
 });
 
+/** What the app stores' reviewers are told when their code doesn't sign in. */
+const REVIEW_ERRORS = {
+  wrong: "That code didn't work. Check it and try again.",
+  closed: CLOSED_ACCOUNT_MESSAGE,
+  unavailable: "We couldn't sign you in just now. Try again in a minute.",
+} as const;
+
 /** Step 1: email a 6-digit sign-in code and link. */
 export async function sendCode(
   input: z.input<typeof sendCodeSchema>,
@@ -82,11 +89,8 @@ export async function verifyCode(
 
   const review = await reviewSignIn(destination, code);
   if (review === "signed_in") redirect(roleHome.worker);
-  if (review === "wrong") {
-    return {
-      ok: false,
-      error: "That code didn't work. Check it and try again.",
-    };
+  if (review !== "not_review") {
+    return { ok: false, error: REVIEW_ERRORS[review] };
   }
 
   const supabase = await createClient();

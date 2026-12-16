@@ -80,6 +80,12 @@ the key that stops an invoice being emailed twice
   finish is recorded too.
 - `src/lib/authenticator.test.ts`: a lookup that failed reads "Couldn't
   check", never "Not set up".
+- `e2e/app-review.spec.ts`: a reviewer who deletes the review account is
+  told it was deleted, and saving the setting again opens it.
+- `src/server/app-review.test.ts`: the reviewers' code (right, wrong, the
+  tenth wrong, a failure on our side, a deleted account) and getting their
+  account ready (each step checked, safe to run again); logs never hold
+  the code.
 
 ## The Phase 1 acceptance run
 

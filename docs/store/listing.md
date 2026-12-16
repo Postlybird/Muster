@@ -69,9 +69,9 @@ Not collected: health, financial info (tax file numbers, super and bank details 
 
 ## The review notes
 
-> Shifta is for casual workers and the businesses that hire them, in Sydney. Sign in with the email below; when asked for the 6-digit code, type the code below instead of waiting for an email. The account is a worker we haven't checked yet: it shows shifts near them and the pay, and the steps to get ready to work, but can't apply for shifts. Delete my account is in Settings.
+> Shifta is for casual workers and the businesses that hire them, in Sydney. Sign in with the email below. No email is sent to this address: when the app asks for the 6-digit code, type the code below. The account is a worker we haven't checked yet: it shows shifts near them and the pay, and the steps to get ready to work, but can't apply for shifts. Delete my account is in Settings; if you try it, tell us and we'll open the account again.
 >
 > Email: (APP_REVIEW_EMAIL from the live site's settings)
 > Code: (APP_REVIEW_CODE)
 
-Before submitting, switch on "Let the app stores' reviewers sign in" (Admin → Settings → Workers), and switch it off when the review is done.
+Before submitting, switch on "Let the app stores' reviewers sign in" (Admin → Settings → Workers), and switch it off when the review is done. If a reviewer deletes the account, they're told "This account was deleted" when they sign in: press Save in Admin → Settings → Workers with the switch still on, and the account opens again.

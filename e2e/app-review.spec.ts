@@ -119,3 +119,33 @@ test("ten wrong codes switch it off", async ({ page }) => {
     .single();
   expect(setting!.value).toBe(false);
 });
+
+test("a reviewer who deletes the account is told so, and saving the setting opens it again", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await setReviewSignIn(page, true);
+  await typeCode(page, code);
+  await expect(page).toHaveURL(/\/worker$/);
+  await page.goto("/worker/settings/delete-account");
+  await page.getByRole("button", { name: "Delete my account" }).click();
+  await page
+    .getByRole("dialog", { name: "Delete your account?" })
+    .getByRole("button", { name: "Delete my account" })
+    .click();
+  await expect(page).toHaveURL(/\/account-closed$/);
+
+  // The right code says it was deleted, not that the code was wrong.
+  await typeCode(page, code);
+  await expect(page.getByText(/This account was deleted/)).toBeVisible();
+
+  // Saving the setting again (still on) gets the account ready again.
+  await setReviewSignIn(page, true);
+  await typeCode(page, code);
+  await expect(page).toHaveURL(/\/worker$/);
+  await expect(
+    page
+      .getByRole("region", { name: "Shifts near you" })
+      .getByText("You can apply once we've checked your details."),
+  ).toBeVisible();
+});
