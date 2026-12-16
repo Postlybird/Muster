@@ -9,7 +9,7 @@ import {
   type ShiftFacts,
   type WorkerFacts,
 } from "@/domain/eligibility";
-import { weekStart, workedMinutes, type BookedHours } from "@/domain/overtime";
+import { weekStart, type BookedHours } from "@/domain/overtime";
 import {
   hourlyBillCents,
   onCostPctFor,
@@ -19,6 +19,7 @@ import {
 } from "@/domain/pay";
 import { makePricer, type PricingData } from "@/domain/pricing";
 import { hourlyPayCents } from "@/domain/rates";
+import { workedMinutes } from "@/domain/timesheets";
 
 import { bookedHoursOf, loadBookedHours } from "./booked-hours";
 import { loadPricingData } from "./pricing";
@@ -190,7 +191,11 @@ async function loadShifts(
     return [
       {
         overtimeClosed: job.fill_mode === "auto" && !job.allow_overtime,
-        minutes: workedMinutes(start, end, shift.break_minutes),
+        minutes: workedMinutes({
+          start,
+          finish: end,
+          breakMinutes: shift.break_minutes,
+        }),
         dailyLimitMinutes: dailyLimitOf(
           shift.shift_pay?.cost_rules as CostRules | null | undefined,
         ),

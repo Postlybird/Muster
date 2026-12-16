@@ -1,7 +1,6 @@
 import { STATE_TIME_ZONES } from "@/domain/pay";
 import { enteredHours, type TimesheetHours } from "@/domain/timesheets";
 
-import { dateKeyIn } from "./format";
 import { failure, type ActionState } from "./forms";
 import type { Database } from "./supabase/database.types";
 
@@ -70,13 +69,13 @@ export function groupBusinessHours(rows: readonly BusinessHours[], now: Date) {
 }
 
 /**
- * Where the hours form reads times: the day the shift starts at its site
- * (yyyy-mm-dd), and the site's time zone.
+ * Where the hours form reads times: near the shift's rostered start
+ * (ISO), in its site's time zone.
  */
-export type ShiftDay = { date: string; timeZone: string };
+export type ShiftDay = { startsAt: string; timeZone: string };
 
 export function shiftDay(startsAt: string | Date, timeZone: string): ShiftDay {
-  return { date: dateKeyIn(startsAt, timeZone), timeZone };
+  return { startsAt: new Date(startsAt).toISOString(), timeZone };
 }
 
 /** "07:30" at the site, for a time input. */
@@ -90,9 +89,9 @@ export function timeInputValue(value: string | Date, timeZone: string): string {
 }
 
 /**
- * Reads the hours form: start and finish times on the shift's day at its
- * site (a finish before the start is the next morning), the break and a
- * note.
+ * Reads the hours form: start and finish times at the shift's site (the
+ * start nearest the rostered start, a finish before it the next morning),
+ * the break and a note.
  */
 export function hoursFromForm(
   formData: FormData,
@@ -124,14 +123,18 @@ export function hoursFromForm(
       state: failure("Check the highlighted fields.", errors),
     };
   }
-  if (!(Object.values(STATE_TIME_ZONES) as string[]).includes(day.timeZone)) {
+  const rosteredStart = new Date(day.startsAt);
+  if (
+    !(Object.values(STATE_TIME_ZONES) as string[]).includes(day.timeZone) ||
+    Number.isNaN(rosteredStart.getTime())
+  ) {
     return {
       ok: false,
       state: failure("Something went wrong. Reload the page and try again."),
     };
   }
   const hours = enteredHours(
-    { date: day.date, start, finish, breakMinutes },
+    { rosteredStart, start, finish, breakMinutes },
     day.timeZone,
   );
   if ("problem" in hours) {

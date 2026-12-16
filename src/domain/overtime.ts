@@ -52,14 +52,6 @@ export function weekStart(day: string): string {
   return date.toISOString().slice(0, 10);
 }
 
-/** Minutes of a shift or timesheet less its unpaid break. */
-export function workedMinutes(start: Date, end: Date, breakMinutes: number) {
-  return Math.max(
-    0,
-    Math.round((end.getTime() - start.getTime()) / 60_000) - breakMinutes,
-  );
-}
-
 /** Booking order: when they were booked, then the shift, so ties never both count first. */
 function byBooking(
   a: { bookedAt: string; shiftId: string },

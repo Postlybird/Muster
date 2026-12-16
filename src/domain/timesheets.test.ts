@@ -50,19 +50,47 @@ const costRules: CostRules = {
 };
 
 describe("timesheet hours", () => {
-  it("counts whole minutes from start to finish, less the break", () => {
+  it("counts start to finish less the break, a part minute as a whole one", () => {
+    // 8 hours 27 minutes 33 seconds: paid 8 hours 28 minutes.
     expect(
       workedMinutes({
         start: new Date("2026-11-04T20:02:37Z"),
         finish: new Date("2026-11-05T04:30:10Z"),
         breakMinutes: 30,
       }),
-    ).toBe(477);
+    ).toBe(478);
+    expect(
+      workedMinutes({
+        start: sydney("2026-11-04T07:00"),
+        finish: sydney("2026-11-04T15:30"),
+        breakMinutes: 30,
+      }),
+    ).toBe(480);
+  });
+
+  it("is at most a minute more than the time clocked (owner, 15/12/2026)", () => {
+    const seven = sydney("2026-11-04T07:00").getTime();
+    const hours = (startSeconds: number, finishSeconds: number) =>
+      workedMinutes({
+        start: new Date(seven + startSeconds * 1000),
+        finish: new Date(seven + 8 * 3_600_000 + finishSeconds * 1000),
+        breakMinutes: 0,
+      });
+    expect(hours(29, 31)).toBe(481); // 8 hours and 2 seconds
+    expect(hours(31, 29)).toBe(480); // 2 seconds short of 8 hours
+    expect(hours(0, 0)).toBe(480);
   });
 
   it("never counts below nothing", () => {
     const at = sydney("2026-11-04T07:00");
     expect(workedMinutes({ start: at, finish: at, breakMinutes: 0 })).toBe(0);
+    expect(
+      workedMinutes({
+        start: at,
+        finish: sydney("2026-11-04T07:10"),
+        breakMinutes: 30,
+      }),
+    ).toBe(0);
   });
 
   it("splits the hours by rate type, and adds them to the worker's day and week", () => {
@@ -324,7 +352,7 @@ describe("hours typed on a form", () => {
     expect(
       enteredHours(
         {
-          date: "2026-11-04",
+          rosteredStart: sydney("2026-11-04T07:00"),
           start: "07:00",
           finish: "15:30",
           breakMinutes: 30,
@@ -342,7 +370,7 @@ describe("hours typed on a form", () => {
     expect(
       enteredHours(
         {
-          date: "2026-11-06",
+          rosteredStart: sydney("2026-11-06T22:00"),
           start: "22:00",
           finish: "06:00",
           breakMinutes: 0,
@@ -356,11 +384,53 @@ describe("hours typed on a form", () => {
     });
   });
 
+  it("reads a start after midnight on a night shift as the next morning", () => {
+    // Rostered 10 pm Friday; they started at 12:30 am (Codex audit 02).
+    expect(
+      enteredHours(
+        {
+          rosteredStart: sydney("2026-11-06T22:00"),
+          start: "00:30",
+          finish: "06:00",
+          breakMinutes: 0,
+        },
+        SYDNEY,
+      ),
+    ).toEqual({
+      start: sydney("2026-11-07T00:30"),
+      finish: sydney("2026-11-07T06:00"),
+      breakMinutes: 0,
+    });
+  });
+
+  it("reads a start before midnight on a shift rostered just after it as the night before", () => {
+    expect(
+      enteredHours(
+        {
+          rosteredStart: sydney("2026-11-07T00:30"),
+          start: "23:45",
+          finish: "06:00",
+          breakMinutes: 0,
+        },
+        SYDNEY,
+      ),
+    ).toEqual({
+      start: sydney("2026-11-06T23:45"),
+      finish: sydney("2026-11-07T06:00"),
+      breakMinutes: 0,
+    });
+  });
+
   it("handles the night the clocks go back", () => {
     // Daylight saving ends at 3:00 am on Sunday 4 April 2027: this night
     // is an hour longer than it looks.
     const result = enteredHours(
-      { date: "2027-04-03", start: "22:00", finish: "06:00", breakMinutes: 0 },
+      {
+        rosteredStart: sydney("2027-04-03T22:00"),
+        start: "22:00",
+        finish: "06:00",
+        breakMinutes: 0,
+      },
       SYDNEY,
     );
     expect("start" in result && workedMinutes(result)).toBe(9 * 60);
@@ -370,7 +440,7 @@ describe("hours typed on a form", () => {
     expect(
       enteredHours(
         {
-          date: "2026-11-04",
+          rosteredStart: sydney("2026-11-04T07:00"),
           start: "07:00",
           finish: "07:30",
           breakMinutes: 30,
@@ -383,7 +453,12 @@ describe("hours typed on a form", () => {
   it("refuses times that aren't times", () => {
     expect(
       enteredHours(
-        { date: "2026-11-04", start: "7am", finish: "15:30", breakMinutes: 0 },
+        {
+          rosteredStart: sydney("2026-11-04T07:00"),
+          start: "7am",
+          finish: "15:30",
+          breakMinutes: 0,
+        },
         SYDNEY,
       ),
     ).toEqual({ problem: "Enter the start and finish times." });

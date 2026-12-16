@@ -100,7 +100,7 @@ describe("the hours form", () => {
         break: "30",
         note: " Left early ",
       }),
-      { date: "2026-11-04", timeZone: TIME_ZONE },
+      shiftDay(fromSydneyTime("2026-11-04", "07:00"), TIME_ZONE),
       { noteRequired: true },
     );
     expect(result).toEqual({
@@ -117,7 +117,7 @@ describe("the hours form", () => {
   it("asks for a note when changing hours", () => {
     const result = hoursFromForm(
       form({ start: "07:00", finish: "15:30", break: "0", note: "" }),
-      { date: "2026-11-04", timeZone: TIME_ZONE },
+      shiftDay(fromSydneyTime("2026-11-04", "07:00"), TIME_ZONE),
       { noteRequired: true },
     );
     expect(!result.ok && result.state).toMatchObject({
@@ -129,7 +129,7 @@ describe("the hours form", () => {
   it("treats an empty break as none", () => {
     const result = hoursFromForm(
       form({ start: "22:00", finish: "06:00", break: "" }),
-      { date: "2026-11-06", timeZone: TIME_ZONE },
+      shiftDay(fromSydneyTime("2026-11-06", "22:00"), TIME_ZONE),
       { noteRequired: false },
     );
     expect(result.ok && result.hours.breakMinutes).toBe(0);
@@ -141,7 +141,7 @@ describe("the hours form", () => {
   it("points at the break when it's too long", () => {
     const result = hoursFromForm(
       form({ start: "07:00", finish: "07:30", break: "30" }),
-      { date: "2026-11-04", timeZone: TIME_ZONE },
+      shiftDay(fromSydneyTime("2026-11-04", "07:00"), TIME_ZONE),
       { noteRequired: false },
     );
     expect(!result.ok && result.state).toMatchObject({
@@ -158,7 +158,7 @@ describe("hours at sites outside Sydney", () => {
   it("reads times in the site's time zone", () => {
     const result = hoursFromForm(
       form({ start: "07:00", finish: "15:30", break: "30" }),
-      { date: "2026-11-04", timeZone: perth },
+      shiftDay(fromLocalTime("2026-11-04", "07:00", perth), perth),
       { noteRequired: false },
     );
     expect(result.ok && result.hours.start).toEqual(
@@ -172,18 +172,34 @@ describe("hours at sites outside Sydney", () => {
   it("refuses a time zone that isn't a state's", () => {
     const result = hoursFromForm(
       form({ start: "07:00", finish: "15:30", break: "30" }),
-      { date: "2026-11-04", timeZone: "Europe/London" },
+      { startsAt: "2026-11-03T20:00:00.000Z", timeZone: "Europe/London" },
       { noteRequired: false },
     );
     expect(result.ok).toBe(false);
   });
 
-  it("finds the shift's day at the site", () => {
-    // 10 pm in Perth is already the next day in Sydney.
-    expect(shiftDay("2026-11-04T14:00:00Z", perth)).toEqual({
-      date: "2026-11-04",
-      timeZone: perth,
-    });
+  it("refuses a rostered start that isn't a time", () => {
+    const result = hoursFromForm(
+      form({ start: "07:00", finish: "15:30", break: "30" }),
+      { startsAt: "not a time", timeZone: perth },
+      { noteRequired: false },
+    );
+    expect(result.ok).toBe(false);
+  });
+
+  it("reads a night shift's start after midnight as the next morning there", () => {
+    // 10 pm in Perth on Wednesday is already Thursday in Sydney.
+    const result = hoursFromForm(
+      form({ start: "00:30", finish: "06:00", break: "0" }),
+      shiftDay("2026-11-04T14:00:00Z", perth),
+      { noteRequired: false },
+    );
+    expect(result.ok && result.hours.start).toEqual(
+      fromLocalTime("2026-11-05", "00:30", perth),
+    );
+    expect(result.ok && result.hours.finish).toEqual(
+      fromLocalTime("2026-11-05", "06:00", perth),
+    );
   });
 });
 

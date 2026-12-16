@@ -1,9 +1,10 @@
-import { fromZonedTime } from "date-fns-tz";
+import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 
 import type { EarlierHours } from "./overtime";
 import {
   costShift,
   emptyMinutes,
+  minuteSpan,
   NO_PRIOR_HOURS,
   splitShiftTally,
   type CostRules,
@@ -48,14 +49,14 @@ export type TimesheetHours = {
 
 const MINUTE = 60_000;
 
-function wholeMinutes(date: Date): number {
-  return Math.round(date.getTime() / MINUTE);
-}
-
-/** Minutes worked: start to finish, to the minute, less the break. */
+/**
+ * Minutes worked: start to finish, a part minute counted as a whole one
+ * (`minuteSpan()`), less the break. Shifts, timesheets, overtime and the
+ * payroll file all count minutes this way.
+ */
 export function workedMinutes(hours: TimesheetHours): number {
-  const length = wholeMinutes(hours.finish) - wholeMinutes(hours.start);
-  return Math.max(0, length - hours.breakMinutes);
+  const { start, end } = minuteSpan(hours.start, hours.finish);
+  return Math.max(0, end - start - hours.breakMinutes);
 }
 
 /**
@@ -140,7 +141,8 @@ export function lateOvertimeMinutes(
   if (!bookedFinish) return 0;
   const late = Math.max(
     0,
-    Math.floor((hours.finish.getTime() - bookedFinish.getTime()) / 60_000),
+    minuteSpan(hours.start, hours.finish).end -
+      Math.floor(bookedFinish.getTime() / MINUTE),
   );
   return Math.min(late, minutes.overtime + minutes.overtime_after);
 }
@@ -166,23 +168,44 @@ function addDays(date: string, days: number): string {
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 /**
- * Hours typed on a form: the start on the shift's day (yyyy-mm-dd, local
- * time), and a finish no later than the start meaning the next day.
+ * Hours typed on a form, in the site's time zone: the start on whichever
+ * day puts it nearest the rostered start, so 12:30 am on a 10 pm shift is
+ * the next morning (Codex audit 02), and a finish no later than the start
+ * the day after it.
  */
 export function enteredHours(
-  input: { date: string; start: string; finish: string; breakMinutes: number },
+  input: {
+    rosteredStart: Date;
+    start: string;
+    finish: string;
+    breakMinutes: number;
+  },
   timeZone: string,
 ): TimesheetHours | { problem: string } {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date)) {
-    return { problem: "Choose the day." };
-  }
   if (!TIME.test(input.start) || !TIME.test(input.finish)) {
     return { problem: "Enter the start and finish times." };
   }
-  const start = fromZonedTime(`${input.date}T${input.start}:00`, timeZone);
-  const finishDate =
-    input.finish <= input.start ? addDays(input.date, 1) : input.date;
-  const finish = fromZonedTime(`${finishDate}T${input.finish}:00`, timeZone);
+  const rostered = input.rosteredStart.getTime();
+  const rosteredDay = formatInTimeZone(
+    input.rosteredStart,
+    timeZone,
+    "yyyy-MM-dd",
+  );
+  const [start, startDay] = [0, -1, 1]
+    .map((days) => addDays(rosteredDay, days))
+    .map(
+      (day) =>
+        [fromZonedTime(`${day}T${input.start}:00`, timeZone), day] as const,
+    )
+    .reduce((nearest, next) =>
+      Math.abs(next[0].getTime() - rostered) <
+      Math.abs(nearest[0].getTime() - rostered)
+        ? next
+        : nearest,
+    );
+  const finishDay =
+    input.finish <= input.start ? addDays(startDay, 1) : startDay;
+  const finish = fromZonedTime(`${finishDay}T${input.finish}:00`, timeZone);
   const length = (finish.getTime() - start.getTime()) / MINUTE;
   if (!Number.isInteger(input.breakMinutes) || input.breakMinutes < 0) {
     return { problem: "Enter the break in whole minutes." };

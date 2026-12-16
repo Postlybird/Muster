@@ -6,7 +6,6 @@ import {
   overtimeFromOtherShifts,
   overtimeNote,
   weekStart,
-  workedMinutes,
   type BookedHours,
   type BookedShift,
 } from "./overtime";
@@ -143,25 +142,6 @@ describe("weekStart", () => {
     expect(weekStart("2026-11-02")).toBe("2026-11-02"); // Monday
     expect(weekStart("2026-11-08")).toBe("2026-11-02"); // Sunday
     expect(weekStart("2026-11-09")).toBe("2026-11-09");
-  });
-});
-
-describe("workedMinutes", () => {
-  it("is the shift less its unpaid break, never below zero", () => {
-    expect(
-      workedMinutes(
-        new Date("2026-11-04T07:00:00+11:00"),
-        new Date("2026-11-04T15:30:00+11:00"),
-        30,
-      ),
-    ).toBe(480);
-    expect(
-      workedMinutes(
-        new Date("2026-11-04T07:00:00+11:00"),
-        new Date("2026-11-04T07:10:00+11:00"),
-        30,
-      ),
-    ).toBe(0);
   });
 });
 

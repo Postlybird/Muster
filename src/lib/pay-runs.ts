@@ -18,6 +18,7 @@ import {
   type InvoiceDraft,
   type Week,
 } from "@/domain/pay-runs";
+import { workedMinutes } from "@/domain/timesheets";
 
 import { TIME_ZONE, dateKeyIn, zoneOf } from "./format";
 import {
@@ -469,9 +470,11 @@ export function payrollLines(
   return rows.flatMap((row) => {
     if (row.pay_cents <= 0 || !row.start_at || !row.finish_at) return [];
     const timeZone = zoneOf(row.assignments?.shifts?.jobs?.sites?.state);
-    const minutes =
-      (Date.parse(row.finish_at) - Date.parse(row.start_at)) / 60_000 -
-      (row.break_minutes ?? 0);
+    const minutes = workedMinutes({
+      start: new Date(row.start_at),
+      finish: new Date(row.finish_at),
+      breakMinutes: row.break_minutes ?? 0,
+    });
     const hours = Number(row.hours);
     const notes =
       row.kind === "cancellation"

@@ -12,8 +12,8 @@ import type { ActionState } from "@/lib/forms";
 
 /**
  * Start, finish and break for one shift (brief §4.6: supervisors adjust
- * times and record breaks), with a note. A finish earlier than the start
- * is the next morning.
+ * times and record breaks), with a note. The start is read nearest the
+ * rostered start, and a finish earlier than the start is the next morning.
  */
 export function HoursForm({
   action,
@@ -53,6 +53,7 @@ export function HoursForm({
           <FormField
             id={`${idPrefix}-start`}
             label="Started"
+            hint="On a night shift, after midnight means the next morning."
             error={fieldErrors?.start}
           >
             {(props) => (

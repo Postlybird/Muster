@@ -97,6 +97,24 @@ export type ShiftTimes = {
 
 const MINUTE = 60_000;
 
+/**
+ * A shift's or timesheet's times in whole minutes since the epoch, rounded
+ * in the worker's favour (owner, 15/12/2026): the start down to its minute
+ * and the time worked up to a whole minute, so a part minute is paid as a
+ * whole one. The database keeps timesheets this way (record_timesheet());
+ * times on the minute are unchanged.
+ */
+export function minuteSpan(
+  start: Date,
+  end: Date,
+): { start: number; end: number } {
+  const first = Math.floor(start.getTime() / MINUTE);
+  return {
+    start: first,
+    end: first + Math.ceil((end.getTime() - start.getTime()) / MINUTE),
+  };
+}
+
 export function emptyMinutes(): MinutesByType {
   return Object.fromEntries(
     DAY_TYPES.map((type) => [type, 0]),
@@ -183,8 +201,7 @@ export function splitShiftTally(
   card?: RateCard,
   prior: PriorHours = NO_PRIOR_HOURS,
 ): { minutes: MinutesByType; after: PriorHours } {
-  const start = Math.round(shift.start.getTime() / MINUTE);
-  const end = Math.round(shift.end.getTime() / MINUTE);
+  const { start, end } = minuteSpan(shift.start, shift.end);
   if (!(end > start)) throw new RangeError("A shift must end after it starts");
   const length = end - start;
   if (shift.breakMinutes < 0 || shift.breakMinutes >= length) {

@@ -65,6 +65,21 @@ describe("splitting a shift into rate types", () => {
     );
   });
 
+  it("pays a part minute as a whole one, from the minute the shift started", () => {
+    // 5:59:30 am to 10:00 am is paid from 5:59 am: a minute at the night
+    // rate, then 4 hours (owner, 15/12/2026).
+    expect(
+      splitShift(
+        {
+          start: new Date(sydney("2026-11-05T05:59").getTime() + 30_000),
+          end: sydney("2026-11-05T10:00"),
+          breakMinutes: 0,
+        },
+        rules,
+      ),
+    ).toEqual(minutes({ night: 1, ordinary: 240 }));
+  });
+
   it("pays Saturday hours at the Saturday rate", () => {
     expect(split("2026-11-07T08:00", "2026-11-07T12:00")).toEqual(
       minutes({ saturday: 240 }),
