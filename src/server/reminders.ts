@@ -1,6 +1,6 @@
 import "server-only";
 
-import { formatDayShort, formatTime, zoneOf } from "@/lib/format";
+import { dateKeyIn, formatDayShort, formatTime, zoneOf } from "@/lib/format";
 import { formatAuPhone } from "@/lib/phone";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -63,16 +63,21 @@ async function remind(kind: Kind, now: Date): Promise<number> {
       const timeZone = zoneOf(site?.state);
       const reportTo = job.report_to_name ?? site?.report_to_name;
       const reportPhone = job.report_to_phone ?? site?.report_to_phone;
+      const time = formatTime(shift.starts_at, timeZone);
+      // Two hours before a shift just after midnight is still the day
+      // before, so "today" only when it is.
+      const today =
+        kind === "soon" &&
+        dateKeyIn(now, timeZone) === dateKeyIn(shift.starts_at, timeZone);
       const values = {
         work: job.categories?.name ?? "Your shift",
         business:
           job.businesses?.trading_name ??
           job.businesses?.legal_name ??
           "the business",
-        when:
-          kind === "day_before"
-            ? `on ${formatDayShort(shift.starts_at, timeZone)} from ${formatTime(shift.starts_at, timeZone)}`
-            : `today from ${formatTime(shift.starts_at, timeZone)}`,
+        when: today
+          ? `today from ${time}`
+          : `on ${formatDayShort(shift.starts_at, timeZone)} from ${time}`,
         address: site ? `${site.address_line1}, ${site.suburb}` : "",
         report_to: reportTo
           ? `Report to ${reportTo}${reportPhone ? ` on ${formatAuPhone(reportPhone)}` : ""}.`

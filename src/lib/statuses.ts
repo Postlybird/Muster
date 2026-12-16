@@ -27,7 +27,7 @@ export const workerStatuses: Record<WorkerStatus, StatusInfo> = {
   pending: {
     label: "Being checked",
     tone: "info",
-    next: "We're checking your details. We'll text you as soon as it's done.",
+    next: "We're checking your details. We'll let you know as soon as it's done.",
   },
   active: {
     label: "Active",
@@ -52,7 +52,7 @@ export const checkStatuses: Record<CheckStatus, StatusInfo> = {
   pending: {
     label: "Being checked",
     tone: "info",
-    next: "We'll check this and text you when it's done.",
+    next: "We'll check this and let you know when it's done.",
   },
   verified: {
     label: "Verified",

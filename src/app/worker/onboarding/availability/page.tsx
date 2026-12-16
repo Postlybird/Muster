@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 
+import { textsEnabled } from "@/adapters/sms";
 import { normaliseTime, type WeeklyWindow } from "@/domain/availability";
 import { createClient } from "@/lib/supabase/server";
 
@@ -38,6 +39,7 @@ export default async function AvailabilityStepPage() {
         mode={mode}
         windows={windows}
         urgentOptIn={worker.urgent_opt_in}
+        textsOn={textsEnabled()}
       />
     </StepFrame>
   );

@@ -117,7 +117,7 @@ export function AppPushToggle({
     return (
       <p className="text-sm">
         This version of the app can&apos;t show notifications yet, so we&apos;ll
-        text you instead.
+        email you instead.
       </p>
     );
   }
@@ -125,7 +125,7 @@ export function AppPushToggle({
     return (
       <p className="text-sm">
         Notifications are turned off for this app in your phone&apos;s settings.
-        Turn them on there, then come back. Until then we&apos;ll text you.
+        Turn them on there, then come back. Until then we&apos;ll email you.
       </p>
     );
   }

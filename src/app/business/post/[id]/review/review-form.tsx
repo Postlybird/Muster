@@ -6,6 +6,7 @@ import { ActionFeedback } from "@/components/forms/action-feedback";
 import { ChoiceField } from "@/components/forms/choice-field";
 import { FormField } from "@/components/forms/form-field";
 import { useServerForm } from "@/components/forms/use-server-form";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -25,7 +26,7 @@ export function ReviewForm({
   jobId,
   fillMode: savedFillMode,
   favouritesFirst,
-  urgent,
+  calloutAlertMinutes,
   canPost,
   allowOvertime,
   overtime,
@@ -34,8 +35,12 @@ export function ReviewForm({
   jobId: string;
   fillMode: string;
   favouritesFirst: number | null;
-  /** Urgent call-outs go to everyone at once, so there's no head start. */
-  urgent: boolean;
+  /**
+   * For a call-out, the minutes after which we tell the business it isn't
+   * filled; null for other work. Call-outs go to everyone at once, so
+   * there's no head start.
+   */
+  calloutAlertMinutes: number | null;
   canPost: boolean;
   allowOvertime: boolean;
   /** The overtime charge an hour and the limits, once the job is priced. */
@@ -107,7 +112,19 @@ export function ReviewForm({
           before you book them.
         </p>
       )}
-      {urgent ? null : (
+      {calloutAlertMinutes !== null ? (
+        <Alert variant="info">
+          <AlertDescription>
+            As soon as you post, we tell every available, qualified worker
+            nearby who takes call-outs, and{" "}
+            {fillMode === "auto"
+              ? "the first to accept is booked"
+              : "you pick from those who apply"}
+            . If it isn&apos;t filled within {calloutAlertMinutes} minutes,
+            we&apos;ll tell you, and our team will look too.
+          </AlertDescription>
+        </Alert>
+      ) : (
         <FormField
           id="favourites_first_minutes"
           label="Offer it to your favourite workers first?"

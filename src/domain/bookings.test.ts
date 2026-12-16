@@ -11,7 +11,7 @@ describe("taking work", () => {
   it("confirms an application", () => {
     expect(takeOutcome("pick", ["applied", "applied"], 10)).toEqual({
       ok: true,
-      message: "Applied for 2 shifts. We'll text you if you're picked.",
+      message: "Applied for 2 shifts. We'll let you know if you're picked.",
     });
   });
 

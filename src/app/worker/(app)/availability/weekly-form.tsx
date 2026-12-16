@@ -19,6 +19,7 @@ import { cn } from "@/lib/utils";
 
 import { StepActions } from "../../onboarding/step-actions";
 import { saveWeekly } from "./actions";
+import { calloutReach } from "./callout-opt-in";
 
 /** The weekly pattern and urgent call-out choice (onboarding and the Availability page). */
 export function WeeklyForm({
@@ -26,12 +27,15 @@ export function WeeklyForm({
   mode = "edit",
   windows,
   urgentOptIn,
+  textsOn,
 }: {
   context: "onboarding" | "page";
   mode?: "wizard" | "edit";
   /** Saved windows; null means nothing saved yet (use the defaults). */
   windows: WeeklyWindow[] | null;
   urgentOptIn: boolean;
+  /** Whether call-outs also go by text (`textsEnabled()`). */
+  textsOn: boolean;
 }) {
   const {
     state,
@@ -168,9 +172,8 @@ export function WeeklyForm({
         <Label htmlFor="urgent_opt_in" className="flex-col items-start gap-1">
           <span className="text-base">Urgent call-outs</span>
           <span className="font-normal text-muted-foreground">
-            A text and an app notification, at any hour, when urgent work nearby
-            needs someone fast. The first to accept gets it, and call-outs pay
-            more.
+            {calloutReach(textsOn)} when urgent work nearby needs someone fast.
+            The first to accept gets it, and call-outs pay more.
           </span>
         </Label>
         <Switch

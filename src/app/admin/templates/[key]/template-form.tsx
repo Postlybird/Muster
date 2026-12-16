@@ -36,7 +36,11 @@ export function TemplateForm({
         <FormField
           id="title"
           label={worker ? "Heading" : "Email subject"}
-          hint={worker ? "The heading of push notifications." : undefined}
+          hint={
+            worker
+              ? "The heading of app notifications, and the subject of emails."
+              : undefined
+          }
           error={fieldErrors?.title}
         >
           {(props) => (
@@ -71,9 +75,11 @@ export function TemplateForm({
         </h2>
         <div className="space-y-1 rounded-lg border bg-card p-4">
           <p className="text-sm text-muted-foreground">
-            {worker ? "By text" : "By email"}
+            {worker
+              ? "By email, for workers without app notifications (and call-outs by text, once texts are on)"
+              : "By email"}
           </p>
-          {worker ? null : <p className="font-medium">{preview.title}</p>}
+          <p className="font-medium">{preview.title}</p>
           <p className="text-sm [overflow-wrap:anywhere] whitespace-pre-line">
             {preview.text}
           </p>

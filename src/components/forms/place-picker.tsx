@@ -35,6 +35,7 @@ export function PlacePicker({
   const [chosen, setChosen] = useState<Suggestion | null>(null);
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [searchedFor, setSearchedFor] = useState("");
+  const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const [loading, setLoading] = useState(false);
@@ -45,6 +46,9 @@ export function PlacePicker({
 
   const query = text.trim();
   const searching = !chosen && query.length >= 2 && query !== defaultLabel;
+  // Only results for what's in the box now, never an earlier search's, so
+  // Enter can't pick a place for text that has changed since.
+  const current = searchedFor === query ? suggestions : [];
 
   useEffect(() => {
     if (!searching) return;
@@ -56,16 +60,20 @@ export function PlacePicker({
         const response = await fetch(
           `/api/places?kind=${kind}&q=${encodeURIComponent(query)}&session=${session.current}`,
         );
-        const body = response.ok
-          ? ((await response.json()) as { suggestions: Suggestion[] })
-          : { suggestions: [] };
+        if (!response.ok) throw new Error(`Search failed (${response.status})`);
+        const body = (await response.json()) as { suggestions: Suggestion[] };
         if (request === latest.current) {
           setSuggestions(body.suggestions);
+          setFailed(false);
           setSearchedFor(query);
           setActive(body.suggestions.length > 0 ? 0 : -1);
         }
       } catch {
-        if (request === latest.current) setSuggestions([]);
+        if (request === latest.current) {
+          setSuggestions([]);
+          setFailed(true);
+          setSearchedFor(query);
+        }
       } finally {
         if (request === latest.current) setLoading(false);
       }
@@ -86,25 +94,29 @@ export function PlacePicker({
     if (event.key === "ArrowDown") {
       event.preventDefault();
       setOpen(true);
-      setActive((i) => Math.min(i + 1, suggestions.length - 1));
+      setActive((i) => Math.min(i + 1, current.length - 1));
     } else if (event.key === "ArrowUp") {
       event.preventDefault();
       setActive((i) => Math.max(i - 1, 0));
-    } else if (event.key === "Enter" && open && suggestions[active]) {
+    } else if (event.key === "Enter" && open && current[active]) {
       event.preventDefault();
-      choose(suggestions[active]);
+      choose(current[active]);
     } else if (event.key === "Escape") {
       setOpen(false);
     }
   }
 
-  const showList = open && searching && suggestions.length > 0;
-  const noMatches =
+  const showList = open && searching && current.length > 0;
+  const nothingFound =
     open &&
     searching &&
     !loading &&
     searchedFor === query &&
-    suggestions.length === 0;
+    current.length === 0
+      ? failed
+        ? "We couldn't search just now. Try again in a moment."
+        : "No matches. Check the spelling, or try the postcode."
+      : null;
 
   return (
     <div className="relative">
@@ -149,7 +161,7 @@ export function PlacePicker({
           !showList && "hidden",
         )}
       >
-        {suggestions.map((suggestion, i) => (
+        {current.map((suggestion, i) => (
           <li
             key={suggestion.id}
             id={`${listId}-${i}`}
@@ -170,15 +182,13 @@ export function PlacePicker({
           </li>
         ))}
       </ul>
-      {noMatches ? (
-        <p className="mt-1 text-sm text-muted-foreground">
-          No matches. Check the spelling, or try the postcode.
-        </p>
+      {nothingFound ? (
+        <p className="mt-1 text-sm text-muted-foreground">{nothingFound}</p>
       ) : null}
       <span className="sr-only" aria-live="polite">
         {showList
-          ? `${suggestions.length} suggestion${suggestions.length === 1 ? "" : "s"}. Use the arrow keys to choose.`
-          : ""}
+          ? `${current.length} suggestion${current.length === 1 ? "" : "s"}. Use the arrow keys to choose.`
+          : (nothingFound ?? "")}
       </span>
     </div>
   );

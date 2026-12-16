@@ -162,7 +162,7 @@ export function PushToggle({
   if (state === "unsupported") {
     return (
       <p className="text-sm">
-        This browser can&apos;t show notifications, so we&apos;ll text you
+        This browser can&apos;t show notifications, so we&apos;ll email you
         instead.
       </p>
     );
@@ -171,7 +171,7 @@ export function PushToggle({
     return (
       <p className="text-sm">
         Notifications are blocked for this site in your browser&apos;s settings.
-        Allow them there, then come back. Until then we&apos;ll text you.
+        Allow them there, then come back. Until then we&apos;ll email you.
       </p>
     );
   }

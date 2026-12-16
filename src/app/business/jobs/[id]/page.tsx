@@ -168,7 +168,9 @@ export default async function JobPage({
         <Alert variant="success">
           <AlertDescription>
             {urgent
-              ? "Posted. We're telling every available, qualified worker nearby who takes call-outs, and the first to accept is booked. We'll email you when it's fully booked."
+              ? job.fill_mode === "auto"
+                ? "Posted. We're telling every available, qualified worker nearby who takes call-outs, and the first to accept is booked. We'll email you when it's fully booked."
+                : "Posted. We're telling every available, qualified worker nearby who takes call-outs. Applicants show below as they apply, and we'll email you when the first one does."
               : job.fill_mode === "auto"
                 ? "Posted. Workers who match can see it now and are booked as they accept. We'll email you when it's fully booked."
                 : "Posted. Workers who match can see it now. Applicants show below as they apply, and we'll email you when the first one does."}
@@ -188,7 +190,7 @@ export default async function JobPage({
             <p className="text-sm">
               {reach === 0
                 ? "No one free and qualified who takes call-outs is nearby yet. We'll tell workers as they become available."
-                : `Sent to ${workersLabel(reach)} by ${textsEnabled() ? "text and app notification" : "app notification or email"}. The first to accept is booked, and we'll tell you straight away.`}
+                : `Sent to ${workersLabel(reach)} by ${textsEnabled() ? "text, and app notification or email" : "app notification or email"}. ${job.fill_mode === "auto" ? "The first to accept is booked, and we'll email you when it's fully booked." : "Applicants show below as they apply."}`}
             </p>
           ) : null}
           <p className="text-sm">
@@ -197,8 +199,8 @@ export default async function JobPage({
                 ? "It's past the start time, and no one took it."
                 : "Filled. Who's coming is under Booked."
               : job.callout_alerted_at
-                ? "No one has accepted yet, so our team is looking for someone too."
-                : `Waiting for someone to accept. If no one has within ${settings?.callout_alert_minutes ?? 20} minutes, we'll tell you, and our team will look too.`}
+                ? "It isn't filled yet, so our team is looking for someone too."
+                : `${job.fill_mode === "auto" ? "Waiting for someone to accept." : "Book who you want from the applicants below."} If it isn't filled within ${settings?.callout_alert_minutes ?? 20} minutes, we'll tell you, and our team will look too.`}
           </p>
         </section>
       ) : null}
@@ -212,14 +214,15 @@ export default async function JobPage({
             Need someone fast?
           </h2>
           <p className="text-sm text-muted-foreground">
-            Make it a call-out: we&apos;ll text every available, qualified
-            worker nearby now, and the first to accept is booked. Call-outs cost{" "}
-            {settings?.urgent_loading_pct.bill ?? 20}% more per hour.
+            Make it a call-out: we&apos;ll tell every available, qualified
+            worker nearby who takes call-outs now, and the first to accept is
+            booked. Call-outs cost {settings?.urgent_loading_pct.bill ?? 20}%
+            more per hour.
           </p>
           <ConfirmAction
             trigger={<Button variant="outline">Make it a call-out</Button>}
             title="Make this a call-out?"
-            description={`We'll text and notify every available, qualified worker nearby now, and the first to accept is booked. The open ${stillOpen.length === 1 ? "shift costs" : "shifts cost"} ${settings?.urgent_loading_pct.bill ?? 20}% more per hour; anyone already booked stays on their rate. ${job.allow_overtime ? "Workers whose other shifts with us would put it into overtime can take it, and that overtime is charged." : "Workers whose other shifts with us would put it into overtime won't be offered it."}`}
+            description={`We'll tell every available, qualified worker nearby who takes call-outs now, and the first to accept is booked. The open ${stillOpen.length === 1 ? "shift costs" : "shifts cost"} ${settings?.urgent_loading_pct.bill ?? 20}% more per hour; anyone already booked stays on their rate. ${job.allow_overtime ? "Workers whose other shifts with us would put it into overtime can take it, and that overtime is charged." : "Workers whose other shifts with us would put it into overtime won't be offered it."}`}
             confirmLabel="Make it a call-out"
             action={makeCallout.bind(null, job.id)}
             variant="default"

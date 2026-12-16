@@ -15,7 +15,7 @@ export const JOB_TYPES = {
   urgent: {
     label: "Urgent call-out",
     description:
-      "Someone off sick, or need an extra pair of hands? We text every available, qualified worker nearby straight away, and the first to accept is booked. At the call-out rate.",
+      "Someone off sick, or need an extra pair of hands? We tell every available, qualified worker nearby who takes call-outs straight away, and the first to accept is booked. At the call-out rate.",
   },
 } as const;
 
@@ -38,7 +38,7 @@ export type FillMode = keyof typeof FILL_MODES;
 
 /** How a job is filled, in a worker's words. */
 export const FILL_MODES_FOR_WORKERS: Record<FillMode, string> = {
-  pick: "The business picks from the workers who apply. We'll text you if you're booked.",
+  pick: "The business picks from the workers who apply. We'll let you know if you're booked.",
   auto: "First in: the first eligible workers to accept are booked straight away.",
 };
 

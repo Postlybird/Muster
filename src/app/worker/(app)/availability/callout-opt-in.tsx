@@ -9,9 +9,16 @@ import { Switch } from "@/components/ui/switch";
 import { setCalloutOptIn } from "./actions";
 
 /**
- * The call-outs switch: urgent work nearby, by app notification or email,
- * and by text once texts are on (owner, 16/11/2026).
+ * How call-outs reach a worker: by app notification or email, and by text
+ * as well once texts are on (owner, 16/11/2026).
  */
+export function calloutReach(textsOn: boolean): string {
+  return textsOn
+    ? "A text, and an app notification or email, at any hour,"
+    : "An app notification or email, at any hour,";
+}
+
+/** The call-outs switch: urgent work nearby. */
 export function CalloutOptIn({
   on,
   payPct,
@@ -29,11 +36,8 @@ export function CalloutOptIn({
       <Label htmlFor="callouts" className="flex-col items-start gap-1">
         <span className="text-base">Call-outs</span>
         <span className="font-normal text-muted-foreground">
-          {textsOn
-            ? "A text and an app notification, at any hour,"
-            : "An app notification or email, at any hour,"}{" "}
-          when urgent work nearby needs someone fast. The first to accept gets
-          it, and call-outs pay {payPct}% more.
+          {calloutReach(textsOn)} when urgent work nearby needs someone fast.
+          The first to accept gets it, and call-outs pay {payPct}% more.
         </span>
       </Label>
       <Switch

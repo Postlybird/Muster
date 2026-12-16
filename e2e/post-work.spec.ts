@@ -312,6 +312,12 @@ test("an urgent call-out texts workers nearby who opted in", async ({
   await page.getByRole("button", { name: "Save and continue" }).click();
 
   await expect(page.getByRole("radio", { name: /First in/ })).toBeChecked();
+  // What we say happens follows how it's filled.
+  const callout = page.getByText(/^As soon as you post, we tell every/);
+  await expect(callout).toContainText("the first to accept is booked");
+  await page.getByRole("radio", { name: /I'll choose/ }).check();
+  await expect(callout).toContainText("you pick from those who apply");
+  await page.getByRole("radio", { name: /First in/ }).check();
   await page.getByText("How we worked this out").click();
   await expect(page.getByText("Urgent call-out loading")).toBeVisible();
   // Urgent work goes to everyone at once, with no head start for favourites.
@@ -323,7 +329,9 @@ test("an urgent call-out texts workers nearby who opted in", async ({
   await expect(
     page
       .getByRole("region", { name: "Call-out" })
-      .getByText(/^Sent to \d+ workers? by text and app notification/),
+      .getByText(
+        /^Sent to \d+ workers? by text, and app notification or email\./,
+      ),
   ).toBeVisible();
 
   const jobId = new URL(page.url()).pathname.split("/").at(-1);

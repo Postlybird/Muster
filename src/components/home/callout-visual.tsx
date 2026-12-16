@@ -24,7 +24,7 @@ export function calloutSteps(alertMinutes: number, textsOn: boolean): Step[] {
       icon: BellRing,
       title: "Workers nearby hear straight away",
       text: textsOn
-        ? "Every available, qualified worker who takes call-outs gets a text and an app notification, at any hour."
+        ? "Every available, qualified worker who takes call-outs gets a text, and an app notification or email, at any hour."
         : "Every available, qualified worker who takes call-outs hears straight away, by app notification or email, at any hour.",
     },
     {

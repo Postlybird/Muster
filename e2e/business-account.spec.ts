@@ -51,6 +51,50 @@ test("an owner adds, changes and removes a site", async ({ page }) => {
   await expect(page.getByRole("heading", { name })).toHaveCount(0);
 });
 
+test("the address search shows only what matches the text, and says when it can't search", async ({
+  page,
+}) => {
+  const PLACES = /\/api\/places\?/;
+  await signInAsDemo(page, "Mark Davies");
+  await page.goto("/business/sites/new");
+  const address = page.getByRole("combobox", { name: "Street address" });
+  await address.fill("Parramatta");
+  await expect(
+    page.getByRole("option", { name: /^Parramatta NSW/ }),
+  ).toBeVisible();
+
+  // While the next search is on its way, the earlier results go, so Enter
+  // can't pick a place for different text.
+  await page.route(PLACES, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    await route.continue();
+  });
+  await address.pressSequentially(" Rd, Granville");
+  await expect(page.getByRole("option")).toHaveCount(0);
+  await expect(
+    page.getByRole("option", { name: /^Parramatta Rd, Granville NSW/ }),
+  ).toBeVisible();
+
+  await page.unroute(PLACES);
+  await page.route(PLACES, (route) =>
+    route.fulfill({ status: 500, json: { error: "Down" } }),
+  );
+  await address.fill("Manly");
+  await expect(
+    page
+      .getByText("We couldn't search just now. Try again in a moment.")
+      .first(),
+  ).toBeVisible();
+
+  await page.unroute(PLACES);
+  await address.fill("12 Nowhere");
+  await expect(
+    page
+      .getByText("No matches. Check the spelling, or try the postcode.")
+      .first(),
+  ).toBeVisible();
+});
+
 test("an owner invites a supervisor, who sees only their site", async ({
   page,
 }) => {

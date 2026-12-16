@@ -65,7 +65,9 @@ test("open work becomes a call-out, and a worker accepts it from the text", asyn
   await expect(
     page
       .getByRole("region", { name: "Call-out" })
-      .getByText(/^Sent to \d+ workers? by text and app notification/),
+      .getByText(
+        /^Sent to \d+ workers? by text, and app notification or email\./,
+      ),
   ).toBeVisible();
   await expect(
     page.getByRole("heading", { name: "Need someone fast?" }),
@@ -155,7 +157,7 @@ test("a call-out nobody takes in 20 minutes alerts the business and our team", a
     page
       .getByRole("region", { name: "Call-out" })
       .getByText(
-        "No one has accepted yet, so our team is looking for someone too.",
+        "It isn't filled yet, so our team is looking for someone too.",
       ),
   ).toBeVisible();
 });

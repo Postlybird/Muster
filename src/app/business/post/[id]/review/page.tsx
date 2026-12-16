@@ -269,22 +269,15 @@ export default async function ReviewStepPage({
           )}
         </section>
 
-        {job.type === "urgent" ? (
-          <Alert variant="info">
-            <AlertDescription>
-              As soon as you post, we tell every available, qualified worker
-              nearby who takes call-outs, and the first to accept is booked. If
-              no one has within {(await getAllSettings()).callout_alert_minutes}{" "}
-              minutes, we&apos;ll tell you, and our team will look too.
-            </AlertDescription>
-          </Alert>
-        ) : null}
-
         <ReviewForm
           jobId={job.id}
           fillMode={job.fill_mode}
           favouritesFirst={job.favourites_first_minutes}
-          urgent={job.type === "urgent"}
+          calloutAlertMinutes={
+            job.type === "urgent"
+              ? (await getAllSettings()).callout_alert_minutes
+              : null
+          }
           canPost={canPost}
           allowOvertime={job.allow_overtime}
           poNumber={job.po_number}

@@ -101,7 +101,7 @@ export function takeOutcome(
     return {
       ok: true,
       message: [
-        `Applied for ${shiftsLabel(applied)}. We'll text you if you're picked.`,
+        `Applied for ${shiftsLabel(applied)}. We'll let you know if you're picked.`,
         ...issues,
       ].join(" "),
     };

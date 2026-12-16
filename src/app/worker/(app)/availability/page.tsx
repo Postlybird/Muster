@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 
+import { textsEnabled } from "@/adapters/sms";
 import {
   isAvailableNow,
   normaliseTime,
@@ -71,6 +72,7 @@ export default async function AvailabilityPage() {
           context="page"
           windows={windows}
           urgentOptIn={worker.urgent_opt_in}
+          textsOn={textsEnabled()}
         />
       </section>
 

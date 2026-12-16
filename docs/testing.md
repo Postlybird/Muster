@@ -116,6 +116,12 @@ the key that stops an invoice being emailed twice
 - `src/lib/live-setup.test.ts`: the live site won't build with the demo's
   ABN lookup switched on.
 - `e2e/public.spec.ts`: the security headers on every page.
+- `src/server/reminders.test.ts`: the two-hour reminder says "today" only
+  for a shift that day.
+- `e2e/business-account.spec.ts`: the address search shows only results
+  for what's in the box now, and says when it can't search.
+- `e2e/post-work.spec.ts`: a call-out's review step says how it will be
+  filled, first in or picked.
 
 ## The Phase 1 acceptance run
 
