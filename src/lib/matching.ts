@@ -340,6 +340,30 @@ async function shiftsWorked(
 }
 
 /**
+ * The matches already saved for the shifts being matched. A job's shifts
+ * times its workers soon passes the database's 1,000 rows a request, so
+ * this pages; one worker's history grows with every shift posted, so only
+ * shifts still to come are read (Audit 04).
+ */
+async function savedMatches(client: Client, scope: Scope, now: Date) {
+  return allRows("matches", (from, to) => {
+    const query = client
+      .from("shift_matches")
+      .select(
+        "shift_id, worker_id, notified_at, visible_from, shifts!inner(starts_at)",
+      )
+      .order("shift_id")
+      .order("worker_id")
+      .range(from, to);
+    return "workerId" in scope
+      ? query
+          .eq("worker_id", scope.workerId)
+          .gt("shifts.starts_at", now.toISOString())
+      : query.in("shift_id", scope.shiftIds);
+  });
+}
+
+/**
  * Works out and saves matches for some shifts and workers. Returns the
  * urgent offers to text (brief §5: urgent call-outs reach only workers who
  * opted in), which haven't been sent before.
@@ -362,26 +386,22 @@ async function saveMatches(
     .from("blocks")
     .select("business_id, worker_id")
     .is("archived_at", null);
-  const existingQuery = client
-    .from("shift_matches")
-    .select("shift_id, worker_id, notified_at, visible_from");
-  const [[favourites, blocks, existing], worked] = await Promise.all([
+  const [[favourites, blocks], worked, existing] = await Promise.all([
     Promise.all(
       byWorker
         ? [
             favouritesQuery.eq("worker_id", scope.workerId),
             blocksQuery.eq("worker_id", scope.workerId),
-            existingQuery.eq("worker_id", scope.workerId),
           ]
         : [
             favouritesQuery.eq("business_id", scope.businessId),
             blocksQuery.eq("business_id", scope.businessId),
-            existingQuery.in("shift_id", scope.shiftIds),
           ],
     ),
     shiftsWorked(client, scope),
+    savedMatches(client, scope, now),
   ]);
-  const failed = favourites.error ?? blocks.error ?? existing.error;
+  const failed = favourites.error ?? blocks.error;
   if (failed) throw new Error(`Couldn't load matches: ${failed.message}`);
   const key = (a: string, b: string) => `${a}:${b}`;
   const favourite = new Set(
@@ -397,7 +417,7 @@ async function saveMatches(
   // together share their columns, so these are carried over rather than
   // left out (which would clear them).
   const previous = new Map(
-    (existing.data ?? []).map((m) => [key(m.shift_id, m.worker_id), m]),
+    existing.map((m) => [key(m.shift_id, m.worker_id), m]),
   );
 
   const rows: Database["public"]["Tables"]["shift_matches"]["Insert"][] = [];

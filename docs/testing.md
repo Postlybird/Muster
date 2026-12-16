@@ -156,6 +156,9 @@ the key that stops an invoice being emailed twice
 - `e2e/bookings.spec.ts`: a worker's rank among applicants counts their
   shifts with the business with the hours approved (it fails on the old
   code, which counted none).
+- `e2e/matching.spec.ts`: matching a job with 1,200 matches again, and a
+  worker with 1,100 past shifts, keeps when each worker was told (both fail
+  on the old code, which read 1,000).
 
 ## The Phase 1 acceptance run
 
