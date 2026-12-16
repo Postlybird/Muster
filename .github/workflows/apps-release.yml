@@ -93,7 +93,9 @@ jobs:
         id: app
         run: echo "id=$(npx tsx -e 'import { brand } from "./src/config/brand"; console.log(brand.appId)')" >> "$GITHUB_OUTPUT"
       - name: Send it to internal testing
-        uses: r0adkll/upload-google-play@v1
+        # Pinned to the commit of v1.1.5: this step holds the Play key, and a
+        # tag can be moved. Check a newer release's code before moving it.
+        uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
         with:
           serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
           packageName: ${{ steps.app.outputs.id }}
