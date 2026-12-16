@@ -66,7 +66,7 @@ In the trial, check:
 
 ## 4. Pay rates and awards
 
-The rates for the launch work types were checked by your accountant (01/11/2026). The questions the pay guides don't answer go to Fair Work's Employer Advisory Service, for free written advice; I'll write the enquiry.
+The rates for the launch work types were checked by your accountant (01/11/2026). The questions the pay guides don't answer go to Fair Work's Employer Advisory Service, for free written advice. The enquiry is written (16/12/2026), in a private document for you to send: the four questions needed before real shifts (1, 2, 6 and 7 from Codex's check, at the end of this section) first, then the other award questions here, with them or later.
 
 - [ ] **Overtime rules.** For casuals: overtime after 7.6 hours a day (cleaning, and removalist offsiders on the road transport award) and after 8 hours (building); after 38 ordinary hours a week, Monday to Sunday; and ordinary hours of 7 am to 6 pm (building) and 5:30 am to 6:30 pm (road transport) on weekdays. **Recommendation:** keep them (they follow the awards as we read them) and send them to the Employer Advisory Service. Each is a box on the rate card.
 - [ ] **Which rates are overtime for super.** Super isn't owed on overtime, so we charge it without super. **Recommendation:** ask the Employer Advisory Service whether the building award's Saturday and Sunday rates count as overtime, and tick them on its card if so.
