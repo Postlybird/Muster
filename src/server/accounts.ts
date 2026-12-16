@@ -13,8 +13,9 @@ import { createClient } from "@/lib/supabase/server";
  * Delete my account (owner, 14/11/2026; both app stores require it).
  * `close_my_account()` archives the person and removes what the law doesn't
  * need, refusing while they have shifts booked. Then, with the service role,
- * this deletes their photo files and blocks sign-in for good, after signing
- * them out everywhere. Hours, pay and invoices stay for 7 years.
+ * this deletes their photo files and any ID files not yet checked, and blocks
+ * sign-in for good, after signing them out everywhere. Hours, pay and
+ * invoices stay for 7 years.
  */
 export type CloseAccountResult = { ok: true } | { ok: false; error: string };
 
@@ -56,7 +57,12 @@ export async function closeMyAccount(): Promise<CloseAccountResult> {
 
   const admin = createAdminClient();
   const workerId = workerIdOf(data);
-  if (workerId) await removeFolder(admin, "worker-photos", workerId);
+  if (workerId) {
+    await removeFolder(admin, "worker-photos", workerId);
+    // ID photos, citizenship evidence and police certificates not yet
+    // checked (checked ones are deleted already).
+    await removeFolder(admin, "identity", workerId);
+  }
   await supabase.auth.signOut({ scope: "global" });
   await blockSignIn(admin, user);
   return { ok: true };

@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { expect, test, type Page } from "@playwright/test";
 
 import {
@@ -43,12 +45,37 @@ async function closedProfile(email: string) {
   return { profile: profile!, bannedUntil: auth.user?.banned_until ?? null };
 }
 
+/** An ID photo in the worker's ID folder that we haven't checked yet. */
+async function uncheckedIdPhoto(email: string) {
+  const service = serviceClient();
+  const { data: profile } = await service
+    .from("profiles")
+    .select("id")
+    .eq("email", email)
+    .single();
+  const { data: worker } = await service
+    .from("workers")
+    .select("id")
+    .eq("profile_id", profile!.id)
+    .single();
+  const { error } = await service.storage
+    .from("identity")
+    .upload(
+      `${worker!.id}/id-document-${randomUUID()}.png`,
+      Buffer.from("a photo"),
+      { contentType: "image/png" },
+    );
+  expect(error).toBeNull();
+  return worker!.id as string;
+}
+
 test("a new worker deletes their account, and can't sign in to it again", async ({
   page,
 }) => {
   test.setTimeout(90_000);
   const email = await signInAsNewWorker(page);
-  await page.goto("/worker/settings");
+  // Once its JavaScript runs: a link tapped before then can be missed.
+  await page.goto("/worker/settings", { waitUntil: "networkidle" });
   await page.getByRole("link", { name: "Delete my account" }).click();
   await expect(
     page.getByRole("heading", { level: 1, name: "Delete my account" }),
@@ -58,12 +85,18 @@ test("a new worker deletes their account, and can't sign in to it again", async 
   ).toBeVisible();
   await expectAccessible(page);
 
+  const folder = await uncheckedIdPhoto(email);
   await deleteAccount(page);
   await expectAccessible(page);
   const { profile, bannedUntil } = await closedProfile(email);
   expect(profile.closed_at).not.toBeNull();
   expect(profile.archived_at).not.toBeNull();
   expect(bannedUntil).not.toBeNull();
+  // ID we hadn't checked yet goes with the account.
+  const { data: idFiles } = await serviceClient()
+    .storage.from("identity")
+    .list(folder);
+  expect(idFiles).toEqual([]);
 
   // A new code still goes out, but it doesn't open the account.
   await page.goto("/login?as=worker");

@@ -13,11 +13,12 @@ import {
 } from "@/lib/uploads";
 import { cn } from "@/lib/utils";
 
-type Status =
-  | { state: "empty" }
-  | { state: "working" }
-  | { state: "done"; previewUrl: string | null; fileName: string | null }
-  | { state: "failed"; message: string };
+/** The file the form will send, and what's shown for it. */
+type Kept = {
+  path: string;
+  previewUrl: string | null;
+  fileName: string | null;
+};
 
 export type ExistingFile = {
   path: string;
@@ -28,6 +29,8 @@ export type ExistingFile = {
 /**
  * Picks a photo or PDF, shrinks photos in the browser, and uploads straight
  * to private storage. The stored path goes in a hidden input called `name`.
+ * What's shown is always what the form sends: if a new file doesn't upload,
+ * the earlier one stays, and the message says so (audit 03).
  */
 export function FileUpload({
   id,
@@ -62,22 +65,32 @@ export function FileUpload({
 }) {
   const hintId = useId();
   const errorId = useId();
-  const [path, setPath] = useState(existing?.path ?? "");
-  const [status, setStatus] = useState<Status>(
+  const [kept, setKept] = useState<Kept | null>(
     existing
       ? {
-          state: "done",
+          path: existing.path,
           previewUrl: existing.previewUrl ?? null,
           fileName: null,
         }
-      : { state: "empty" },
+      : null,
   );
+  const [working, setWorking] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const isImage = accept === "image";
+
+  /** Says why the new file wasn't taken, and that an earlier one stays. */
+  function fail(reason: string) {
+    setProblem(
+      kept
+        ? `${reason} We've kept your earlier ${isImage ? "photo" : "file"}: save to keep it, or choose another.`
+        : reason,
+    );
+  }
 
   // Object URLs for local previews are released when replaced or unmounted.
-  const localPreview =
-    status.state === "done" && status.previewUrl?.startsWith("blob:")
-      ? status.previewUrl
-      : null;
+  const localPreview = kept?.previewUrl?.startsWith("blob:")
+    ? kept.previewUrl
+    : null;
   useEffect(() => {
     return () => {
       if (localPreview) URL.revokeObjectURL(localPreview);
@@ -91,25 +104,21 @@ export function FileUpload({
 
     const allowed: readonly string[] = UPLOAD_TYPES[accept];
     if (picked.type && !allowed.includes(picked.type)) {
-      setStatus({
-        state: "failed",
-        message:
-          accept === "image"
-            ? "Choose a photo (JPEG, PNG or HEIC)."
-            : "Choose a photo or a PDF.",
-      });
+      fail(
+        isImage
+          ? "Choose a photo (JPEG, PNG or HEIC)."
+          : "Choose a photo or a PDF.",
+      );
       return;
     }
 
-    setStatus({ state: "working" });
+    setProblem(null);
+    setWorking(true);
     onBusyChange?.(true);
     try {
       const file = await shrinkImage(picked, maxDimension);
       if (file.size > MAX_UPLOAD_BYTES) {
-        setStatus({
-          state: "failed",
-          message: "That file is bigger than 10 MB. Try a smaller photo.",
-        });
+        fail("That file is bigger than 10 MB. Try a smaller photo.");
         return;
       }
       const contentType = file.type || picked.type || "image/jpeg";
@@ -123,49 +132,39 @@ export function FileUpload({
         .storage.from(bucket)
         .upload(newPath, file, { contentType, upsert: false });
       if (uploadError) {
-        setStatus({
-          state: "failed",
-          message:
-            "The upload didn't work. Check your connection and try again.",
-        });
+        fail("The upload didn't work. Check your connection and try again.");
         return;
       }
-      setPath(newPath);
-      setStatus({
-        state: "done",
+      setKept({
+        path: newPath,
         previewUrl: contentType.startsWith("image/")
           ? URL.createObjectURL(file)
           : null,
         fileName: picked.name,
       });
     } catch {
-      setStatus({
-        state: "failed",
-        message: "The upload didn't work. Check your connection and try again.",
-      });
+      fail("The upload didn't work. Check your connection and try again.");
     } finally {
+      setWorking(false);
       onBusyChange?.(false);
     }
   }
 
-  const message =
-    status.state === "failed" ? status.message : (error?.[0] ?? null);
+  const message = problem ?? error?.[0] ?? null;
   const describedBy =
     [message ? errorId : null, hint ? hintId : null]
       .filter(Boolean)
       .join(" ") || undefined;
-  const isImage = accept === "image";
   const Icon = capture ? Camera : Upload;
-  const actionText =
-    status.state === "done"
-      ? isImage
-        ? "Change photo"
-        : "Change file"
-      : capture
-        ? "Take a photo"
-        : isImage
-          ? "Choose a photo"
-          : "Choose a photo or PDF";
+  const actionText = kept
+    ? isImage
+      ? "Change photo"
+      : "Change file"
+    : capture
+      ? "Take a photo"
+      : isImage
+        ? "Choose a photo"
+        : "Choose a photo or PDF";
 
   return (
     <div className="space-y-2">
@@ -181,15 +180,15 @@ export function FileUpload({
       <div
         className={cn(
           "flex items-center gap-4 rounded-lg border p-3",
-          status.state === "empty" && "border-dashed",
+          !kept && !working && "border-dashed",
           message && "border-destructive",
         )}
       >
-        {status.state === "done" ? (
-          status.previewUrl ? (
+        {kept && !working ? (
+          kept.previewUrl ? (
             // eslint-disable-next-line @next/next/no-img-element -- local or signed private URL
             <img
-              src={status.previewUrl}
+              src={kept.previewUrl}
               alt=""
               className="size-16 shrink-0 rounded-md object-cover"
             />
@@ -201,16 +200,16 @@ export function FileUpload({
         ) : null}
 
         <div className="min-w-0 flex-1 space-y-1" aria-live="polite">
-          {status.state === "working" ? (
+          {working ? (
             <p className="flex items-center gap-2 text-sm">
               <Loader2 className="size-4 animate-spin" aria-hidden />
               Uploading…
             </p>
-          ) : status.state === "done" ? (
+          ) : kept ? (
             <p className="flex items-center gap-2 text-sm font-medium">
               <CheckCircle2 className="size-4 text-success" aria-hidden />
               <span className="truncate">
-                {status.fileName ? `Uploaded ${status.fileName}` : "Uploaded"}
+                {kept.fileName ? `Uploaded ${kept.fileName}` : "Uploaded"}
               </span>
             </p>
           ) : null}
@@ -223,16 +222,15 @@ export function FileUpload({
             aria-labelledby={`${id}-label`}
             aria-describedby={describedBy}
             aria-invalid={message ? true : undefined}
-            disabled={status.state === "working"}
+            disabled={working}
             onChange={onChange}
           />
           <label
             htmlFor={id}
             className={cn(
               "inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-md text-sm font-medium text-primary underline-offset-4 peer-focus-visible:ring-[3px] peer-focus-visible:ring-ring/50 hover:underline",
-              status.state === "empty" &&
-                "w-full justify-center py-3 text-base",
-              status.state === "working" && "pointer-events-none opacity-50",
+              !kept && !working && "w-full justify-center py-3 text-base",
+              working && "pointer-events-none opacity-50",
             )}
           >
             <Icon className="size-5" aria-hidden />
@@ -245,7 +243,7 @@ export function FileUpload({
           {message}
         </p>
       ) : null}
-      <input type="hidden" name={name} value={path} />
+      <input type="hidden" name={name} value={kept?.path ?? ""} />
     </div>
   );
 }

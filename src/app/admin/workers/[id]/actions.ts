@@ -9,7 +9,6 @@ import { requireAdmin } from "@/lib/auth";
 import { sydneyDateKey } from "@/lib/format";
 import { failure, formBoolean, success, type ActionState } from "@/lib/forms";
 import { createClient } from "@/lib/supabase/server";
-import { credentialBucket } from "@/lib/uploads";
 import { getAllSettings } from "@/server/settings";
 import { refreshWorkerMatches } from "@/server/matching";
 import { notify } from "@/server/notifications";
@@ -68,6 +67,38 @@ async function deleteFiles(
   const { error } = await supabase.storage.from(bucket).remove(files);
   if (error) console.error("Couldn't delete checked files", error);
   return !error;
+}
+
+/**
+ * Deletes every file of these kinds in the worker's ID folder once they're
+ * checked: the one the check was about, and any it replaced or that was
+ * never saved (audit 03). Files in `keep` are still waiting for a check.
+ */
+async function deleteIdFiles(
+  supabase: Supabase,
+  workerId: string,
+  prefixes: string[],
+  keep: (string | null)[] = [],
+): Promise<boolean> {
+  const { data, error } = await supabase.storage
+    .from("identity")
+    .list(workerId, { limit: 1000 });
+  if (error) {
+    console.error("Couldn't list checked files", error);
+    return false;
+  }
+  return deleteFiles(
+    supabase,
+    "identity",
+    data
+      .map((file) => `${workerId}/${file.name}`)
+      .filter(
+        (path) =>
+          prefixes.some((prefix) =>
+            path.startsWith(`${workerId}/${prefix}-`),
+          ) && !keep.includes(path),
+      ),
+  );
 }
 
 function done(workerId: string, message: string): ActionState {
@@ -143,12 +174,7 @@ export async function reviewIdentity(
 
   // The images go either way: checked ID is kept only as an outcome, and a
   // rejected worker uploads new ones.
-  if (
-    !(await deleteFiles(supabase, "identity", [
-      check.document_path,
-      check.selfie_path,
-    ]))
-  ) {
+  if (!(await deleteIdFiles(supabase, workerId, ["id-document", "selfie"]))) {
     return failure(
       "Couldn't delete the ID images. Nothing was saved; try again.",
     );
@@ -221,12 +247,15 @@ export async function reviewRightToWork(
   if ("error" in decision) return decision.error;
   const user = await requireAdmin();
 
+  // Citizenship evidence goes once checked, whatever the outcome.
+  const evidenceDeleted = () =>
+    deleteIdFiles(supabase, workerId, ["citizenship"]);
+  const notDeleted = failure(
+    "Couldn't delete the document. Nothing was saved; try again.",
+  );
+
   if (!decision.approve) {
-    if (!(await deleteFiles(supabase, "identity", [rights.evidence_path]))) {
-      return failure(
-        "Couldn't delete the document. Nothing was saved; try again.",
-      );
-    }
+    if (!(await evidenceDeleted())) return notDeleted;
     const { error } = await supabase
       .from("work_rights")
       .update({
@@ -247,11 +276,7 @@ export async function reviewRightToWork(
   }
 
   if (rights.basis === "citizen") {
-    if (!(await deleteFiles(supabase, "identity", [rights.evidence_path]))) {
-      return failure(
-        "Couldn't delete the document. Nothing was saved; try again.",
-      );
-    }
+    if (!(await evidenceDeleted())) return notDeleted;
     const { error } = await supabase
       .from("work_rights")
       .update({
@@ -284,6 +309,8 @@ export async function reviewRightToWork(
     );
   }
   const v = parsed.data;
+  // Evidence from when they said they were a citizen, if they did.
+  if (!(await evidenceDeleted())) return notDeleted;
   const settings = await getAllSettings();
   const subclass = v.visa_subclass || rights.visa_subclass;
   const { error } = await supabase
@@ -354,12 +381,23 @@ export async function reviewTicket(
     return saveFailed(error);
   }
 
-  // Police certificates are deleted once checked; the outcome is kept.
-  if (kind === "police_check" && ticket.document_path) {
+  // Police certificates are deleted once checked, with any it replaced; the
+  // outcome is kept. One still waiting for a check stays.
+  if (kind === "police_check") {
+    const { data: waiting } = await supabase
+      .from("worker_credentials")
+      .select("document_path")
+      .eq("worker_id", workerId)
+      .eq("status", "pending");
     if (
-      await deleteFiles(supabase, credentialBucket(kind), [
-        ticket.document_path,
-      ])
+      waiting &&
+      (await deleteIdFiles(
+        supabase,
+        workerId,
+        ["ticket"],
+        waiting.map((row) => row.document_path),
+      )) &&
+      ticket.document_path
     ) {
       await supabase
         .from("worker_credentials")

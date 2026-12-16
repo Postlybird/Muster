@@ -86,6 +86,12 @@ the key that stops an invoice being emailed twice
   tenth wrong, a failure on our side, a deleted account) and getting their
   account ready (each step checked, safe to run again); logs never hold
   the code.
+- `e2e/id-files.spec.ts`: a new ID file that doesn't upload (refused,
+  dropped, or not a photo or PDF) keeps the earlier one on screen, and
+  that's what's saved; trying again saves the new one; our team sees the
+  saved one, and checking it deletes every ID file, including ones replaced
+  or never saved. The same for a citizen's document.
+- `e2e/delete-account.spec.ts`: ID not yet checked goes with the account.
 
 ## The Phase 1 acceptance run
 
