@@ -130,6 +130,9 @@ export function channelsFor(
   return channels;
 }
 
+/** How long our team sees a message that couldn't be sent (Audit 04). */
+export const UNSENT_DAYS = 7;
+
 /** After each failed try, the minutes until the next; then hourly (Audit 04). */
 const RETRY_MINUTES = [1, 5, 15, 60];
 

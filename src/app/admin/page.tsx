@@ -4,6 +4,7 @@ import Link from "next/link";
 import { PageHeader } from "@/components/page-header";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
+import { UNSENT_DAYS } from "@/domain/notifications";
 import { addDays, lastFullWeek, runDayReached } from "@/domain/pay-runs";
 import { payrollTaxWarning } from "@/domain/payroll-tax";
 import { needsAttention } from "@/domain/shift-board";
@@ -67,6 +68,7 @@ export default async function AdminDashboardPage() {
     { count: queries },
     { count: businesses },
     { count: overdue },
+    { count: unsent },
     verification,
   ] = await Promise.all([
     getAllSettings(),
@@ -111,6 +113,13 @@ export default async function AdminDashboardPage() {
       .select("id", count)
       .eq("status", "issued")
       .lt("due_on", sydneyDateKey(now)),
+    supabase
+      .from("notifications")
+      .select("id", count)
+      .gte(
+        "gave_up_at",
+        new Date(now.getTime() - UNSENT_DAYS * 86_400_000).toISOString(),
+      ),
     loadVerificationQueue(),
   ]);
   const unfilled = (board.data ?? []).filter((shift) =>
@@ -158,6 +167,12 @@ export default async function AdminDashboardPage() {
       count: matters ?? 0,
       description: "No-shows, holds, bookings at risk and more.",
       href: "/admin/queues",
+    },
+    {
+      title: "Messages that couldn't be sent",
+      count: unsent ?? 0,
+      description: `In the last ${UNSENT_DAYS} days: who, what and why, to try again.`,
+      href: "/admin/messages",
     },
     {
       title: "Workers to check",

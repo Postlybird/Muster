@@ -107,6 +107,72 @@ test("open work becomes a call-out, and a worker accepts it from the text", asyn
   await expectAccessible(page);
 });
 
+test("a call-out counts only the workers its offer reached (Audit 04)", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await liamTakesCallouts();
+  const service = serviceClient();
+  const { data: liam } = await service
+    .from("profiles")
+    .select("id, phone")
+    .eq("email", LIAM_EMAIL)
+    .single();
+  // Liam can't be reached: no mobile, and an address the demo email
+  // service refuses (its test switch).
+  await service
+    .from("profiles")
+    .update({ email: "liam.obrien@nowhere.invalid", phone: null })
+    .eq("id", liam!.id);
+  try {
+    const { jobId, shiftId } = await postTestJob({
+      business: "Harbour Restoration",
+      site: "Granville flood job",
+      category: "Restoration technician",
+      fillMode: "auto",
+    });
+    posted.push(jobId);
+    await moveShift(shiftId, 40 + Math.random() * 6);
+
+    await signInAsDemo(page, "Lisa Nguyen");
+    await page.goto(`/business/jobs/${jobId}`);
+    await page.getByRole("button", { name: "Make it a call-out" }).click();
+    await page
+      .getByRole("dialog", { name: "Make this a call-out?" })
+      .getByRole("button", { name: "Make it a call-out" })
+      .click();
+    const callout = page.getByRole("region", { name: "Call-out" });
+    await expect(callout).toBeVisible();
+
+    // He was offered it, but it couldn't be sent, so he isn't counted.
+    const { data: offers } = await service
+      .from("notifications")
+      .select("profile_id, delivered_at, gave_up_at")
+      .eq("template", "urgent_offer")
+      .contains("shift_ids", [shiftId]);
+    expect(offers).toContainEqual({
+      profile_id: liam!.id,
+      delivered_at: null,
+      gave_up_at: expect.any(String),
+    });
+    const reached = new Set(
+      offers!.filter((offer) => offer.delivered_at).map((o) => o.profile_id),
+    ).size;
+    await expect(
+      callout.getByText(
+        reached === 0
+          ? /^It hasn't reached anyone yet: no one free and qualified who takes call-outs is nearby, or it's still on its way to them\./
+          : new RegExp(`^Sent to ${reached} workers? by`),
+      ),
+    ).toBeVisible();
+  } finally {
+    await service
+      .from("profiles")
+      .update({ email: LIAM_EMAIL, phone: liam!.phone })
+      .eq("id", liam!.id);
+  }
+});
+
 test("a call-out nobody takes in 20 minutes alerts the business and our team", async ({
   page,
   request,

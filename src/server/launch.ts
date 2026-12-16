@@ -1,9 +1,11 @@
 import "server-only";
 
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { cache } from "react";
 
 import { allRows } from "@/lib/supabase/all-rows";
 import { createAdminClient } from "@/lib/supabase/admin";
+import type { Database } from "@/lib/supabase/database.types";
 
 import { notify } from "./notifications";
 import { getAllSettings } from "./settings";
@@ -88,4 +90,44 @@ export async function announceLaunch(): Promise<{
     );
   }
   return { told: batch.length, left: waiting.length - batch.length };
+}
+
+/**
+ * Where the messages saying we're open are up to (Audit 04): sent (or in
+ * the app, for anyone who turned these off), waiting to be sent (held for
+ * quiet hours, or to try again), or couldn't be sent. Read with the
+ * admin's own access.
+ */
+export async function launchProgress(supabase: SupabaseClient<Database>) {
+  const launch = () =>
+    supabase
+      .from("notifications")
+      .select("id", { count: "exact", head: true })
+      .like("dedupe_key", "launch_open:%");
+  const [sent, waiting, failed] = await Promise.all([
+    launch()
+      .not("sent_at", "is", null)
+      .is("gave_up_at", null)
+      .is("withdrawn_at", null),
+    launch().is("sent_at", null),
+    launch().not("gave_up_at", "is", null),
+  ]);
+  const error = sent.error ?? waiting.error ?? failed.error;
+  if (error) {
+    throw new Error(`Couldn't count the launch messages: ${error.message}`);
+  }
+  return {
+    sent: sent.count ?? 0,
+    waiting: waiting.count ?? 0,
+    failed: failed.count ?? 0,
+  };
+}
+
+/** "So far: 78 sent, 1 waiting to be sent, 1 couldn't be sent." */
+export function launchProgressText(progress: {
+  sent: number;
+  waiting: number;
+  failed: number;
+}): string {
+  return `So far: ${progress.sent} sent, ${progress.waiting} waiting to be sent, ${progress.failed} couldn't be sent.`;
 }

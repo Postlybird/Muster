@@ -16,7 +16,12 @@ import type { Json } from "@/lib/supabase/database.types";
 import { createClient } from "@/lib/supabase/server";
 import { prepareReviewAccount, reviewAccount } from "@/server/app-review";
 import { logAccess } from "@/server/audit";
-import { announceLaunch, LAUNCH_BATCH } from "@/server/launch";
+import {
+  announceLaunch,
+  LAUNCH_BATCH,
+  launchProgress,
+  launchProgressText,
+} from "@/server/launch";
 import { getAllSettings } from "@/server/settings";
 
 /** Reads one setting's value out of the form, shaped for its schema. */
@@ -172,10 +177,13 @@ export async function emailEveryoneWereOpen(): Promise<ActionState> {
     );
   }
   const { told, left } = await announceLaunch();
-  if (told === 0) return success("Everyone has already been told.");
+  // What really went, not just what was tried (Audit 04).
+  const sofar = launchProgressText(await launchProgress(supabase));
+  revalidatePath("/admin/settings");
+  if (told === 0) return success(`Everyone has already been told. ${sofar}`);
   return success(
     left > 0
-      ? `Told ${told} people. ${left} still to tell: press it again for the next ${LAUNCH_BATCH}, tomorrow on the free email plan (it sends 100 emails a day).`
-      : `Told ${told} people that we're open.`,
+      ? `This time, ${told} more people. ${sofar} ${left} still to tell: press it again for the next ${LAUNCH_BATCH}, tomorrow on the free email plan (it sends 100 emails a day).`
+      : `This time, ${told} more people. ${sofar}`,
   );
 }

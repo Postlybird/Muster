@@ -75,7 +75,7 @@ export default async function JobPage({
       .select("shift_id, shifts!inner(job_id)")
       .eq("shifts.job_id", job.id)
       .eq("status", "confirmed"),
-    // How many workers a call-out reached.
+    // How many workers a call-out reached: its offer was delivered (Audit 04).
     urgent
       ? supabase.rpc("job_callout_reach", { p_job_id: job.id })
       : Promise.resolve({ data: null }),
@@ -189,7 +189,7 @@ export default async function JobPage({
           {reach !== null ? (
             <p className="text-sm">
               {reach === 0
-                ? "No one free and qualified who takes call-outs is nearby yet. We'll tell workers as they become available."
+                ? "It hasn't reached anyone yet: no one free and qualified who takes call-outs is nearby, or it's still on its way to them. We'll keep telling workers as they become available."
                 : `Sent to ${workersLabel(reach)} by ${textsEnabled() ? "text, and app notification or email" : "app notification or email"}. ${job.fill_mode === "auto" ? "The first to accept is booked, and we'll email you when it's fully booked." : "Applicants show below as they apply."}`}
             </p>
           ) : null}

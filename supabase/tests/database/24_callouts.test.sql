@@ -1,7 +1,7 @@
 -- Call-outs: owners and managers turn open work starting within 48 hours
 -- into a call-out (once there are no applicants to pick from), businesses
--- see how many workers were told, and a call-out nobody has taken after
--- the wait is flagged once, for the business and our team to hear.
+-- see how many workers its offer reached, and a call-out nobody has taken
+-- after the wait is flagged once, for the business and our team to hear.
 begin;
 create extension if not exists pgtap with schema extensions;
 
@@ -14,6 +14,8 @@ insert into public.categories (id, code, name) values
 
 insert into auth.users (id, email, phone, email_confirmed_at, raw_user_meta_data) values
   ('11111111-1111-1111-1111-111111111111', 'worker.a@pgtap.test', '61400000001', now(), '{}'),
+  ('12222222-2222-2222-2222-222222222222', 'worker.b@pgtap.test', '61400000002', now(), '{}'),
+  ('13333333-3333-3333-3333-333333333333', 'worker.c@pgtap.test', '61400000003', now(), '{}'),
   ('61111111-1111-1111-1111-111111111111', 'owner@pgtap.test', null, now(), '{"signup_role": "business_user"}'),
   ('65555555-5555-5555-5555-555555555555', 'other.owner@pgtap.test', null, now(), '{"signup_role": "business_user"}');
 select id as worker_a from public.workers where profile_id = '11111111-1111-1111-1111-111111111111' \gset
@@ -67,6 +69,16 @@ values ('a3333333-0000-0000-0000-000000000003', :'worker_a');
 insert into public.shift_matches (shift_id, worker_id, eligible, visible_from, notified_at)
 values ('a4444444-0000-0000-0000-000000000004', :'worker_a', true, now() - interval '30 minutes',
         now() - interval '29 minutes');
+-- J4's offer reached worker A. Worker B's is still waiting to be tried
+-- again, and worker C's couldn't be sent: only delivered offers count.
+insert into public.notifications (profile_id, template, title, body, message, shift_ids,
+  sent_at, delivered_at, gave_up_at, attempts) values
+  ('11111111-1111-1111-1111-111111111111', 'urgent_offer', 't', 'b', 'm',
+   array['a4444444-0000-0000-0000-000000000004'::uuid], now(), now(), null, 1),
+  ('12222222-2222-2222-2222-222222222222', 'urgent_offer', 't', 'b', 'm',
+   array['a4444444-0000-0000-0000-000000000004'::uuid], null, null, null, 1),
+  ('13333333-3333-3333-3333-333333333333', 'urgent_offer', 't', 'b', 'm',
+   array['a4444444-0000-0000-0000-000000000004'::uuid], now(), null, now(), 4);
 
 set local role authenticated;
 
@@ -107,7 +119,7 @@ select throws_ok(
 );
 select is(
   public.job_callout_reach('f4444444-0000-0000-0000-000000000004'), 1,
-  'the business sees how many workers a call-out reached'
+  'the business sees how many workers a call-out reached: those whose offer was delivered'
 );
 select throws_ok(
   $$ select * from public.flag_unfilled_callouts() $$,

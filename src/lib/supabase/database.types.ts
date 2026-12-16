@@ -4478,6 +4478,7 @@ export type Database = {
         };
         Returns: undefined;
       };
+      retry_notification: { Args: { p_id: string }; Returns: boolean };
       review_worker_credential: {
         Args: { p_approve: boolean; p_id: string; p_reason?: string };
         Returns: undefined;

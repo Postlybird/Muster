@@ -110,9 +110,40 @@ test.describe("before we open for shifts", () => {
   });
 });
 
-test("once we're open, an admin emails everyone who signed up, once each", async ({
+/**
+ * Someone who has just signed up, first in line for the next "Email
+ * everyone" (people are told in order of their account's id), at an
+ * address the demo email service can't send to: at `busy.invalid` it's
+ * too busy (tried again later), and any other `.invalid` is refused.
+ */
+async function signedUpAt(domain: string) {
+  const service = serviceClient();
+  const hex = Math.floor(Math.random() * 16 ** 12)
+    .toString(16)
+    .padStart(12, "0");
+  const name = `Jo Launch${hex}`;
+  const { data, error } = await service.auth.admin.createUser({
+    id: `00000000-0000-4000-8000-${hex}`,
+    email: randomEmail("launch"),
+    email_confirm: true,
+    user_metadata: { full_name: name },
+  });
+  if (error || !data.user) throw new Error(error?.message);
+  const { error: changed } = await service
+    .from("profiles")
+    .update({ email: `launch.${hex}@${domain}` })
+    .eq("id", data.user.id);
+  expect(changed).toBeNull();
+  return { id: data.user.id, name };
+}
+
+test("once we're open, an admin emails everyone who signed up, once each, and sees what really went (Audit 04)", async ({
   page,
 }) => {
+  test.setTimeout(90_000);
+  const busy = await signedUpAt("busy.invalid");
+  const refused = await signedUpAt("nowhere.invalid");
+
   await signInAsDemo(page, "Alex Morgan");
   await page.goto("/admin/settings");
   // The demo starts with the notice off and NSW open.
@@ -129,9 +160,17 @@ test("once we're open, an admin emails everyone who signed up, once each", async
     name: "Email everyone that we're open?",
   });
   await dialog.getByRole("button", { name: "Email them" }).click();
+  // What really went, not just what was tried.
   await expect(
-    page.getByText(/^(Told \d+ people|Everyone has already been told)/),
+    page.getByText(
+      /^This time, \d+ more people\. So far: \d+ sent, [1-9]\d* waiting to be sent, [1-9]\d* couldn't be sent\./,
+    ),
   ).toBeVisible({ timeout: 30_000 });
+  await expect(
+    launch.getByText(
+      /^So far: \d+ sent, [1-9]\d* waiting to be sent, [1-9]\d* couldn't be sent\./,
+    ),
+  ).toBeVisible();
 
   // Each person once: a second message to the same person is the same row.
   const service = serviceClient();
@@ -139,7 +178,46 @@ test("once we're open, an admin emails everyone who signed up, once each", async
     .from("notifications")
     .select("profile_id")
     .like("dedupe_key", "launch_open:%");
-  expect((told ?? []).length).toBeGreaterThan(0);
   const people = (told ?? []).map((row) => row.profile_id);
   expect(new Set(people).size).toBe(people.length);
+  // The busy service is tried again later; the refused address is given up.
+  const { data: failing } = await service
+    .from("notifications")
+    .select("profile_id, sent_at, gave_up_at, last_error")
+    .like("dedupe_key", "launch_open:%")
+    .in("profile_id", [busy.id, refused.id]);
+  const theirs = (id: string) => failing?.find((row) => row.profile_id === id);
+  expect(theirs(busy.id)).toMatchObject({
+    sent_at: null,
+    gave_up_at: null,
+    last_error: "email: The email service is busy",
+  });
+  expect(theirs(refused.id)).toMatchObject({
+    gave_up_at: expect.any(String),
+    last_error: expect.stringMatching(/^email: Couldn't deliver to /),
+  });
+
+  // Our team sees why, puts the address right, and tries again.
+  await launch
+    .getByRole("link", { name: "See why in Unsent messages" })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "Unsent messages" }),
+  ).toBeVisible();
+  const row = page.getByRole("row").filter({ hasText: refused.name });
+  await expect(row).toContainText("Couldn't deliver to");
+  await expectAccessible(page);
+  const fixed = randomEmail("launch.fixed");
+  await service.from("profiles").update({ email: fixed }).eq("id", refused.id);
+  await row.getByRole("button", { name: /^Try again/ }).click();
+  await expect(page.getByText("Sent.", { exact: true })).toBeVisible();
+  await expect(row).toHaveCount(0);
+  const { data: emails } = await service
+    .from("dev_outbox")
+    .select("subject")
+    .eq("channel", "email")
+    .eq("recipient", fixed);
+  expect(emails).toEqual([
+    { subject: expect.stringMatching(/open for shifts$/) },
+  ]);
 });

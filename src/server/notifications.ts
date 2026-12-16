@@ -275,21 +275,30 @@ async function createNotification<K extends TemplateKey>(
 /** How long someone's request waits for an email service's speed limit; the rest go with the next run of the job. */
 const INLINE_WAIT_MS = 3_000;
 
-/** Sends a message that's just been made, unless something else is already sending it. */
-async function sendNow(admin: Admin, id: string) {
+/**
+ * Sends a message that's due now, unless something else is already
+ * sending it (null then).
+ */
+async function sendNow(admin: Admin, id: string): Promise<Outcome | null> {
   const { data, error } = await admin.rpc("claim_notifications", {
     p_ids: [id],
     p_limit: 1,
   });
   if (error) {
     console.error(`Couldn't send message ${id} yet`, error);
-    return;
+    return null;
   }
-  for (const row of data ?? []) await tryOnce(admin, row, INLINE_WAIT_MS);
+  const [row] = data ?? [];
+  return row ? tryOnce(admin, row, INLINE_WAIT_MS) : null;
+}
+
+/** Tries a message again now, for Admin → Unsent messages' "Try again". */
+export async function sendMessageNow(id: string): Promise<Outcome | null> {
+  return sendNow(createAdminClient(), id);
 }
 
 type Claimed = Database["public"]["Tables"]["notifications"]["Row"];
-type Outcome =
+export type Outcome =
   "delivered" | "inApp" | "retrying" | "gaveUp" | "withdrawn" | "error";
 
 /** One try, for the job or straight after a message is made. */
