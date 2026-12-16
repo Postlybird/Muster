@@ -7,6 +7,14 @@ create extension if not exists pgtap with schema extensions;
 
 select plan(44);
 
+-- A time rounded up to its minute, as a timesheet's finish is (owner,
+-- 16/12/2026). For this test only: it goes when the test ends.
+create function pg_temp.minute_up(t timestamptz) returns timestamptz
+language sql immutable as $$
+  select date_trunc('minute', t)
+    + case when t > date_trunc('minute', t) then interval '1 minute' else interval '0' end
+$$;
+
 insert into public.jurisdictions (code, name) values ('NSW', 'New South Wales')
 on conflict (code) do nothing;
 insert into public.categories (id, code, name) values
@@ -77,15 +85,15 @@ insert into public.attendance_events (assignment_id, kind, occurred_at, inside_g
   ('94444444-0000-0000-0000-000000000004', 'clock_out', now() - interval '10 minutes', true, null),
   ('95555555-0000-0000-0000-000000000005', 'clock_in', now() - interval '1 hour', false, 'At the other site');
 
--- Paid times are whole minutes (owner, 15/12/2026): the start rounded
--- down, and the time worked (here 3 h 45 min exactly) rounded up.
+-- Paid times are whole minutes in the worker's favour: the start rounded
+-- down (owner, 15/12/2026) and the finish rounded up (owner, 16/12/2026).
 select results_eq(
   $$ select status::text, recorded_start, start_at, recorded_finish, finish_at, break_minutes::integer
      from public.timesheets where assignment_id = '91111111-0000-0000-0000-000000000001' $$,
   $$ values ('submitted', now() - interval '5 hours 50 minutes',
        date_trunc('minute', now() - interval '5 hours 50 minutes'),
        now() - interval '2 hours 5 minutes',
-       date_trunc('minute', now() - interval '5 hours 50 minutes') + interval '3 hours 45 minutes', 30) $$,
+       pg_temp.minute_up(now() - interval '2 hours 5 minutes'), 30) $$,
   'clocking out makes a timesheet from the clock-in to the clock-out, with the rostered break'
 );
 select is(
@@ -101,7 +109,7 @@ select results_eq(
   $$ select recorded_start, start_at, recorded_finish, finish_at
      from public.timesheets where assignment_id = '92222222-0000-0000-0000-000000000002' $$,
   $$ values (now() - interval '6 hours 15 minutes', date_trunc('minute', now() - interval '6 hours'),
-       null::timestamptz, date_trunc('minute', now() - interval '6 hours') + interval '4 hours') $$,
+       null::timestamptz, pg_temp.minute_up(now() - interval '2 hours')) $$,
   'paid from the rostered start despite clocking in early, to the rostered finish'
 );
 insert into public.attendance_events (assignment_id, kind, occurred_at, inside_geofence)
@@ -110,7 +118,7 @@ select results_eq(
   $$ select recorded_finish, finish_at
      from public.timesheets where assignment_id = '92222222-0000-0000-0000-000000000002' $$,
   $$ values (now() - interval '1 hour 40 minutes',
-       date_trunc('minute', now() - interval '6 hours') + interval '4 hours 20 minutes') $$,
+       pg_temp.minute_up(now() - interval '1 hour 40 minutes')) $$,
   'a clock-out arriving later fills it in'
 );
 select throws_ok(

@@ -1,7 +1,7 @@
 -- Timesheets keep whole minutes, rounded in the worker's favour (owner,
--- 15/12/2026): the start rounded down, the time worked rounded up, so a
--- shift is paid at most a minute more than was clocked. The clock times
--- themselves are kept to the second.
+-- 15/12/2026): the start rounded down and the finish rounded up (owner,
+-- 16/12/2026), so the times paid always cover the times clocked. The clock
+-- times themselves are kept to the second.
 begin;
 create extension if not exists pgtap with schema extensions;
 
@@ -82,8 +82,8 @@ select results_eq(
      from public.timesheets t join public.assignments a on a.id = t.assignment_id
      join public.shifts s on s.id = a.shift_id
      where t.assignment_id = '92222222-0000-0000-0000-000000000002' $$,
-  $$ values (interval '0', interval '8 hours') $$,
-  'two seconds short of eight hours is paid as eight hours'
+  $$ values (interval '0', interval '8 hours 1 minute') $$,
+  'a late clock-in two seconds short of eight hours is paid to the minute after the clock-out'
 );
 select results_eq(
   $$ select t.start_at - s.starts_at, t.finish_at - s.starts_at

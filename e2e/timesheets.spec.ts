@@ -348,10 +348,11 @@ test("a missed clock-out uses the roster, and the business enters hours for some
   expect(response.status()).toBe(200);
   const fromRoster = await timesheetFor(shift.bookings[0]!.assignmentId);
   expect(fromRoster?.recorded_finish).toBeNull();
-  // Timesheets keep whole minutes (owner, 15/12/2026), and this roster
-  // isn't on the minute: the finish is its minute.
+  // Timesheets keep whole minutes, the finish rounded up (owner,
+  // 16/12/2026), and this roster isn't on the minute: the finish is the
+  // end of its minute.
   expect(new Date(fromRoster!.finish_at).getTime()).toBe(
-    Math.floor(shift.endsAt.getTime() / 60_000) * 60_000,
+    Math.ceil(shift.endsAt.getTime() / 60_000) * 60_000,
   );
   expect(await timesheetFor(shift.bookings[1]!.assignmentId)).toBeNull();
 

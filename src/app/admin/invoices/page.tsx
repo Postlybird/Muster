@@ -16,6 +16,7 @@ import {
 import { requireAdmin } from "@/lib/auth";
 import { formatCalendarDate, formatCents, sydneyDateKey } from "@/lib/format";
 import { adminInvoiceStatuses, invoiceStatus } from "@/lib/statuses";
+import { allRows } from "@/lib/supabase/all-rows";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = { title: "Invoices" };
@@ -92,15 +93,19 @@ function InvoiceTable({ rows, today }: { rows: Row[]; today: string }) {
 export default async function AdminInvoicesPage() {
   await requireAdmin();
   const supabase = await createClient();
-  const [{ data: unpaid }, { data: paid }] = await Promise.all([
-    supabase
-      .from("invoices")
-      .select(
-        "id, number, issued_on, due_on, total_cents, credited_cents, status, businesses(legal_name, trading_name)",
-      )
-      .eq("status", "issued")
-      .order("due_on")
-      .order("number"),
+  // Every unpaid invoice, as their total is what's owed.
+  const [unpaid, { data: paid }] = await Promise.all([
+    allRows("unpaid invoices", (from, to) =>
+      supabase
+        .from("invoices")
+        .select(
+          "id, number, issued_on, due_on, total_cents, credited_cents, status, businesses(legal_name, trading_name)",
+        )
+        .eq("status", "issued")
+        .order("due_on")
+        .order("number")
+        .range(from, to),
+    ),
     supabase
       .from("invoices")
       .select(
@@ -113,10 +118,8 @@ export default async function AdminInvoicesPage() {
   ]);
   const today = sydneyDateKey(new Date());
   const owing = (invoice: Row) => invoice.total_cents - invoice.credited_cents;
-  const owed = (unpaid ?? []).reduce((sum, i) => sum + owing(i), 0);
-  const overdue = (unpaid ?? []).filter(
-    (i) => invoiceStatus(i, today) === "overdue",
-  );
+  const owed = unpaid.reduce((sum, i) => sum + owing(i), 0);
+  const overdue = unpaid.filter((i) => invoiceStatus(i, today) === "overdue");
 
   return (
     <div className="space-y-8">
@@ -127,9 +130,9 @@ export default async function AdminInvoicesPage() {
 
       <section aria-labelledby="unpaid" className="space-y-3">
         <h2 id="unpaid" className="text-lg font-semibold">
-          Unpaid ({unpaid?.length ?? 0})
+          Unpaid ({unpaid.length})
         </h2>
-        {unpaid?.length ? (
+        {unpaid.length ? (
           <>
             <p className="text-sm text-muted-foreground">
               {formatCents(owed)} owed

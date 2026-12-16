@@ -303,6 +303,9 @@ export async function planPayRunWith(
       const shiftCost = cost.cost as unknown as ShiftCost;
       line = {
         ...facts,
+        // The day the hours started, which a late start can move past
+        // midnight, so the date matches the times (Codex re-check).
+        work_date: dateKeyIn(sheet.start_at, timeZone),
         kind: "hours",
         timesheet_id: sheet.id,
         start_at: sheet.start_at,

@@ -34,8 +34,25 @@ test.afterEach(async () => {
   await undoPayRuns(runWeek().start);
 });
 
-/** Approved hours at Westside last Wednesday, 10 am to 2 pm. */
-async function hoursLastWeek(name: string) {
+/**
+ * Hours at Westside last week, 10 am to 2 pm and clocked on time:
+ * approved, on the Wednesday, unless `day` (days after the Monday),
+ * `rostered`, `clocked` or `status` say otherwise.
+ */
+async function hoursLastWeek(
+  name: string,
+  {
+    day: offset = 2,
+    rostered,
+    clocked,
+    status = "approved",
+  }: {
+    day?: number;
+    rostered?: [Date, Date];
+    clocked?: [Date, Date];
+    status?: "approved" | "disputed";
+  } = {},
+) {
   const job = await postTestJob({
     business: "Westside Cleaning",
     site: "Blacktown office tower",
@@ -44,9 +61,14 @@ async function hoursLastWeek(name: string) {
   });
   posted.push(job.jobId);
   const { workerId } = await bookTestWorker(job.shiftId, name);
-  const day = addDays(runWeek().start, 2);
-  const start = fromSydneyTime(day, "10:00").toISOString();
-  const end = fromSydneyTime(day, "14:00").toISOString();
+  const day = addDays(runWeek().start, offset);
+  const [start, end] = (
+    rostered ?? [fromSydneyTime(day, "10:00"), fromSydneyTime(day, "14:00")]
+  ).map((at) => at.toISOString());
+  const [clockIn, clockOut] = clocked?.map((at) => at.toISOString()) ?? [
+    start,
+    end,
+  ];
   const service = serviceClient();
   await service
     .from("shifts")
@@ -62,21 +84,54 @@ async function hoursLastWeek(name: string) {
     {
       assignment_id: booking!.id,
       kind: "clock_in",
-      occurred_at: start,
+      occurred_at: clockIn,
       inside_geofence: true,
     },
     {
       assignment_id: booking!.id,
       kind: "clock_out",
-      occurred_at: end,
+      occurred_at: clockOut,
       inside_geofence: true,
     },
   ]);
   await service
     .from("timesheets")
-    .update({ status: "approved", approved_at: new Date().toISOString() })
+    .update(
+      status === "approved"
+        ? { status, approved_at: new Date().toISOString() }
+        : { status, disputed_at: new Date().toISOString() },
+    )
     .eq("assignment_id", booking!.id);
   return { day, bookingId: booking!.id as string, jobId: job.jobId };
+}
+
+/** Runs `check` with today as the pay run day, then puts the setting back. */
+async function asRunDay(check: () => Promise<void>) {
+  const service = serviceClient();
+  const { data: runDay } = await service
+    .from("settings")
+    .select("value")
+    .eq("key", "weekly_run_day")
+    .maybeSingle();
+  const today = new Intl.DateTimeFormat("en-AU", {
+    weekday: "long",
+    timeZone: "Australia/Sydney",
+  })
+    .format(new Date())
+    .toLowerCase();
+  await service
+    .from("settings")
+    .upsert({ key: "weekly_run_day", value: today }, { onConflict: "key" });
+  try {
+    await check();
+  } finally {
+    await service
+      .from("settings")
+      .upsert(
+        { key: "weekly_run_day", value: runDay?.value ?? "wednesday" },
+        { onConflict: "key" },
+      );
+  }
 }
 
 test("an admin runs the week's pay and invoices, and the business sees its invoice", async ({
@@ -85,6 +140,17 @@ test("an admin runs the week's pay and invoices, and the business sees its invoi
   test.setTimeout(180_000);
   const week = runWeek();
   const { day, bookingId, jobId } = await hoursLastWeek("Fatima Al-Sayed");
+  // Rostered Thursday 11:30 pm, but she started at 12:30 am: her hours are
+  // for the Friday (Codex re-check).
+  const thursday = addDays(week.start, 3);
+  const friday = addDays(week.start, 4);
+  await hoursLastWeek("Fatima Al-Sayed", {
+    rostered: [
+      fromSydneyTime(thursday, "23:30"),
+      fromSydneyTime(friday, "03:30"),
+    ],
+    clocked: [fromSydneyTime(friday, "00:30"), fromSydneyTime(friday, "04:00")],
+  });
   const { data: job } = await serviceClient()
     .from("jobs")
     .select("number")
@@ -102,37 +168,16 @@ test("an admin runs the week's pay and invoices, and the business sees its invoi
 
   await signInAsDemo(page, "Alex Morgan");
   // From the run day, the dashboard asks us to check the week before it's
-  // issued (owner, 14/11/2026). Today is made the run day for this check.
+  // issued (owner, 14/11/2026).
   const service = serviceClient();
-  const { data: runDay } = await service
-    .from("settings")
-    .select("value")
-    .eq("key", "weekly_run_day")
-    .maybeSingle();
-  const today = new Intl.DateTimeFormat("en-AU", {
-    weekday: "long",
-    timeZone: "Australia/Sydney",
-  })
-    .format(new Date())
-    .toLowerCase();
-  await service
-    .from("settings")
-    .upsert({ key: "weekly_run_day", value: today }, { onConflict: "key" });
-  try {
+  await asRunDay(async () => {
     await page.goto("/admin");
     const card = page.getByRole("link", { name: /Pay run to check/ });
     await expect(card).toContainText("1");
     await expect(card).toContainText("Needs action");
     await card.click();
     await expect(page).toHaveURL(/\/admin\/pay-runs$/);
-  } finally {
-    await service
-      .from("settings")
-      .upsert(
-        { key: "weekly_run_day", value: runDay?.value ?? "wednesday" },
-        { onConflict: "key" },
-      );
-  }
+  });
   await page.goto("/admin/pay-runs");
   await expect(
     page.getByRole("heading", { name: `Week of ${weekLabel(week)}` }),
@@ -182,7 +227,7 @@ test("an admin runs the week's pay and invoices, and the business sees its invoi
     page.getByText(/^Done\. Each invoice has been emailed/),
   ).toBeVisible({ timeout: 30_000 });
   await expect(
-    page.getByRole("row").filter({ hasText: "Fatima Al-Sayed" }),
+    page.getByRole("row").filter({ hasText: "Fatima Al-Sayed" }).first(),
   ).toBeVisible();
   await expectAccessible(page);
 
@@ -194,8 +239,12 @@ test("an admin runs the week's pay and invoices, and the business sees its invoi
   expect(csv.suggestedFilename()).toBe(
     `timesheets-${week.start}_${week.end}.csv`,
   );
-  expect(readFileSync((await csv.path())!, "utf8")).toContain(
+  const payroll = readFileSync((await csv.path())!, "utf8");
+  expect(payroll).toContain(
     `"Al-Sayed, Fatima",${formatCalendarDate(day)},10:00,14:00,0,`,
+  );
+  expect(payroll).toContain(
+    `"Al-Sayed, Fatima",${formatCalendarDate(friday)},00:30,04:00,0,`,
   );
   // The download is in the audit log, with its week (brief §4.9).
   const audit = await page.context().newPage();
@@ -246,9 +295,11 @@ test("an admin runs the week's pay and invoices, and the business sees its invoi
   await expectAccessible(page);
   await row.getByRole("link", { name: number, exact: true }).click();
   await expect(
-    page.getByText(
-      "Fatima Al-Sayed · Commercial cleaner · Blacktown office tower",
-    ),
+    page
+      .getByText(
+        "Fatima Al-Sayed · Commercial cleaner · Blacktown office tower",
+      )
+      .first(),
   ).toBeVisible();
   // A row for each rate, with the job and PO numbers and the award.
   await expect(
@@ -257,7 +308,7 @@ test("an admin runs the week's pay and invoices, and the business sees its invoi
     ),
   ).toBeVisible();
   await expect(
-    page.getByText("Cleaning Services Award 2020, level 1"),
+    page.getByText("Cleaning Services Award 2020, level 1").first(),
   ).toBeVisible();
   await expect(
     page.getByText("10:00 am to 2:00 pm", { exact: true }),
@@ -269,6 +320,11 @@ test("an admin runs the week's pay and invoices, and the business sees its invoi
   await expect(charges).toContainText(
     /^Ordinary: 4 h at \$\d+\.\d\d\/h\$\d+\.\d\d$/,
   );
+  await expect(
+    page.getByRole("list", {
+      name: `Charges for ${formatCalendarDate(friday)}`,
+    }),
+  ).toBeVisible();
   await expectAccessible(page);
   const [copy] = await Promise.all([
     page.waitForEvent("download"),
@@ -284,6 +340,60 @@ test("an admin runs the week's pay and invoices, and the business sees its invoi
   expect(error?.message).toBe(
     "These hours have been paid. Contact us if something's wrong",
   );
+});
+
+test("on the run day, our team hears about pay that can't go yet, and the page says why", async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(180_000);
+  const week = runWeek();
+  const service = serviceClient();
+  // Hannah's Monday hours are queried, so her approved Wednesday hours
+  // wait for them: they decide what's overtime (owner, 15/12/2026).
+  const monday = await hoursLastWeek("Hannah Schmidt", {
+    day: 0,
+    status: "disputed",
+  });
+  await hoursLastWeek("Hannah Schmidt");
+  const told = `pay_held:${week.start}:%`;
+  await service.from("notifications").delete().like("dedupe_key", told);
+  try {
+    await asRunDay(async () => {
+      const response = await request.get("/api/cron/pay-run", {
+        headers: { Authorization: `Bearer ${process.env.CRON_SECRET}` },
+      });
+      expect(response.status()).toBe(200);
+    });
+    const { data: messages } = await service
+      .from("notifications")
+      .select("body")
+      .eq("template", "admin_pay_held")
+      .like("dedupe_key", told);
+    expect(messages!.length).toBeGreaterThan(0);
+    expect(messages![0]!.body).toMatch(
+      new RegExp(
+        `^\\d+ timesheets? from the week of ${weekLabel(week)} or before can't be paid yet`,
+      ),
+    );
+
+    await signInAsDemo(page, "Alex Morgan");
+    await page.goto("/admin/pay-runs");
+    await expect(
+      page.getByText(
+        /approved timesheets? waits? for the hours of a shift the same worker booked earlier that week/,
+      ),
+    ).toBeVisible();
+    await expect(
+      page.getByText(/queried timesheets? (is|are) waiting/),
+    ).toBeVisible();
+  } finally {
+    // Settled, so later runs aren't held up by them.
+    await service
+      .from("timesheets")
+      .update({ status: "rejected" })
+      .eq("assignment_id", monday.bookingId);
+  }
 });
 
 test("site supervisors don't see invoices", async ({ page }) => {

@@ -228,6 +228,37 @@ describe("hoursBefore", () => {
     ).toEqual(tally(240, 0, 240, 240));
   });
 
+  it("counts a Friday night shift's Saturday hours towards that Saturday, whichever was booked first (Codex re-check)", () => {
+    // Friday 8 pm to Saturday 2 am: 2 hours on the Saturday.
+    const fridayNight = shift("fri", "2026-11-06T20:00", "2026-11-07T02:00", {
+      bookedAt: at(1),
+    });
+    const saturday = { shiftId: "sat", bookedAt: at(2), day: "2026-11-07" };
+    expect(
+      hoursBefore(saturday, [fridayNight], labourer).asThisShift
+        .saturdayMinutes,
+    ).toBe(120);
+    // Saturday 10 am to 2 pm booked first: 4 hours that the Friday night
+    // shift's Saturday hours come after.
+    const friday = { shiftId: "fri", bookedAt: at(3), day: "2026-11-06" };
+    expect(
+      hoursBefore(
+        friday,
+        [
+          shift("sat", "2026-11-07T10:00", "2026-11-07T14:00", {
+            bookedAt: at(1),
+          }),
+        ],
+        labourer,
+      ).asThisShift,
+    ).toEqual(tally(0, 0, 240, 240));
+    // Other days have none.
+    expect(
+      hoursBefore({ ...friday, day: "2026-11-08" }, [fridayNight], labourer)
+        .asThisShift.saturdayMinutes,
+    ).toBe(0);
+  });
+
   it("names the once-a-day allowances paid with a shift booked earlier that day", () => {
     const fares = "Fares and travel allowance";
     const before = (bookings: BookedShift[]) =>
@@ -299,6 +330,27 @@ describe("pay after a worker's earlier hours", () => {
     expect(pay.before).toEqual(tally(0, 0, 1920));
     expect(pay.minutes).toMatchObject({ ordinary: 360, overtime: 120 });
     expect(pay.cost.payCents).toBe(31724);
+  });
+
+  it("pays a Saturday shift after a Friday night shift's 2 Saturday hours at Saturday's later rate (Codex re-check)", () => {
+    // Friday 8 pm to Saturday 2 am, then Saturday 10 am to 2 pm (with the
+    // rest between shifts set below 10 hours): the first 2 hours of that
+    // Saturday are worked by 2 am.
+    const pay = costTimesheet(
+      {
+        start: sydney("2026-11-07T10:00"),
+        finish: sydney("2026-11-07T14:00"),
+        breakMinutes: 0,
+      },
+      hoursRules,
+      costRules(labourer),
+      hoursBefore(
+        { shiftId: "sat", bookedAt: null, day: "2026-11-07" },
+        [shift("fri", "2026-11-06T20:00", "2026-11-07T02:00")],
+        labourer,
+      ),
+    );
+    expect(pay.minutes).toMatchObject({ saturday: 0, saturday_after: 240 });
   });
 });
 
@@ -417,6 +469,43 @@ describe("overtimeNote", () => {
         ),
       ),
     ).toMatchObject({ minutes: 96, reason: "week", priorMinutes: 1920 });
+  });
+
+  it("tells of a higher rate from earlier hours that day, with no more overtime (Codex re-check)", () => {
+    // A Friday night shift's 2 hours on the Saturday put a Saturday
+    // shift's first 2 hours at the later rate: 2 hours at 2.25, not 1.75.
+    expect(
+      note(labourer, "2026-11-07T10:00", "2026-11-07T14:00", [
+        shift("fri", "2026-11-06T20:00", "2026-11-07T02:00", {
+          card: labourer,
+        }),
+      ]),
+    ).toEqual({
+      minutes: 0,
+      reason: "day",
+      priorMinutes: 120,
+      extraPayCents: 2884,
+      extraBillCents: 2884,
+    });
+  });
+
+  it("tells of overtime's later rate from earlier overtime that day, with no more overtime (Codex re-check)", () => {
+    // 3 am to 7 am, then 6 pm to 10 pm, both outside a labourer's 7 am to
+    // 6 pm: the first shift's overtime takes the day's first 2 hours at
+    // 1.75, so all of the second's are at 2.25.
+    expect(
+      note(labourer, "2026-11-04T18:00", "2026-11-04T22:00", [
+        shift("early", "2026-11-04T03:00", "2026-11-04T07:00", {
+          card: labourer,
+        }),
+      ]),
+    ).toEqual({
+      minutes: 0,
+      reason: "day",
+      priorMinutes: 240,
+      extraPayCents: 2884,
+      extraBillCents: 2884,
+    });
   });
 
   it("is none with no earlier hours, or when they add nothing", () => {

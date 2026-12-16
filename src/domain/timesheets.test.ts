@@ -50,14 +50,14 @@ const costRules: CostRules = {
 
 describe("timesheet hours", () => {
   it("counts start to finish less the break, a part minute as a whole one", () => {
-    // 8 hours 27 minutes 33 seconds: paid 8 hours 28 minutes.
+    // 20:02:37 to 04:30:10 is paid 20:02 to 04:31: 8 hours 29 minutes.
     expect(
       workedMinutes({
         start: new Date("2026-11-04T20:02:37Z"),
         finish: new Date("2026-11-05T04:30:10Z"),
         breakMinutes: 30,
       }),
-    ).toBe(478);
+    ).toBe(479);
     expect(
       workedMinutes({
         start: sydney("2026-11-04T07:00"),
@@ -67,7 +67,7 @@ describe("timesheet hours", () => {
     ).toBe(480);
   });
 
-  it("is at most a minute more than the time clocked (owner, 15/12/2026)", () => {
+  it("pays from the start's minute to the finish's, covering the time clocked (owner, 16/12/2026)", () => {
     const seven = sydney("2026-11-04T07:00").getTime();
     const hours = (startSeconds: number, finishSeconds: number) =>
       workedMinutes({
@@ -75,8 +75,10 @@ describe("timesheet hours", () => {
         finish: new Date(seven + 8 * 3_600_000 + finishSeconds * 1000),
         breakMinutes: 0,
       });
-    expect(hours(29, 31)).toBe(481); // 8 hours and 2 seconds
-    expect(hours(31, 29)).toBe(480); // 2 seconds short of 8 hours
+    expect(hours(29, 31)).toBe(481); // 7:00:29 to 3:00:31, paid 7:00 to 3:01
+    // 2 seconds short of 8 hours, but the clock-out is after 3:00, so it's
+    // paid to 3:01: the finish is never before the clock-out (Codex re-check).
+    expect(hours(31, 29)).toBe(481);
     expect(hours(0, 0)).toBe(480);
   });
 

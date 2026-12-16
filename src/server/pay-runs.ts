@@ -143,10 +143,29 @@ export async function runPayRun(runBy: string | null, checked?: string) {
 }
 
 /**
+ * Tells our team when hours from the week or before can't be paid yet
+ * (Codex re-check): they're queried, or wait for the same worker's earlier
+ * hours that week, so nobody's pay waits without us knowing.
+ */
+async function tellHeldPay(week: Week, plan: PayRunPlan) {
+  const count = plan.queried + plan.held;
+  if (count === 0) return;
+  await notifyAdmins(
+    "admin_pay_held",
+    {
+      week: weekLabel(week),
+      timesheets: `${count} timesheet${count === 1 ? "" : "s"}`,
+    },
+    { url: "/admin/pay-runs", dedupeKey: `pay_held:${week.start}` },
+  );
+}
+
+/**
  * The scheduled run (cron job "pay-run"): on the run day (a setting), tells
  * our team the last full week is ready to check and issue (owner,
- * 14/11/2026), or runs it straight away if `pay_run_automatic` is on; and
- * finishes any invoice an earlier attempt couldn't make or send.
+ * 14/11/2026), or runs it straight away if `pay_run_automatic` is on, and
+ * says when hours can't be paid yet (tellHeldPay()); and finishes any
+ * invoice an earlier attempt couldn't make or send.
  */
 export async function scheduledPayRun() {
   const settings = await getAllSettings();
@@ -163,6 +182,7 @@ export async function scheduledPayRun() {
   if (preview.missingDetails.length > 0) {
     return { skipped: `Missing ${preview.missingDetails.join(", ")}` };
   }
+  if (preview.plan) await tellHeldPay(preview.week, preview.plan);
   if (!preview.plan || preview.plan.lines.length === 0) {
     return { skipped: "Nothing to pay" };
   }
@@ -356,16 +376,19 @@ function invoiceValues(data: InvoicePdfData) {
 export async function finishInvoices(runId: string) {
   const admin = createAdminClient();
   const settings = await getAllSettings();
-  const { data: invoices, error } = await admin
-    .from("invoices")
-    .select("id, pdf_path, emailed_at, businesses(accounts_email)")
-    .eq("pay_run_id", runId)
-    .or("pdf_path.is.null,emailed_at.is.null");
-  if (error) throw new Error(`Couldn't load invoices: ${error.message}`);
+  const invoices = await allRows("invoices", (from, to) =>
+    admin
+      .from("invoices")
+      .select("id, pdf_path, emailed_at, businesses(accounts_email)")
+      .eq("pay_run_id", runId)
+      .or("pdf_path.is.null,emailed_at.is.null")
+      .order("number")
+      .range(from, to),
+  );
   let made = 0;
   let emailed = 0;
   let failed = 0;
-  for (const invoice of invoices ?? []) {
+  for (const invoice of invoices) {
     try {
       let stored: { pdf: Buffer; data: InvoicePdfData } | null = null;
       if (!invoice.pdf_path) {
@@ -379,7 +402,7 @@ export async function finishInvoices(runId: string) {
         "invoices",
         invoice.id,
         to,
-        async () => {
+        async (idempotencyKey) => {
           const { pdf, data } =
             stored ?? (await storedInvoicePdf(admin, invoice.id, settings));
           await emailTemplate("invoice", to, invoiceValues(data), {
@@ -391,6 +414,7 @@ export async function finishInvoices(runId: string) {
                 content: pdf.toString("base64"),
               },
             ],
+            idempotencyKey,
           });
         },
       );
@@ -417,19 +441,22 @@ export async function sendInvoiceReminders() {
   const everyDays = settings.invoice_reminder_days;
   if (everyDays <= 0) return { skipped: "Reminders are off" };
   const today = sydneyDateKey(new Date());
-  const { data: invoices, error } = await admin
-    .from("invoices")
-    .select(
-      "id, status, due_on, pdf_path, total_cents, credited_cents, reminders_sent, last_reminder_on, businesses(accounts_email)",
-    )
-    .eq("status", "issued")
-    .lt("due_on", today)
-    .lt("reminders_sent", MAX_INVOICE_REMINDERS)
-    .order("due_on");
-  if (error) throw new Error(`Couldn't load invoices: ${error.message}`);
+  const invoices = await allRows("invoices", (from, to) =>
+    admin
+      .from("invoices")
+      .select(
+        "id, status, due_on, pdf_path, total_cents, credited_cents, reminders_sent, last_reminder_on, businesses(accounts_email)",
+      )
+      .eq("status", "issued")
+      .lt("due_on", today)
+      .lt("reminders_sent", MAX_INVOICE_REMINDERS)
+      .order("due_on")
+      .order("number")
+      .range(from, to),
+  );
   let sent = 0;
   let failed = 0;
-  for (const invoice of invoices ?? []) {
+  for (const invoice of invoices) {
     const to = invoice.businesses?.accounts_email;
     if (!to || !invoice.pdf_path || !reminderDue(invoice, today, everyDays)) {
       continue;

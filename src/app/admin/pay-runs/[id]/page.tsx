@@ -25,6 +25,7 @@ import {
 } from "@/lib/format";
 import { weekLabel } from "@/lib/pay-run-format";
 import { adminInvoiceStatuses, invoiceStatus } from "@/lib/statuses";
+import { allRows } from "@/lib/supabase/all-rows";
 import { createClient } from "@/lib/supabase/server";
 import { workerName } from "@/lib/timesheet-format";
 
@@ -52,34 +53,42 @@ export default async function PayRunPage({
   const { id } = await params;
   const { ran } = await searchParams;
   const supabase = await createClient();
-  const [{ data: run }, { data: invoices }, { data: lines }] =
-    await Promise.all([
-      supabase
-        .from("pay_runs")
-        .select(
-          "id, period_start, period_end, created_at, line_count, pay_cents, bill_cents, gst_cents, profiles(full_name)",
-        )
-        .eq("id", id)
-        .maybeSingle(),
+  const { data: run } = await supabase
+    .from("pay_runs")
+    .select(
+      "id, period_start, period_end, created_at, line_count, pay_cents, bill_cents, gst_cents, profiles(full_name)",
+    )
+    .eq("id", id)
+    .maybeSingle();
+  if (!run) notFound();
+  // Every invoice and line: a big week runs past the database API's 1,000
+  // rows a request.
+  const [invoices, lines] = await Promise.all([
+    allRows("the run's invoices", (from, to) =>
       supabase
         .from("invoices")
         .select(
           "id, number, status, due_on, total_cents, pdf_path, emailed_to, emailed_at, businesses(legal_name, trading_name, accounts_email)",
         )
         .eq("pay_run_id", id)
-        .order("number"),
+        .order("number")
+        .range(from, to),
+    ),
+    allRows("the run's lines", (from, to) =>
       supabase
         .from("pay_run_lines")
         .select(
           "id, kind, work_date, hours, pay_cents, bill_cents, site_name, workers(preferred_name, legal_first_name, legal_last_name), businesses(legal_name, trading_name)",
         )
         .eq("pay_run_id", id)
-        .order("work_date"),
-    ]);
-  if (!run) notFound();
+        .order("work_date")
+        .order("id")
+        .range(from, to),
+    ),
+  ]);
   const week = { start: run.period_start, end: run.period_end };
   const today = sydneyDateKey(new Date());
-  const unfinished = (invoices ?? []).filter(
+  const unfinished = invoices.filter(
     (i) => !i.pdf_path || (!i.emailed_at && i.businesses?.accounts_email),
   ).length;
 
@@ -153,7 +162,7 @@ export default async function PayRunPage({
             </TableRow>
           </TableHeader>
           <TableBody>
-            {(invoices ?? []).map((invoice) => (
+            {invoices.map((invoice) => (
               <TableRow key={invoice.id}>
                 <TableCell className="font-medium whitespace-nowrap">
                   <Link
@@ -203,7 +212,7 @@ export default async function PayRunPage({
             </TableRow>
           </TableHeader>
           <TableBody>
-            {(lines ?? []).map((line) => (
+            {lines.map((line) => (
               <TableRow key={line.id}>
                 <TableCell className="whitespace-nowrap">
                   {formatCalendarDate(line.work_date)}

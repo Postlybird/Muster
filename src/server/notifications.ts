@@ -372,7 +372,11 @@ export async function emailTemplate<K extends TemplateKey>(
   key: K,
   to: string,
   values: TemplateValues<K>,
-  options: { url?: string; attachments?: EmailAttachment[] } = {},
+  options: {
+    url?: string;
+    attachments?: EmailAttachment[];
+    idempotencyKey?: string;
+  } = {},
 ): Promise<void> {
   const message = await render(key, values, options.url);
   await getEmailSender().send({
@@ -381,5 +385,6 @@ export async function emailTemplate<K extends TemplateKey>(
     text: message.text,
     tag: key,
     attachments: options.attachments,
+    idempotencyKey: options.idempotencyKey,
   });
 }

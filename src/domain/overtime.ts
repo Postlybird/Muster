@@ -52,6 +52,19 @@ export function weekStart(day: string): string {
   return date.toISOString().slice(0, 10);
 }
 
+/**
+ * The Saturday (yyyy-mm-dd) whose hours a shift starting on `day` can
+ * work: that day, the next for a Friday night shift, or none.
+ */
+function saturdayOf(day: string): string | null {
+  const date = new Date(`${day}T00:00:00Z`);
+  const weekday = date.getUTCDay();
+  if (weekday === 6) return day;
+  if (weekday !== 5) return null;
+  date.setUTCDate(date.getUTCDate() + 1);
+  return date.toISOString().slice(0, 10);
+}
+
 /** Booking order: when they were booked, then the shift, so ties never both count first. */
 function byBooking(
   a: { bookedAt: string; shiftId: string },
@@ -114,18 +127,32 @@ export function hoursBefore(
     .sort(byBooking);
   const tally = (cardOf: (booking: BookedShift) => RateCard | undefined) => {
     const days = new Map<string, PriorHours>();
+    // Saturday hours count by the Saturday they're worked, whichever day
+    // their shift started, so a Friday night shift's count towards that
+    // Saturday's later rate (Codex re-check).
+    const saturdays = new Map<string, number>();
+    const priorOn = (day: string, weekOrdinaryMinutes: number) => {
+      const saturday = saturdayOf(day);
+      return {
+        ...(days.get(day) ?? NO_PRIOR_HOURS),
+        saturdayMinutes: saturday ? (saturdays.get(saturday) ?? 0) : 0,
+        weekOrdinaryMinutes,
+      };
+    };
     let weekOrdinaryMinutes = 0;
     for (const booking of earlier) {
       const { after } = timesheetTally(
         booking.hours,
         booking.rules,
         cardOf(booking),
-        { ...(days.get(booking.day) ?? NO_PRIOR_HOURS), weekOrdinaryMinutes },
+        priorOn(booking.day, weekOrdinaryMinutes),
       );
       days.set(booking.day, after);
+      const saturday = saturdayOf(booking.day);
+      if (saturday) saturdays.set(saturday, after.saturdayMinutes);
       weekOrdinaryMinutes = after.weekOrdinaryMinutes;
     }
-    return { ...(days.get(target.day) ?? NO_PRIOR_HOURS), weekOrdinaryMinutes };
+    return priorOn(target.day, weekOrdinaryMinutes);
   };
   return {
     own: tally((booking) => booking.card),
@@ -142,7 +169,11 @@ export function hoursBefore(
 
 /** Overtime on a shift from the worker's earlier hours, for telling people. */
 export type OvertimeNote = {
-  /** Minutes of the shift that are overtime only because of other shifts. */
+  /**
+   * Minutes of the shift that are overtime only because of other shifts;
+   * none when they only raise its rate (Saturday's or overtime's later
+   * rate).
+   */
   minutes: number;
   /** The worker's hours with us before it: that day, or (when that's what did it) that week. */
   reason: "day" | "week";
@@ -178,9 +209,21 @@ export function overtimeNote(
   const minutes = overtimeFrom(before) - ownOvertime;
   const extraPayCents = withOthers.cost.payCents - alone.cost.payCents;
   const extraBillCents = withOthers.cost.billCents - alone.cost.billCents;
-  if (minutes <= 0 || (extraPayCents <= 0 && extraBillCents <= 0)) return null;
-  // Whichever did more of it: the day's hours, or the week's.
+  if (extraPayCents <= 0 && extraBillCents <= 0) return null;
   const dayMinutes = before.dayOrdinaryMinutes + before.dayOvertimeMinutes;
+  if (minutes <= 0) {
+    // No more overtime, but a later rate all the same, from hours already
+    // worked that day: Saturday's (a Friday night shift's count), or
+    // overtime's after its first 2 hours (Codex re-check).
+    return {
+      minutes: 0,
+      reason: "day",
+      priorMinutes: Math.max(dayMinutes, before.saturdayMinutes),
+      extraPayCents,
+      extraBillCents,
+    };
+  }
+  // Whichever did more of it: the day's hours, or the week's.
   const byDay = overtimeFrom({ ...before, weekOrdinaryMinutes: 0 });
   const byWeek = overtimeFrom({
     ...NO_PRIOR_HOURS,

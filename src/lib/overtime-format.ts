@@ -19,5 +19,10 @@ export function overtimeLine(
     audience === "worker"
       ? `${formatCents(facts.extraPayCents)} more for you`
       : `${formatCents(facts.extraBillCents)} more, excluding GST`;
-  return `With ${others} other shifts with us that ${facts.reason} (${formatHours(facts.priorMinutes)}), ${formatHours(facts.minutes)} of this shift ${when} overtime: about ${extra}.`;
+  const what =
+    facts.minutes > 0
+      ? `${formatHours(facts.minutes)} of this shift ${when} overtime`
+      : // Not more overtime, but a later rate: Saturday's or overtime's.
+        `this shift ${when} paid at a higher rate`;
+  return `With ${others} other shifts with us that ${facts.reason} (${formatHours(facts.priorMinutes)}), ${what}: about ${extra}.`;
 }

@@ -19,6 +19,7 @@ import {
 import { weekLabel } from "@/lib/pay-run-format";
 import { adminInvoiceStatuses, invoiceStatus } from "@/lib/statuses";
 import { createClient } from "@/lib/supabase/server";
+import { loadInvoiceLines } from "@/server/invoice-files";
 
 import { issueCredit, markPaid, markUnpaid } from "./actions";
 import { CreditNoteForm } from "./credit-note-form";
@@ -45,25 +46,24 @@ export default async function AdminInvoicePage({
   await requireAdmin();
   const { id } = await params;
   const supabase = await createClient();
-  const [{ data: invoice }, { data: lines }, { data: creditNotes }] =
-    await Promise.all([
-      supabase
-        .from("invoices")
-        .select(
-          "id, number, issued_on, due_on, subtotal_cents, gst_cents, total_cents, credited_cents, status, pdf_path, emailed_to, emailed_at, reminders_sent, last_reminder_on, paid_on, payment_reference, pay_run_id, pay_runs(period_start, period_end), businesses(id, legal_name, trading_name, abn, accounts_email), profiles(full_name)",
-        )
-        .eq("id", id)
-        .maybeSingle(),
-      supabase.rpc("invoice_lines", { p_invoice_id: id }),
-      supabase
-        .from("credit_notes")
-        .select(
-          "id, number, issued_on, reason, total_cents, gst_cents, pdf_path, emailed_to, emailed_at, profiles(full_name)",
-        )
-        .eq("invoice_id", id)
-        .order("created_at"),
-    ]);
+  const { data: invoice } = await supabase
+    .from("invoices")
+    .select(
+      "id, number, issued_on, due_on, subtotal_cents, gst_cents, total_cents, credited_cents, status, pdf_path, emailed_to, emailed_at, reminders_sent, last_reminder_on, paid_on, payment_reference, pay_run_id, pay_runs(period_start, period_end), businesses(id, legal_name, trading_name, abn, accounts_email), profiles(full_name)",
+    )
+    .eq("id", id)
+    .maybeSingle();
   if (!invoice) notFound();
+  const [lines, { data: creditNotes }] = await Promise.all([
+    loadInvoiceLines(supabase, id),
+    supabase
+      .from("credit_notes")
+      .select(
+        "id, number, issued_on, reason, total_cents, gst_cents, pdf_path, emailed_to, emailed_at, profiles(full_name)",
+      )
+      .eq("invoice_id", id)
+      .order("created_at"),
+  ]);
   const today = sydneyDateKey(new Date());
   const status = invoiceStatus(invoice, today);
   const business = invoice.businesses;
@@ -153,7 +153,7 @@ export default async function AdminInvoicePage({
           Lines
         </h2>
         <InvoiceLines
-          lines={lines ?? []}
+          lines={lines}
           subtotalCents={invoice.subtotal_cents}
           gstCents={invoice.gst_cents}
           totalCents={invoice.total_cents}

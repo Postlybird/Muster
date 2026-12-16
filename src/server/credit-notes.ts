@@ -10,6 +10,7 @@ import {
   type CreditNotePdfData,
 } from "@/lib/invoice-pdf";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { allRows } from "@/lib/supabase/all-rows";
 import { createClient } from "@/lib/supabase/server";
 
 import { emailOnce } from "./email-once";
@@ -143,47 +144,54 @@ async function finishCreditNote(
   const to = data.to.email;
   if (note.emailed_at) return { number: note.number, emailed: "sent" };
   if (!to) return { number: note.number, emailed: "no-address" };
-  const sent = await emailOnce(admin, "credit_notes", id, to, async () => {
-    if (!pdf) {
-      const { data: file, error } = await admin.storage
-        .from("invoices")
-        .download(path);
-      if (error || !file) {
-        throw new Error(
-          `Couldn't open ${note.number}'s PDF: ${error?.message}`,
-        );
+  const sent = await emailOnce(
+    admin,
+    "credit_notes",
+    id,
+    to,
+    async (idempotencyKey) => {
+      if (!pdf) {
+        const { data: file, error } = await admin.storage
+          .from("invoices")
+          .download(path);
+        if (error || !file) {
+          throw new Error(
+            `Couldn't open ${note.number}'s PDF: ${error?.message}`,
+          );
+        }
+        pdf = Buffer.from(await file.arrayBuffer());
       }
-      pdf = Buffer.from(await file.arrayBuffer());
-    }
-    const contact = [data.from.email, data.from.phone].filter(Boolean);
-    await emailTemplate(
-      "credit_note",
-      to,
-      {
-        greeting: data.to.contact ? `Hi ${data.to.contact},` : "Hello,",
-        number: data.number,
-        invoice: data.invoice.number,
-        total: formatCents(data.totalCents),
-        gst: formatCents(data.gstCents),
-        reason: data.reason,
-        outcome: creditNoteOutcome(data),
-        questions:
-          contact.length > 0
-            ? `Questions about it? Contact us at ${contact.join(" or ")}.`
-            : "",
-      },
-      {
-        url: `/business/invoices/${note.invoice_id}`,
-        attachments: [
-          {
-            filename: `${note.number}.pdf`,
-            contentType: "application/pdf",
-            content: pdf.toString("base64"),
-          },
-        ],
-      },
-    );
-  });
+      const contact = [data.from.email, data.from.phone].filter(Boolean);
+      await emailTemplate(
+        "credit_note",
+        to,
+        {
+          greeting: data.to.contact ? `Hi ${data.to.contact},` : "Hello,",
+          number: data.number,
+          invoice: data.invoice.number,
+          total: formatCents(data.totalCents),
+          gst: formatCents(data.gstCents),
+          reason: data.reason,
+          outcome: creditNoteOutcome(data),
+          questions:
+            contact.length > 0
+              ? `Questions about it? Contact us at ${contact.join(" or ")}.`
+              : "",
+        },
+        {
+          url: `/business/invoices/${note.invoice_id}`,
+          attachments: [
+            {
+              filename: `${note.number}.pdf`,
+              contentType: "application/pdf",
+              content: pdf.toString("base64"),
+            },
+          ],
+          idempotencyKey,
+        },
+      );
+    },
+  );
   // Not claimed: another attempt is sending it.
   return { number: note.number, emailed: sent ? "sent" : "later" };
 }
@@ -191,13 +199,16 @@ async function finishCreditNote(
 /** Makes and emails any credit note that didn't finish (the morning job). */
 export async function finishCreditNotes() {
   const admin = createAdminClient();
-  const { data, error } = await admin
-    .from("credit_notes")
-    .select("id")
-    .or("pdf_path.is.null,emailed_at.is.null")
-    .order("created_at");
-  if (error) throw new Error(`Couldn't load credit notes: ${error.message}`);
-  if (!data?.length) return { emailed: 0, failed: 0 };
+  const data = await allRows("credit notes", (from, to) =>
+    admin
+      .from("credit_notes")
+      .select("id")
+      .or("pdf_path.is.null,emailed_at.is.null")
+      .order("created_at")
+      .order("id")
+      .range(from, to),
+  );
+  if (!data.length) return { emailed: 0, failed: 0 };
   const settings = await getAllSettings();
   let emailed = 0;
   let failed = 0;

@@ -1,5 +1,6 @@
 import "server-only";
 
+import { allRows } from "@/lib/supabase/all-rows";
 import { createClient } from "@/lib/supabase/server";
 
 type Client = Awaited<ReturnType<typeof createClient>>;
@@ -79,4 +80,20 @@ export async function creditNotePdfResponse(
     );
   }
   return storedPdf(supabase, note.pdf_path, note.number);
+}
+
+/**
+ * Every line of an invoice, as invoice_lines() gives them to the business's
+ * owners and managers and to our team: a big business's week can run past
+ * the database API's 1,000 rows a request.
+ */
+export function loadInvoiceLines(supabase: Client, invoiceId: string) {
+  return allRows("the invoice's lines", (from, to) =>
+    supabase
+      .rpc("invoice_lines", { p_invoice_id: invoiceId })
+      .order("work_date")
+      .order("description")
+      .order("line_id")
+      .range(from, to),
+  );
 }

@@ -23,7 +23,9 @@ export function OvertimeNote({
     <p className="flex items-start gap-2 rounded-md bg-highlight/15 p-2 text-sm">
       <Clock className="mt-0.5 size-4 shrink-0" aria-hidden />
       <span>
-        <span className="font-medium">Overtime {day}.</span>{" "}
+        <span className="font-medium">
+          {facts.minutes > 0 ? "Overtime" : "Higher rate"} {day}.
+        </span>{" "}
         {overtimeLine(facts, audience, when)}
       </span>
     </p>

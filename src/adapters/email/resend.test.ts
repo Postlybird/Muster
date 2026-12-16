@@ -66,6 +66,23 @@ describe("ResendEmailSender", () => {
     });
   });
 
+  it("gives Resend the email's key, so a retry isn't sent twice (Codex re-check)", async () => {
+    const fetchImpl = fakeFetch(200, { id: "email_123" });
+    const sender = new ResendEmailSender(env, fetchImpl);
+    const message = { to: "accounts@example.com", subject: "Hi", text: "Hi" };
+    await sender.send({ ...message, idempotencyKey: "invoices/abc" });
+    await sender.send(message);
+    const headers = fetchImpl.mock.calls.map(
+      (call) =>
+        (call as unknown as [string, RequestInit])[1].headers as Record<
+          string,
+          string
+        >,
+    );
+    expect(headers[0]).toMatchObject({ "Idempotency-Key": "invoices/abc" });
+    expect(headers[1]).not.toHaveProperty("Idempotency-Key");
+  });
+
   it("says why Resend refused, without the address", async () => {
     const sender = new ResendEmailSender(
       env,

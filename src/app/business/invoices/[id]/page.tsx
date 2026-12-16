@@ -11,6 +11,7 @@ import { formatCalendarDate, formatCents, sydneyDateKey } from "@/lib/format";
 import { businessInvoiceStatuses, invoiceStatus } from "@/lib/statuses";
 import { createClient } from "@/lib/supabase/server";
 import { canManage, getMyBusiness } from "@/server/businesses";
+import { loadInvoiceLines } from "@/server/invoice-files";
 import { getAllSettings } from "@/server/settings";
 
 export const metadata: Metadata = { title: "Invoice" };
@@ -26,28 +27,25 @@ export default async function BusinessInvoicePage({
   if (!business || !canManage(role)) notFound();
   const { id } = await params;
   const supabase = await createClient();
-  const [{ data: invoice }, { data: lines }, { data: creditNotes }, settings] =
-    await Promise.all([
-      supabase
-        .from("invoices")
-        .select(
-          "id, number, issued_on, due_on, subtotal_cents, gst_cents, total_cents, credited_cents, status, paid_on, pdf_path",
-        )
-        .eq("id", id)
-        .eq("business_id", business.id)
-        .maybeSingle(),
-      supabase.rpc("invoice_lines", { p_invoice_id: id }),
-      supabase
-        .from("credit_notes")
-        .select(
-          "id, number, issued_on, reason, total_cents, gst_cents, pdf_path",
-        )
-        .eq("invoice_id", id)
-        .eq("business_id", business.id)
-        .order("created_at"),
-      getAllSettings(),
-    ]);
+  const { data: invoice } = await supabase
+    .from("invoices")
+    .select(
+      "id, number, issued_on, due_on, subtotal_cents, gst_cents, total_cents, credited_cents, status, paid_on, pdf_path",
+    )
+    .eq("id", id)
+    .eq("business_id", business.id)
+    .maybeSingle();
   if (!invoice) notFound();
+  const [lines, { data: creditNotes }, settings] = await Promise.all([
+    loadInvoiceLines(supabase, id),
+    supabase
+      .from("credit_notes")
+      .select("id, number, issued_on, reason, total_cents, gst_cents, pdf_path")
+      .eq("invoice_id", id)
+      .eq("business_id", business.id)
+      .order("created_at"),
+    getAllSettings(),
+  ]);
   const status = invoiceStatus(invoice, sydneyDateKey(new Date()));
   const leftCents = invoice.total_cents - invoice.credited_cents;
   const bank = settings.bank_details;
@@ -91,7 +89,7 @@ export default async function BusinessInvoicePage({
           What it&apos;s for
         </h2>
         <InvoiceLines
-          lines={lines ?? []}
+          lines={lines}
           subtotalCents={invoice.subtotal_cents}
           gstCents={invoice.gst_cents}
           totalCents={invoice.total_cents}

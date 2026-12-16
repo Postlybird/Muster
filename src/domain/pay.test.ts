@@ -298,6 +298,23 @@ describe("award rules on the rate card", () => {
       );
     });
 
+    it("pays a shift clocked out seconds after 6 pm as finishing after it, even after a late clock-in", () => {
+      // In at 10:00:59, out at 6:00:30 pm: paid 10:00 to 6:01 pm, so the
+      // whole shift is a late one (owner, 16/12/2026; Codex re-check).
+      const tenAm = sydney("2026-11-04T10:00").getTime();
+      expect(
+        splitShift(
+          {
+            start: new Date(tenAm + 59_000),
+            end: new Date(sydney("2026-11-04T18:00").getTime() + 30_000),
+            breakMinutes: 30,
+          },
+          rules,
+          cleaner,
+        ),
+      ).toEqual(minutes({ early_late: 451 }));
+    });
+
     it("pays the whole of a shift starting before 6 am at the early or late shift rate", () => {
       expect(splitFor(cleaner, "2026-11-04T05:00", "2026-11-04T09:00")).toEqual(
         minutes({ early_late: 240 }),

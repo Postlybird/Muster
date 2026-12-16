@@ -781,6 +781,18 @@ export const TEMPLATES = {
     title: "Pay run to check: {{week}}",
     body: "The week of {{week}} is ready: {{invoices}} invoices, {{total}} with GST. Check them and issue the invoices and payroll file in Pay runs. {{link}}",
   }),
+  admin_pay_held: define({
+    audience: "admin",
+    category: "checks",
+    label: "Pay held up",
+    when: "The run day, when hours from the week or before can't be paid yet: they're queried, or wait for the same worker's earlier hours that week.",
+    values: {
+      week: "Mon 3 Nov to Sun 9 Nov",
+      timesheets: "2 timesheets",
+    },
+    title: "Pay held up: {{timesheets}} can't be paid yet",
+    body: "{{timesheets}} from the week of {{week}} or before can't be paid yet: they're queried, or they wait for the same worker's earlier hours that week, which decide what's overtime. Settle the queried hours in Queues so they're paid in the next run. {{link}}",
+  }),
   admin_business_submitted: define({
     audience: "admin",
     category: "checks",

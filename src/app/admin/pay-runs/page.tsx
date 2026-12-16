@@ -97,6 +97,13 @@ export default async function PayRunsPage() {
           `No payroll employee ID yet for ${plan.missingPayrollIds.join(", ")}. Add it before importing the payroll file.`,
       ].filter(Boolean)
     : [];
+  const noteList = (
+    <ul className="list-disc space-y-1 pl-5">
+      {notes.map((note, index) => (
+        <li key={index}>{note}</li>
+      ))}
+    </ul>
+  );
 
   return (
     <div className="space-y-8">
@@ -143,11 +150,20 @@ export default async function PayRunsPage() {
             </AlertDescription>
           </Alert>
         ) : !plan || plan.lines.length === 0 ? (
-          <EmptyState
-            icon={Banknote}
-            title="Nothing to pay yet"
-            description="No approved hours or late cancellations from this week or before are waiting to be paid."
-          />
+          notes.length > 0 ? (
+            // Held, queried or waiting hours mean pay is owed but can't go
+            // yet: say so rather than "nothing to pay" (Codex re-check).
+            <Alert variant="warning">
+              <AlertTitle>Nothing can be paid yet</AlertTitle>
+              <AlertDescription>{noteList}</AlertDescription>
+            </Alert>
+          ) : (
+            <EmptyState
+              icon={Banknote}
+              title="Nothing to pay yet"
+              description="No approved hours or late cancellations from this week or before are waiting to be paid."
+            />
+          )
         ) : (
           <>
             <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -172,13 +188,7 @@ export default async function PayRunsPage() {
             {notes.length > 0 ? (
               <Alert variant="info">
                 <AlertTitle>Before you issue it</AlertTitle>
-                <AlertDescription>
-                  <ul className="list-disc space-y-1 pl-5">
-                    {notes.map((note, index) => (
-                      <li key={index}>{note}</li>
-                    ))}
-                  </ul>
-                </AlertDescription>
+                <AlertDescription>{noteList}</AlertDescription>
               </Alert>
             ) : null}
             <Table label="Invoices this run will raise">

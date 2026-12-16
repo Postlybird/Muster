@@ -13,6 +13,13 @@ export type EmailMessage = {
   /** For grouping and searching, e.g. "invoice", "reminder". */
   tag?: string;
   attachments?: EmailAttachment[];
+  /**
+   * The same for every attempt at one email (like "invoice/<id>"): the
+   * provider sends it once however many times it's asked, within its time
+   * (Resend: 24 hours), so a retry after a send that worked but wasn't
+   * recorded doesn't send it again (Codex re-check).
+   */
+  idempotencyKey?: string;
 };
 
 /** Sends email (summaries, invoices). Real provider: Resend (brief §8). */

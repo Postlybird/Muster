@@ -74,7 +74,10 @@ export type PriorHours = {
   dayOrdinaryMinutes: number;
   /** Overtime minutes that day: they count towards overtime's later rate. */
   dayOvertimeMinutes: number;
-  /** Saturday minutes that day: they count towards Saturday's later rate. */
+  /**
+   * Minutes already worked that Saturday, whichever day their shift
+   * started (Codex re-check): they count towards Saturday's later rate.
+   */
   saturdayMinutes: number;
   /** Ordinary minutes that week, that day included. */
   weekOrdinaryMinutes: number;
@@ -100,9 +103,11 @@ const MINUTE = 60_000;
 /**
  * A shift's or timesheet's times in whole minutes since the epoch, rounded
  * in the worker's favour (owner, 15/12/2026): the start down to its minute
- * and the time worked up to a whole minute, so a part minute is paid as a
- * whole one. The database keeps timesheets this way (record_timesheet());
- * times on the minute are unchanged.
+ * and the finish up to its minute (owner, 16/12/2026), so the times paid
+ * always cover the times clocked, and a shift that ends seconds after a
+ * cut-off like 6 pm is paid as finishing after it. The database keeps
+ * timesheets this way (record_timesheet()); times on the minute are
+ * unchanged.
  */
 export function minuteSpan(
   start: Date,
@@ -111,7 +116,7 @@ export function minuteSpan(
   const first = Math.floor(start.getTime() / MINUTE);
   return {
     start: first,
-    end: first + Math.ceil((end.getTime() - start.getTime()) / MINUTE),
+    end: Math.max(first, Math.ceil(end.getTime() / MINUTE)),
   };
 }
 
