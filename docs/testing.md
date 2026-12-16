@@ -28,7 +28,7 @@ against a site that's already running instead.
 | 4.1 Worker onboarding       | `worker-onboarding` (registering, the quick sign-up, shifts near them before they're checked, getting ready to work through to submitted, the emailed Fair Work statements, rejected checks, profile and availability), `admin-verification` (checks, activation, rejections, VEVO) |
 | 4.2 Business onboarding     | `business-onboarding` (registering to submitted on one screen, the alert to our team, the first shift and site while we check them, ABNs we can't use), `admin-businesses` (approval, account terms, cancelled ABNs), `business-account` (sites, team and roles, an invite that can't be emailed, agreement) |
 | 4.3 Posting work            | `post-work` (cost before posting, posting again from the dashboard, templates, favourites' head start, urgent call-outs, who can post), `callouts` (making open work a call-out, accepting from the text, counting only the workers it reached, the 20-minute alert), `state-tickets` (each state's own working with children check for workers and for work)                                               |
-| 4.4 Filling work            | `find-shifts` (what workers see, without the address), `bookings` (picking applicants, notes with applications, first in), `reminders`, `overtime` (overtime from a worker's other shifts: shown before picking, held back from first-in shifts unless allowed, and charged to the later booking; 10 hours between shifts: a business can't book a worker closer and is told why, and a shift that ran late raises a matter for our team), `admin-queues` (a worker whose visa limits their hours is booked, and admins are asked to check)                                                                        |
+| 4.4 Filling work            | `find-shifts` (what workers see, without the address), `bookings` (picking applicants, notes with applications, first in, workers the business has had before ranking higher), `reminders`, `overtime` (overtime from a worker's other shifts: shown before picking, held back from first-in shifts unless allowed, and charged to the later booking; 10 hours between shifts: a business can't book a worker closer and is told why, and a shift that ran late raises a matter for our team), `admin-queues` (a worker whose visa limits their hours is booked, and admins are asked to check)                                                                        |
 | 4.5 Cancellations, no-shows | `cancellations` (worker and business cancellations, holds after no-shows)                                                                                                            |
 | 4.6 On the day              | `on-the-day` (clocking in and out on site, without signal, safety reports, arrivals), `timesheets` (approving, changing, queries, auto-approval, missed clock-outs, each worker's pay at each rate with overtime, the meal allowance for more than 2 hours of overtime)                  |
 | 4.7 Ratings and reliability | `ratings` (rating each other, favourites, blocks), `worker-profiles` (what a business sees of a worker, and who can see it)                                                                                                                                    |
@@ -153,6 +153,9 @@ the key that stops an invoice being emailed twice
   address too busy and one refused says how many went, are waiting and
   couldn't be sent, here and in Settings; our team sees why in Unsent
   messages, puts the address right and tries again.
+- `e2e/bookings.spec.ts`: a worker's rank among applicants counts their
+  shifts with the business with the hours approved (it fails on the old
+  code, which counted none).
 
 ## The Phase 1 acceptance run
 

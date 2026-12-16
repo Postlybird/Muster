@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
 
+import { rankScore } from "../src/domain/eligibility";
+import { PAYABLE_STATUSES } from "../src/domain/timesheets";
 import {
   expectAccessible,
   pageAs,
@@ -121,6 +123,70 @@ test("a worker applies, the business picks them, and they see the address", asyn
       .first(),
   ).toBeVisible();
   await expectAccessible(page);
+});
+
+test("a worker the business has had before ranks higher, for each shift they worked (Audit 04)", async () => {
+  const { jobId, shiftId } = await postTestJob({
+    business: "Harbour Restoration",
+    site: "Granville flood job",
+    category: "Restoration technician",
+    fillMode: "pick",
+  });
+  posted.push(jobId);
+  const service = serviceClient();
+  const [{ data: ethan }, { data: business }, { data: category }] =
+    await Promise.all([
+      service
+        .from("workers")
+        .select("id, rating_avg, reliability_score")
+        .eq("legal_first_name", "Ethan")
+        .eq("legal_last_name", "Murphy")
+        .single(),
+      service
+        .from("businesses")
+        .select("id")
+        .eq("trading_name", "Harbour Restoration")
+        .single(),
+      service
+        .from("categories")
+        .select("id")
+        .eq("name", "Restoration technician")
+        .single(),
+    ]);
+  const { data: experience } = await service
+    .from("worker_categories")
+    .select("years_experience")
+    .eq("worker_id", ethan!.id)
+    .eq("category_id", category!.id)
+    .single();
+  // Ethan's shifts with Harbour Restoration with the hours approved (the
+  // demo has one), as "Worked with you" counts them.
+  const { count: worked } = await service
+    .from("timesheets")
+    .select("id, jobs!inner(business_id)", { count: "exact", head: true })
+    .eq("worker_id", ethan!.id)
+    .eq("jobs.business_id", business!.id)
+    .in("status", [...PAYABLE_STATUSES]);
+  expect(worked).toBeGreaterThan(0);
+  const { data: match } = await service
+    .from("shift_matches")
+    .select("rank_score, favourite, distance_km")
+    .eq("shift_id", shiftId)
+    .eq("worker_id", ethan!.id)
+    .single();
+  const ratingOf = (value: number | string | null) =>
+    value === null ? null : Number(value);
+  expect(Number(match!.rank_score)).toBeCloseTo(
+    rankScore({
+      favourite: match!.favourite,
+      shiftsWithBusiness: worked!,
+      rating: ratingOf(ethan!.rating_avg),
+      reliability: ratingOf(ethan!.reliability_score),
+      distanceKm: Number(match!.distance_km ?? 0),
+      yearsExperience: experience!.years_experience,
+    }),
+    0,
+  );
 });
 
 test("first in: the first worker to accept is booked, and the next is told it's full", async ({

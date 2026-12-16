@@ -19,10 +19,11 @@ import {
 } from "@/domain/pay";
 import { makePricer, type PricingData } from "@/domain/pricing";
 import { hourlyPayCents } from "@/domain/rates";
-import { workedMinutes } from "@/domain/timesheets";
+import { PAYABLE_STATUSES, workedMinutes } from "@/domain/timesheets";
 
 import { bookedHoursOf, loadBookedHours } from "./booked-hours";
 import { loadPricingData } from "./pricing";
+import { allRows } from "./supabase/all-rows";
 import type { Database, Json } from "./supabase/database.types";
 
 /**
@@ -311,6 +312,34 @@ async function loadCandidates(
 type Scope = { businessId: string; shiftIds: string[] } | { workerId: string };
 
 /**
+ * How many shifts each worker has worked for each business, with the
+ * hours approved, keyed "business:worker": the same count as a business's
+ * "Worked with you" (brief §4.4's ranking; Audit 04).
+ */
+async function shiftsWorked(
+  client: Client,
+  scope: Scope,
+): Promise<Map<string, number>> {
+  const rows = await allRows("shifts worked", (from, to) => {
+    const query = client
+      .from("timesheets")
+      .select("id, worker_id, jobs!inner(business_id)")
+      .in("status", [...PAYABLE_STATUSES])
+      .order("id")
+      .range(from, to);
+    return "workerId" in scope
+      ? query.eq("worker_id", scope.workerId)
+      : query.eq("jobs.business_id", scope.businessId);
+  });
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    const pair = `${row.jobs.business_id}:${row.worker_id}`;
+    counts.set(pair, (counts.get(pair) ?? 0) + 1);
+  }
+  return counts;
+}
+
+/**
  * Works out and saves matches for some shifts and workers. Returns the
  * urgent offers to text (brief §5: urgent call-outs reach only workers who
  * opted in), which haven't been sent before.
@@ -336,19 +365,22 @@ async function saveMatches(
   const existingQuery = client
     .from("shift_matches")
     .select("shift_id, worker_id, notified_at, visible_from");
-  const [favourites, blocks, existing] = await Promise.all(
-    byWorker
-      ? [
-          favouritesQuery.eq("worker_id", scope.workerId),
-          blocksQuery.eq("worker_id", scope.workerId),
-          existingQuery.eq("worker_id", scope.workerId),
-        ]
-      : [
-          favouritesQuery.eq("business_id", scope.businessId),
-          blocksQuery.eq("business_id", scope.businessId),
-          existingQuery.in("shift_id", scope.shiftIds),
-        ],
-  );
+  const [[favourites, blocks, existing], worked] = await Promise.all([
+    Promise.all(
+      byWorker
+        ? [
+            favouritesQuery.eq("worker_id", scope.workerId),
+            blocksQuery.eq("worker_id", scope.workerId),
+            existingQuery.eq("worker_id", scope.workerId),
+          ]
+        : [
+            favouritesQuery.eq("business_id", scope.businessId),
+            blocksQuery.eq("business_id", scope.businessId),
+            existingQuery.in("shift_id", scope.shiftIds),
+          ],
+    ),
+    shiftsWorked(client, scope),
+  ]);
   const failed = favourites.error ?? blocks.error ?? existing.error;
   if (failed) throw new Error(`Couldn't load matches: ${failed.message}`);
   const key = (a: string, b: string) => `${a}:${b}`;
@@ -448,8 +480,7 @@ async function saveMatches(
         distance_km: result.distanceKm,
         rank_score: rankScore({
           favourite: isFavourite,
-          // Past shifts with the business arrive with assignments in step 1.8.
-          shiftsWithBusiness: 0,
+          shiftsWithBusiness: worked.get(key(shift.businessId, worker.id)) ?? 0,
           rating: worker.rating,
           reliability: worker.reliability,
           distanceKm: result.distanceKm ?? 0,
