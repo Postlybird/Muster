@@ -13,13 +13,14 @@ function plural(count: number, word: string): string {
 
 /**
  * Runs the last full week (brief §4.8): saves the payroll lines and
- * invoices, then makes and emails each invoice.
+ * invoices, then makes and emails each invoice, as long as they're what
+ * the admin checked (`checked`, the plan's fingerprint).
  */
-export async function runPay(): Promise<ActionState> {
+export async function runPay(checked: string): Promise<ActionState> {
   const user = await requireAdmin();
   let runId: string;
   try {
-    ({ runId } = await runPayRun(user.id));
+    ({ runId } = await runPayRun(user.id, checked));
   } catch (error) {
     if (error instanceof PayRunProblem) return failure(error.message);
     console.error("The pay run failed", error);

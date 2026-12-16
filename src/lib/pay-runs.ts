@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { formatInTimeZone } from "date-fns-tz";
 
@@ -86,6 +88,25 @@ export type PayRunPlan = {
   /** Workers being paid who have no payroll employee ID yet. */
   missingPayrollIds: string[];
 };
+
+/**
+ * What an admin checks before issuing a week: every line and invoice, as a
+ * short code. The run is issued only if the plan still has the same one
+ * (Codex audit 02), so nothing that changed since they checked goes out.
+ */
+export function planFingerprint(
+  plan: Pick<PayRunPlan, "week" | "lines" | "invoices">,
+): string {
+  const key = (line: PayRunLine) =>
+    `${line.kind}|${line.assignment_id}|${line.timesheet_id ?? ""}`;
+  const lines = [...plan.lines].sort((a, b) => key(a).localeCompare(key(b)));
+  const invoices = [...plan.invoices].sort((a, b) =>
+    a.business_id.localeCompare(b.business_id),
+  );
+  return createHash("sha256")
+    .update(JSON.stringify({ week: plan.week, lines, invoices }))
+    .digest("hex");
+}
 
 /** PostgREST URLs have a length limit, so long id lists go in batches. */
 async function inBatches<T>(

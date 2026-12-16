@@ -13,12 +13,15 @@ import { renderInvoicePdf, type InvoicePdfData } from "@/lib/invoice-pdf";
 import { invoicePartsFrom, weekLabel } from "@/lib/pay-run-format";
 import {
   owedTimesheetIdsWith,
+  planFingerprint,
   planPayRunWith,
   savePayRunWith,
   type PayRunPlan,
 } from "@/lib/pay-runs";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { allRows } from "@/lib/supabase/all-rows";
 
+import { emailOnce } from "./email-once";
 import { emailTemplate, notifyAdmins } from "./notifications";
 import { getAllSettings } from "./settings";
 import { costTimesheets } from "./timesheets";
@@ -49,6 +52,8 @@ export type PayRunPreview = {
   /** The week's run, if it's been done (or a later one has). */
   run: { id: string; periodStart: string } | null;
   plan: PayRunPlan | null;
+  /** The plan's planFingerprint(), for issuing just what was checked. */
+  fingerprint: string | null;
   missingDetails: string[];
 };
 
@@ -79,13 +84,20 @@ export async function previewPayRun(): Promise<PayRunPreview> {
       week,
       run: { id: latest.id, periodStart: latest.period_start },
       plan: null,
+      fingerprint: null,
       missingDetails,
     };
   }
   await costWaitingHours();
   await costTimesheets(await owedTimesheetIdsWith(admin, week));
   const plan = await planPayRunWith(admin, week, settings, today);
-  return { week, run: null, plan, missingDetails };
+  return {
+    week,
+    run: null,
+    plan,
+    fingerprint: planFingerprint(plan),
+    missingDetails,
+  };
 }
 
 /** A reason the run can't go ahead, worded for the admin. */
@@ -93,10 +105,10 @@ export class PayRunProblem extends Error {}
 
 /**
  * Runs the last full week: saves the lines and invoices, then makes each
- * invoice's PDF and emails it. `runBy` is the admin, or null when the
- * scheduler runs it.
+ * invoice's PDF and emails it. `runBy` is the admin, with the fingerprint
+ * of the plan they checked (`checked`), or null when the scheduler runs it.
  */
-export async function runPayRun(runBy: string | null) {
+export async function runPayRun(runBy: string | null, checked?: string) {
   const preview = await previewPayRun();
   if (preview.run) throw new PayRunProblem("That week has already been run.");
   if (preview.missingDetails.length > 0) {
@@ -107,6 +119,11 @@ export async function runPayRun(runBy: string | null) {
   const plan = preview.plan!;
   if (plan.lines.length === 0) {
     throw new PayRunProblem("There's nothing to pay or invoice for that week.");
+  }
+  if (checked !== undefined && checked !== preview.fingerprint) {
+    throw new PayRunProblem(
+      "The week's lines have changed since you checked them. Reload the page, check them again, then issue them.",
+    );
   }
   let runId: string;
   try {
@@ -193,15 +210,15 @@ async function invoicePdfData(
   invoiceId: string,
   settings: SettingsValues,
 ): Promise<{ data: InvoicePdfData; businessId: string }> {
-  const [{ data: invoice, error }, { data: lines, error: linesError }] =
-    await Promise.all([
-      admin
-        .from("invoices")
-        .select(
-          "number, issued_on, due_on, subtotal_cents, gst_cents, total_cents, business_id, pay_runs(period_start, period_end), businesses(legal_name, trading_name, abn, billing_contact_name, accounts_email)",
-        )
-        .eq("id", invoiceId)
-        .single(),
+  const [{ data: invoice, error }, lines] = await Promise.all([
+    admin
+      .from("invoices")
+      .select(
+        "number, issued_on, due_on, subtotal_cents, gst_cents, total_cents, business_id, pay_runs(period_start, period_end), businesses(legal_name, trading_name, abn, billing_contact_name, accounts_email)",
+      )
+      .eq("id", invoiceId)
+      .single(),
+    allRows("invoice lines", (from, to) =>
       admin
         .from("pay_run_lines")
         .select(
@@ -209,17 +226,17 @@ async function invoicePdfData(
         )
         .eq("invoice_id", invoiceId)
         .order("work_date")
-        .order("description"),
-    ]);
+        .order("description")
+        .order("id")
+        .range(from, to),
+    ),
+  ]);
   if (error || !invoice?.pay_runs || !invoice.businesses) {
     throw new Error(`Couldn't load invoice ${invoiceId}: ${error?.message}`);
   }
-  if (linesError) {
-    throw new Error(`Couldn't load invoice lines: ${linesError.message}`);
-  }
   const states = [
     ...new Set(
-      (lines ?? []).flatMap(
+      lines.flatMap(
         (line) => line.assignments?.shifts?.jobs?.sites?.state ?? [],
       ),
     ),
@@ -251,7 +268,7 @@ async function invoicePdfData(
         contact: invoice.businesses.billing_contact_name,
         email: invoice.businesses.accounts_email,
       },
-      lines: (lines ?? []).map((line) => ({
+      lines: lines.map((line) => ({
         date: line.work_date,
         description: line.description,
         detail: line.detail,
@@ -333,7 +350,8 @@ function invoiceValues(data: InvoicePdfData) {
 
 /**
  * Makes and emails each of a run's invoices that hasn't been yet (an
- * earlier attempt may have stopped part way). Safe to run again.
+ * earlier attempt may have stopped part way). Safe to run again, and at
+ * the same time: each email goes once (emailOnce()).
  */
 export async function finishInvoices(runId: string) {
   const admin = createAdminClient();
@@ -356,22 +374,27 @@ export async function finishInvoices(runId: string) {
       }
       const to = invoice.businesses?.accounts_email;
       if (invoice.emailed_at || !to) continue;
-      stored ??= await storedInvoicePdf(admin, invoice.id, settings);
-      await emailTemplate("invoice", to, invoiceValues(stored.data), {
-        url: `/business/invoices/${invoice.id}`,
-        attachments: [
-          {
-            filename: `${stored.data.number}.pdf`,
-            contentType: "application/pdf",
-            content: stored.pdf.toString("base64"),
-          },
-        ],
-      });
-      await admin
-        .from("invoices")
-        .update({ emailed_to: to, emailed_at: new Date().toISOString() })
-        .eq("id", invoice.id);
-      emailed++;
+      const sent = await emailOnce(
+        admin,
+        "invoices",
+        invoice.id,
+        to,
+        async () => {
+          const { pdf, data } =
+            stored ?? (await storedInvoicePdf(admin, invoice.id, settings));
+          await emailTemplate("invoice", to, invoiceValues(data), {
+            url: `/business/invoices/${invoice.id}`,
+            attachments: [
+              {
+                filename: `${data.number}.pdf`,
+                contentType: "application/pdf",
+                content: pdf.toString("base64"),
+              },
+            ],
+          });
+        },
+      );
+      if (sent) emailed++;
     } catch (problem) {
       console.error(`Couldn't finish invoice ${invoice.id}`, problem);
       failed++;

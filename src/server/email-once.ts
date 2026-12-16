@@ -1,0 +1,50 @@
+import "server-only";
+
+import type { createAdminClient } from "@/lib/supabase/admin";
+
+type Admin = ReturnType<typeof createAdminClient>;
+
+/** A claim this old is an attempt that stopped part way: it can be taken again. */
+const CLAIM_MINUTES = 15;
+
+/**
+ * Emails an invoice or credit note once (Codex audit 02). It's claimed
+ * first, so two attempts at once (the pay run, an admin's retry and the
+ * morning job) can't both send it; if sending fails the claim is let go,
+ * for the next attempt. False when it's been sent or another attempt is
+ * sending it.
+ */
+export async function emailOnce(
+  admin: Admin,
+  table: "invoices" | "credit_notes",
+  id: string,
+  to: string,
+  send: () => Promise<void>,
+): Promise<boolean> {
+  const now = new Date();
+  const stale = new Date(now.getTime() - CLAIM_MINUTES * 60_000);
+  const { data: claimed, error } = await admin
+    .from(table)
+    .update({ email_claimed_at: now.toISOString() })
+    .eq("id", id)
+    .is("emailed_at", null)
+    .or(`email_claimed_at.is.null,email_claimed_at.lt.${stale.toISOString()}`)
+    .select("id");
+  if (error) throw new Error(`Couldn't claim the email: ${error.message}`);
+  if (!claimed?.length) return false;
+  try {
+    await send();
+  } catch (problem) {
+    await admin.from(table).update({ email_claimed_at: null }).eq("id", id);
+    throw problem;
+  }
+  const { error: sentError } = await admin
+    .from(table)
+    .update({ emailed_to: to, emailed_at: new Date().toISOString() })
+    .eq("id", id);
+  // It's gone: the claim stays, so it isn't sent again for a while.
+  if (sentError) {
+    console.error(`Emailed ${table} ${id} but couldn't record it`, sentError);
+  }
+  return true;
+}

@@ -264,7 +264,7 @@ export default async function PayRunsPage() {
               description={`This emails ${plural(plan.invoices.length, "invoice")} to each business's accounts email and saves the payroll file (${plural(plan.lines.length, "line")}). The hours in it can't be changed afterwards.`}
               confirmLabel="Issue them"
               variant="default"
-              action={runPay}
+              action={runPay.bind(null, preview.fingerprint ?? "")}
             />
           </>
         )}

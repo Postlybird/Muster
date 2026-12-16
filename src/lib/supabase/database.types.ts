@@ -1271,6 +1271,7 @@ export type Database = {
         Row: {
           business_id: string;
           created_at: string;
+          email_claimed_at: string | null;
           emailed_at: string | null;
           emailed_to: string | null;
           gst_cents: number;
@@ -1289,6 +1290,7 @@ export type Database = {
         Insert: {
           business_id: string;
           created_at?: string;
+          email_claimed_at?: string | null;
           emailed_at?: string | null;
           emailed_to?: string | null;
           gst_cents: number;
@@ -1306,6 +1308,7 @@ export type Database = {
         Update: {
           business_id?: string;
           created_at?: string;
+          email_claimed_at?: string | null;
           emailed_at?: string | null;
           emailed_to?: string | null;
           gst_cents?: number;
@@ -1569,6 +1572,7 @@ export type Database = {
           created_at: string;
           credited_cents: number;
           due_on: string;
+          email_claimed_at: string | null;
           emailed_at: string | null;
           emailed_to: string | null;
           gst_cents: number;
@@ -1593,6 +1597,7 @@ export type Database = {
           created_at?: string;
           credited_cents?: number;
           due_on: string;
+          email_claimed_at?: string | null;
           emailed_at?: string | null;
           emailed_to?: string | null;
           gst_cents: number;
@@ -1616,6 +1621,7 @@ export type Database = {
           created_at?: string;
           credited_cents?: number;
           due_on?: string;
+          email_claimed_at?: string | null;
           emailed_at?: string | null;
           emailed_to?: string | null;
           gst_cents?: number;

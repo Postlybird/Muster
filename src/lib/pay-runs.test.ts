@@ -9,7 +9,7 @@ import {
   invoicePartsFrom,
   poText,
 } from "./pay-run-format";
-import { payrollLines } from "./pay-runs";
+import { payrollLines, planFingerprint, type PayRunLine } from "./pay-runs";
 
 const cost: ShiftCost = {
   workedMinutes: 480,
@@ -206,5 +206,56 @@ describe("allowances in the payroll file (owner, 03/11/2026)", () => {
       },
     ]);
     expect(line?.allowances).toEqual([]);
+  });
+});
+
+describe("what an admin checked before issuing a week (Codex audit 02)", () => {
+  const line = (assignment: string, payCents: number): PayRunLine => ({
+    kind: "hours",
+    assignment_id: assignment,
+    timesheet_id: `t-${assignment}`,
+    worker_id: "w1",
+    business_id: "b1",
+    work_date: "2026-11-04",
+    start_at: "2026-11-03T20:00:00.000Z",
+    finish_at: "2026-11-04T04:00:00.000Z",
+    break_minutes: 0,
+    hours: 8,
+    work_type: "Commercial cleaner",
+    site_name: "Blacktown office tower",
+    allowance_cents: 0,
+    pay_cents: payCents,
+    bill_cents: 40_032,
+    description: "Hannah Schmidt, Commercial cleaner",
+    detail: "Wed 04/11/2026, 7:00 am to 3:00 pm",
+    parts: [],
+  });
+  const plan = (lines: PayRunLine[]) => ({
+    week: { start: "2026-11-02", end: "2026-11-08" },
+    lines,
+    invoices: [
+      {
+        business_id: "b1",
+        issued_on: "2026-11-11",
+        due_on: "2026-11-25",
+        subtotal_cents: 80_064,
+        gst_cents: 8_006,
+        total_cents: 88_070,
+      },
+    ],
+  });
+
+  it("is the same for the same lines, in any order", () => {
+    expect(planFingerprint(plan([line("a", 27_480), line("b", 27_480)]))).toBe(
+      planFingerprint(plan([line("b", 27_480), line("a", 27_480)])),
+    );
+  });
+
+  it("changes when a line does, or one is added", () => {
+    const checked = planFingerprint(plan([line("a", 27_480)]));
+    expect(planFingerprint(plan([line("a", 27_481)]))).not.toBe(checked);
+    expect(
+      planFingerprint(plan([line("a", 27_480), line("b", 27_480)])),
+    ).not.toBe(checked);
   });
 });

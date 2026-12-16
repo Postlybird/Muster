@@ -1,6 +1,7 @@
 import { getPayrollExporter } from "@/adapters/payroll";
 import { formatCalendarDate } from "@/lib/format";
 import { payrollLines } from "@/lib/pay-runs";
+import { allRows } from "@/lib/supabase/all-rows";
 import { createClient } from "@/lib/supabase/server";
 import { logAccess } from "@/server/audit";
 
@@ -8,7 +9,8 @@ import { logAccess } from "@/server/audit";
  * The run's payroll file (brief §4.8) for the payroll provider's timesheet
  * import. Only admins can read a run's lines (row level security). It holds
  * every worker's pay for the week, so each download is logged first (brief
- * §4.9), and the file isn't sent if it can't be.
+ * §4.9), and the file isn't sent if it can't be. It's every line the run
+ * saved or no file (Codex audit 02): a line left out is a worker unpaid.
  */
 export async function GET(
   _request: Request,
@@ -22,17 +24,26 @@ export async function GET(
   if (!user) return new Response("Sign in first.", { status: 401 });
   const { data: run } = await supabase
     .from("pay_runs")
-    .select("period_start, period_end")
+    .select("period_start, period_end, line_count")
     .eq("id", id)
     .maybeSingle();
   if (!run) return new Response("No such pay run.", { status: 404 });
-  const { data: rows, error } = await supabase
-    .from("pay_run_lines")
-    .select(
-      "kind, work_date, start_at, finish_at, break_minutes, hours, work_type, site_name, allowance_cents, pay_cents, workers(legal_first_name, legal_last_name, payroll_employee_id), businesses(legal_name, trading_name), assignments(shifts(jobs(sites(state)))), timesheets(timesheet_costs(cost))",
-    )
-    .eq("pay_run_id", id);
-  if (error) return new Response("Couldn't load the run.", { status: 502 });
+  const rows = await allRows("the run's lines", (from, to) =>
+    supabase
+      .from("pay_run_lines")
+      .select(
+        "kind, work_date, start_at, finish_at, break_minutes, hours, work_type, site_name, allowance_cents, pay_cents, workers(legal_first_name, legal_last_name, payroll_employee_id), businesses(legal_name, trading_name), assignments(shifts(jobs(sites(state)))), timesheets(timesheet_costs(cost))",
+      )
+      .eq("pay_run_id", id)
+      .order("id")
+      .range(from, to),
+  ).catch(() => null);
+  if (rows?.length !== run.line_count) {
+    return new Response(
+      "Couldn't load all of the run's lines, so the file wasn't made. Try again in a moment.",
+      { status: 502 },
+    );
+  }
   const logged = await logAccess("export_payroll", "pay_runs", id, null, {
     week: `${formatCalendarDate(run.period_start)} to ${formatCalendarDate(run.period_end)}`,
   });
@@ -42,7 +53,7 @@ export async function GET(
       { status: 503 },
     );
   }
-  const lines = payrollLines(rows ?? []).sort(
+  const lines = payrollLines(rows).sort(
     (a, b) =>
       a.workerName.localeCompare(b.workerName) ||
       a.date.localeCompare(b.date) ||

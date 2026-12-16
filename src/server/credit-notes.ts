@@ -12,6 +12,7 @@ import {
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
+import { emailOnce } from "./email-once";
 import { emailTemplate } from "./notifications";
 import { getAllSettings } from "./settings";
 
@@ -142,48 +143,49 @@ async function finishCreditNote(
   const to = data.to.email;
   if (note.emailed_at) return { number: note.number, emailed: "sent" };
   if (!to) return { number: note.number, emailed: "no-address" };
-  if (!pdf) {
-    const { data: file, error } = await admin.storage
-      .from("invoices")
-      .download(path);
-    if (error || !file) {
-      throw new Error(`Couldn't open ${note.number}'s PDF: ${error?.message}`);
+  const sent = await emailOnce(admin, "credit_notes", id, to, async () => {
+    if (!pdf) {
+      const { data: file, error } = await admin.storage
+        .from("invoices")
+        .download(path);
+      if (error || !file) {
+        throw new Error(
+          `Couldn't open ${note.number}'s PDF: ${error?.message}`,
+        );
+      }
+      pdf = Buffer.from(await file.arrayBuffer());
     }
-    pdf = Buffer.from(await file.arrayBuffer());
-  }
-  const contact = [data.from.email, data.from.phone].filter(Boolean);
-  await emailTemplate(
-    "credit_note",
-    to,
-    {
-      greeting: data.to.contact ? `Hi ${data.to.contact},` : "Hello,",
-      number: data.number,
-      invoice: data.invoice.number,
-      total: formatCents(data.totalCents),
-      gst: formatCents(data.gstCents),
-      reason: data.reason,
-      outcome: creditNoteOutcome(data),
-      questions:
-        contact.length > 0
-          ? `Questions about it? Contact us at ${contact.join(" or ")}.`
-          : "",
-    },
-    {
-      url: `/business/invoices/${note.invoice_id}`,
-      attachments: [
-        {
-          filename: `${note.number}.pdf`,
-          contentType: "application/pdf",
-          content: pdf.toString("base64"),
-        },
-      ],
-    },
-  );
-  await admin
-    .from("credit_notes")
-    .update({ emailed_to: to, emailed_at: new Date().toISOString() })
-    .eq("id", id);
-  return { number: note.number, emailed: "sent" };
+    const contact = [data.from.email, data.from.phone].filter(Boolean);
+    await emailTemplate(
+      "credit_note",
+      to,
+      {
+        greeting: data.to.contact ? `Hi ${data.to.contact},` : "Hello,",
+        number: data.number,
+        invoice: data.invoice.number,
+        total: formatCents(data.totalCents),
+        gst: formatCents(data.gstCents),
+        reason: data.reason,
+        outcome: creditNoteOutcome(data),
+        questions:
+          contact.length > 0
+            ? `Questions about it? Contact us at ${contact.join(" or ")}.`
+            : "",
+      },
+      {
+        url: `/business/invoices/${note.invoice_id}`,
+        attachments: [
+          {
+            filename: `${note.number}.pdf`,
+            contentType: "application/pdf",
+            content: pdf.toString("base64"),
+          },
+        ],
+      },
+    );
+  });
+  // Not claimed: another attempt is sending it.
+  return { number: note.number, emailed: sent ? "sent" : "later" };
 }
 
 /** Makes and emails any credit note that didn't finish (the morning job). */

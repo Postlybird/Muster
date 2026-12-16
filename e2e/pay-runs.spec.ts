@@ -146,6 +146,34 @@ test("an admin runs the week's pay and invoices, and the business sees its invoi
     page.getByRole("listitem").filter({ hasText: "Fatima Al-Sayed" }).first(),
   ).toBeVisible();
   await expectAccessible(page);
+  // What's issued is what was checked (Codex audit 02): a change since the
+  // page loaded, here the business's payment terms, stops the run.
+  const { data: westside } = await service
+    .from("businesses")
+    .select("id, payment_terms_days")
+    .eq("trading_name", "Westside Cleaning")
+    .single();
+  await service
+    .from("businesses")
+    .update({
+      payment_terms_days: westside!.payment_terms_days === 61 ? 62 : 61,
+    })
+    .eq("id", westside!.id);
+  try {
+    await page
+      .getByRole("button", { name: "Issue invoices and payroll file" })
+      .click();
+    await page.getByRole("button", { name: "Issue them" }).click();
+    await expect(
+      page.getByText(/The week's lines have changed since you checked them/),
+    ).toBeVisible({ timeout: 30_000 });
+  } finally {
+    await service
+      .from("businesses")
+      .update({ payment_terms_days: westside!.payment_terms_days })
+      .eq("id", westside!.id);
+  }
+  await page.reload();
   await page
     .getByRole("button", { name: "Issue invoices and payroll file" })
     .click();
