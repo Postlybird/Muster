@@ -85,6 +85,7 @@ export function WeeklyForm({
           {WEEKDAYS.map(({ day, name }) => {
             const value = days[day]!;
             const error = errors?.[`day_${day}`]?.[0];
+            const errorId = error ? `day_${day}-error` : undefined;
             return (
               <li
                 key={day}
@@ -114,7 +115,7 @@ export function WeeklyForm({
                         htmlFor={`start_${day}`}
                         className="font-normal text-muted-foreground"
                       >
-                        From
+                        From<span className="sr-only">, {name}</span>
                       </Label>
                       <Input
                         id={`start_${day}`}
@@ -125,6 +126,7 @@ export function WeeklyForm({
                         onChange={(e) => update(day, { start: e.target.value })}
                         className="w-36"
                         aria-invalid={error ? true : undefined}
+                        aria-describedby={errorId}
                       />
                     </div>
                     <div className="space-y-1.5">
@@ -132,7 +134,7 @@ export function WeeklyForm({
                         htmlFor={`end_${day}`}
                         className="font-normal text-muted-foreground"
                       >
-                        To
+                        To<span className="sr-only">, {name}</span>
                       </Label>
                       <Input
                         id={`end_${day}`}
@@ -143,6 +145,7 @@ export function WeeklyForm({
                         onChange={(e) => update(day, { end: e.target.value })}
                         className="w-36"
                         aria-invalid={error ? true : undefined}
+                        aria-describedby={errorId}
                       />
                     </div>
                     {value.start &&
@@ -155,7 +158,9 @@ export function WeeklyForm({
                   </div>
                 ) : null}
                 {error ? (
-                  <p className="pl-9 text-sm text-destructive">{error}</p>
+                  <p id={errorId} className="pl-9 text-sm text-destructive">
+                    {error}
+                  </p>
                 ) : null}
               </li>
             );

@@ -39,6 +39,7 @@ export function InviteForm() {
               type="email"
               inputMode="email"
               autoComplete="off"
+              readOnly={pending}
             />
           )}
         </FormField>
@@ -48,7 +49,12 @@ export function InviteForm() {
           error={errors?.role}
         >
           {(props) => (
-            <NativeSelect {...props} name="role" defaultValue="manager">
+            <NativeSelect
+              {...props}
+              name="role"
+              defaultValue="manager"
+              disabled={pending}
+            >
               {Object.entries(BUSINESS_ROLES).map(([value, role]) => (
                 <option key={value} value={value}>
                   {role.label}: {role.description.toLowerCase()}

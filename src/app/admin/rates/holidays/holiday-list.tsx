@@ -53,7 +53,7 @@ export function HolidayList({ holidays }: { holidays: Holiday[] }) {
       >
         <FormField id="state" label="State" error={fieldErrors?.state}>
           {(props) => (
-            <Select name="state" defaultValue="NSW">
+            <Select name="state" defaultValue="NSW" disabled={pending}>
               <SelectTrigger {...props}>
                 <SelectValue />
               </SelectTrigger>
@@ -68,11 +68,18 @@ export function HolidayList({ holidays }: { holidays: Holiday[] }) {
           )}
         </FormField>
         <FormField id="date" label="Date" error={fieldErrors?.date}>
-          {(props) => <Input {...props} name="date" type="date" />}
+          {(props) => (
+            <Input {...props} name="date" type="date" readOnly={pending} />
+          )}
         </FormField>
         <FormField id="name" label="Name" error={fieldErrors?.name}>
           {(props) => (
-            <Input {...props} name="name" placeholder="e.g. Labour Day" />
+            <Input
+              {...props}
+              name="name"
+              placeholder="e.g. Labour Day"
+              readOnly={pending}
+            />
           )}
         </FormField>
         <SubmitButton pending={pending} pendingText="Adding…">

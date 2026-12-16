@@ -162,6 +162,13 @@ the key that stops an invoice being emailed twice
 - `e2e/notifications.spec.ts`: a worker with 70 unread messages opens the
   inbox and the unread number clears (it fails on the old code, which left
   20); older messages are behind "Show older messages".
+- `e2e/worker-onboarding.spec.ts`: a blocked-out date's fields can't be
+  typed in while it saves, and each weekly availability time is named with
+  its day and read out with the day's error (both fail on the old code).
+- `e2e/phone-widths.spec.ts`: the main worker screens at 320, 375, 390, 430
+  and 768 pixels wide, with a long name, business name and address: nothing
+  scrolls sideways, and at the end of each page the bottom tabs cover
+  nothing.
 
 ## The Phase 1 acceptance run
 

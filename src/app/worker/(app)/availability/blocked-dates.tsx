@@ -93,12 +93,19 @@ export function BlockedDates({
               name="date"
               min={today}
               className="sm:w-44"
+              readOnly={pending}
             />
           )}
         </FormField>
         <FormField id="block-note" label="Note (optional)" error={errors?.note}>
           {(props) => (
-            <Input {...props} name="note" maxLength={100} autoComplete="off" />
+            <Input
+              {...props}
+              name="note"
+              maxLength={100}
+              autoComplete="off"
+              readOnly={pending}
+            />
           )}
         </FormField>
         <SubmitButton pending={pending} variant="outline" pendingText="Adding…">

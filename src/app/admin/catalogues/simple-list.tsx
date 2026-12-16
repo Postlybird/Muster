@@ -47,6 +47,7 @@ function AddItem({ table, noun }: { table: Table; noun: string }) {
           name="name"
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? `new-${table}-error` : undefined}
+          readOnly={pending}
           required
         />
         {error ? (

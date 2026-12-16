@@ -197,12 +197,40 @@ test("an active worker's profile and availability", async ({ page }) => {
     .toISOString()
     .slice(0, 10);
   await page.getByLabel("Date", { exact: true }).fill(date);
-  await page.getByLabel("Note (optional)").fill("Exam");
+  const note = page.getByLabel("Note (optional)");
+  await note.fill("Exam");
+  // While it saves, the fields can't be typed in: the form clears once it's
+  // saved, which would lose anything typed meanwhile (Audit 04).
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/worker/availability", async (route) => {
+    if (route.request().method() === "POST") await held;
+    await route.continue();
+  });
   await page.getByRole("button", { name: "Block out" }).click();
+  await expect(page.getByRole("button", { name: "Adding…" })).toBeVisible();
+  await expect(note).not.toBeEditable();
+  release();
   await expect(page.getByText("Exam")).toBeVisible();
+  await expect(note).toBeEditable();
+  await expect(note).toHaveValue("");
+  await page.unroute("**/worker/availability");
   await page
     .getByRole("button", { name: /^Remove / })
     .last()
     .click();
   await expect(page.getByText("Exam")).toBeHidden();
+
+  // Each day's times are named with the day, and a mistake in them is
+  // read out with them (Audit 04).
+  const monday = page.getByRole("checkbox", { name: "Monday", exact: true });
+  if (!(await monday.isChecked())) await monday.click();
+  const from = page.getByLabel("From, Monday", { exact: true });
+  await from.fill("09:00");
+  await page.getByLabel("To, Monday", { exact: true }).fill("09:00");
+  await page.getByRole("button", { name: "Save availability" }).click();
+  await expect(from).toHaveAccessibleDescription(
+    "The start and finish times are the same",
+  );
+  await expectAccessible(page);
 });
