@@ -2,17 +2,16 @@
 
 import { useEffect } from "react";
 
-/** Marks the messages on screen as read, once they've been shown. */
+/** Marks the messages on screen, and older ones, as read once shown. */
 export function MarkRead({
-  ids,
+  until,
   action,
 }: {
-  ids: string[];
-  action: (ids: string[]) => Promise<void>;
+  until: string;
+  action: (until: string) => Promise<void>;
 }) {
-  const key = ids.join(",");
   useEffect(() => {
-    action(key.split(",")).catch(() => undefined);
-  }, [key, action]);
+    action(until).catch(() => undefined);
+  }, [until, action]);
   return null;
 }

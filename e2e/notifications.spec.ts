@@ -8,6 +8,7 @@ import {
   releaseTestJob,
   serviceClient,
   signInAsDemo,
+  signInAsNewWorker,
 } from "./helpers";
 
 // Jobs, devices, preferences and settings these tests change, put back
@@ -212,6 +213,68 @@ async function dueNow(ids: string[]) {
     .update({ send_after: new Date(Date.now() - 60_000).toISOString() })
     .in("id", ids);
 }
+
+test("opening the inbox reads every message, with older ones a link away (Audit 04)", async ({
+  page,
+}) => {
+  const email = await signInAsNewWorker(page);
+  const service = serviceClient();
+  const { data: profile } = await service
+    .from("profiles")
+    .select("id")
+    .eq("email", email)
+    .single();
+  // 70 messages in the app, a minute apart, none read yet.
+  const first = Date.now() - 70 * 60_000;
+  const { error } = await service.from("notifications").insert(
+    Array.from({ length: 70 }, (_, i) => {
+      const at = new Date(first + i * 60_000).toISOString();
+      return {
+        profile_id: profile!.id,
+        template: "e2e_inbox",
+        title: `Test message ${i + 1}`,
+        body: "A message for the inbox test.",
+        message: "A message for the inbox test.",
+        created_at: at,
+        sent_at: at,
+      };
+    }),
+  );
+  expect(error).toBeNull();
+  const unread = async () => {
+    const { count } = await service
+      .from("notifications")
+      .select("id", { count: "exact", head: true })
+      .eq("profile_id", profile!.id)
+      .is("read_at", null);
+    return count;
+  };
+  const message = (n: number) =>
+    page.getByRole("heading", { name: `Test message ${n}`, exact: true });
+  const unreadNumber = page.getByText(/^\d+ new$/);
+  await page.reload();
+  await expect(unreadNumber.first()).toHaveText(/^7\d new$/);
+
+  await page.goto("/worker/notifications");
+  await expect(message(70)).toBeVisible();
+  await expect(message(20)).toHaveCount(0);
+  // Every message is read, not just the 50 on screen, so the unread
+  // number clears.
+  await expect.poll(unread).toBe(0);
+  await page.reload();
+  await expect(message(70)).toBeVisible();
+  await expect(unreadNumber).toHaveCount(0);
+
+  await page.getByRole("link", { name: "Show older messages" }).click();
+  await expect(message(1)).toBeVisible();
+  await expect(message(70)).toHaveCount(0);
+  await expect(
+    page.getByRole("link", { name: "Show older messages" }),
+  ).toHaveCount(0);
+  await expectAccessible(page);
+  await page.getByRole("link", { name: "Show newer messages" }).click();
+  await expect(message(70)).toBeVisible();
+});
 
 test("non-urgent messages wait for quiet hours to end", async ({ request }) => {
   test.setTimeout(90_000);

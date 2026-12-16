@@ -159,6 +159,9 @@ the key that stops an invoice being emailed twice
 - `e2e/matching.spec.ts`: matching a job with 1,200 matches again, and a
   worker with 1,100 past shifts, keeps when each worker was told (both fail
   on the old code, which read 1,000).
+- `e2e/notifications.spec.ts`: a worker with 70 unread messages opens the
+  inbox and the unread number clears (it fails on the old code, which left
+  20); older messages are behind "Show older messages".
 
 ## The Phase 1 acceptance run
 
