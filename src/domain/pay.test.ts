@@ -368,6 +368,28 @@ describe("award rules on the rate card", () => {
         splitFor(labourer, "2026-12-25T07:00", "2026-12-25T11:00"),
       ).toEqual(minutes({ public_holiday: 240 }));
     });
+
+    it("keeps a Friday night's overtime rate after midnight", () => {
+      // Friday 2 pm to 2 am: overtime from 6 pm, at the later rate from
+      // 8 pm, and still at it on Saturday morning.
+      expect(
+        splitFor(labourer, "2026-11-06T14:00", "2026-11-07T02:00"),
+      ).toEqual(minutes({ ordinary: 240, overtime: 120, overtime_after: 360 }));
+    });
+
+    it("keeps overtime going into the next morning's ordinary hours", () => {
+      // Thursday 10 pm to Friday 9 am, all overtime.
+      expect(
+        splitFor(labourer, "2026-11-05T22:00", "2026-11-06T09:00"),
+      ).toEqual(minutes({ overtime: 120, overtime_after: 540 }));
+    });
+
+    it("carries a Sunday night into Monday at the later overtime rate", () => {
+      // Sunday 6 pm to Monday 2 am: Sunday's 6 hours count as overtime.
+      expect(
+        splitFor(labourer, "2026-11-08T18:00", "2026-11-09T02:00"),
+      ).toEqual(minutes({ sunday: 360, overtime_after: 120 }));
+    });
   });
 
   describe("removalist offsiders", () => {
@@ -383,6 +405,13 @@ describe("award rules on the rate card", () => {
       expect(
         splitFor(offsider, "2026-11-04T06:00", "2026-11-04T18:30"),
       ).toEqual(minutes({ ordinary: 456, overtime: 120, overtime_after: 174 }));
+    });
+
+    it("keeps a Friday night's overtime rate after midnight, above Saturday's", () => {
+      // Friday 2 pm to 2 am: overtime from 6:30 pm.
+      expect(
+        splitFor(offsider, "2026-11-06T14:00", "2026-11-07T02:00"),
+      ).toEqual(minutes({ ordinary: 270, overtime: 120, overtime_after: 330 }));
     });
   });
 

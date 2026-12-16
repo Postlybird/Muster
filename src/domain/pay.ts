@@ -176,7 +176,8 @@ function zoneOffset(timeZone: string, minute: number): number {
  * Sunday, Saturday and its later hours, or a weekday shift's early, late or
  * night shift loading), overtime and its later hours once the day's
  * ordinary hours are used up or outside the award's ordinary hours, and the
- * night rate. Without them (rates kept with older bookings) each minute
+ * night rate. Overtime that runs past midnight stays overtime until the
+ * shift ends (owner, 16/12/2026). Without them (rates kept with older bookings) each minute
  * takes the first that applies: public holiday, Sunday, Saturday, overtime,
  * night, ordinary.
  *
@@ -371,12 +372,24 @@ function splitWithAward(
   let overtimeSoFar = prior.dayOvertimeMinutes;
   let weekOrdinary = prior.weekOrdinaryMinutes;
   let saturdaySoFar = prior.saturdayMinutes;
+  // Overtime that runs past midnight stays overtime until the shift ends,
+  // without starting again at the lower rate (owner, 16/12/2026). Where the
+  // award has weekday ordinary hours (building, road transport), weekend and
+  // public holiday hours are overtime too: they carry on the same way, and
+  // count towards the hours at the lower overtime rate.
+  let carried = false;
+  let inOvertime = false;
+  let weekendSoFar = 0;
+  let date: string | null = null;
   for (let minute = shift.start; minute < shift.end; minute++) {
     if (shift.isBreak(minute)) continue;
     const local = shift.localAt(minute);
     const weekday = local.getUTCDay();
     const time = minuteOfDay(local);
-    const holiday = rules.publicHolidays.has(local.toISOString().slice(0, 10));
+    const today = local.toISOString().slice(0, 10);
+    if (date !== null && today !== date && inOvertime) carried = true;
+    date = today;
+    const holiday = rules.publicHolidays.has(today);
 
     let type: DayType;
     if (holiday) {
@@ -403,20 +416,26 @@ function splitWithAward(
       spread !== null &&
       !inWindow(time, spread[0]!, spread[1]!);
     if (
+      carried ||
       outsideOrdinaryHours ||
       ordinarySoFar >= overtimeAfter ||
       weekOrdinary >= weeklyLimit
     ) {
+      const counted = overtimeSoFar + (carried ? weekendSoFar : 0);
       const overtime: DayType =
-        overtimeSoFar >= award.tierMinutes &&
+        counted >= award.tierMinutes &&
         rate("overtime_after") > rate("overtime")
           ? "overtime_after"
           : "overtime";
       overtimeSoFar++;
       if (rate(overtime) > rate(type)) type = overtime;
+      inOvertime = true;
     } else {
       ordinarySoFar++;
       weekOrdinary++;
+      inOvertime =
+        spread !== null && (holiday || weekday === 0 || weekday === 6);
+      if (inOvertime) weekendSoFar++;
     }
 
     if (inWindow(time, nightStart, nightEnd) && rate("night") > rate(type)) {
