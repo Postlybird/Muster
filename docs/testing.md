@@ -23,7 +23,7 @@ Every push to GitHub runs the checks in `.github/workflows/ci.yml`:
 | 4.1 Worker onboarding       | `worker-onboarding` (registering, the quick sign-up, shifts near them before they're checked, getting ready to work through to submitted, the emailed Fair Work statements, rejected checks, profile and availability), `admin-verification` (checks, activation, rejections, VEVO) |
 | 4.2 Business onboarding     | `business-onboarding` (registering to submitted on one screen, the alert to our team, the first shift and site while we check them, ABNs we can't use), `admin-businesses` (approval, account terms, cancelled ABNs), `business-account` (sites, team and roles, agreement) |
 | 4.3 Posting work            | `post-work` (cost before posting, posting again from the dashboard, templates, favourites' head start, urgent call-outs, who can post), `callouts` (making open work a call-out, accepting from the text, the 20-minute alert), `state-tickets` (each state's own working with children check for workers and for work)                                               |
-| 4.4 Filling work            | `find-shifts` (what workers see, without the address), `bookings` (picking applicants, notes with applications, first in), `reminders`, `overtime` (overtime from a worker's other shifts: shown before picking, held back from first-in shifts unless allowed, and charged to the later booking), `admin-queues` (a worker whose visa limits their hours is booked, and admins are asked to check)                                                                        |
+| 4.4 Filling work            | `find-shifts` (what workers see, without the address), `bookings` (picking applicants, notes with applications, first in), `reminders`, `overtime` (overtime from a worker's other shifts: shown before picking, held back from first-in shifts unless allowed, and charged to the later booking; 10 hours between shifts: a business can't book a worker closer and is told why, and a shift that ran late raises a matter for our team), `admin-queues` (a worker whose visa limits their hours is booked, and admins are asked to check)                                                                        |
 | 4.5 Cancellations, no-shows | `cancellations` (worker and business cancellations, holds after no-shows)                                                                                                            |
 | 4.6 On the day              | `on-the-day` (clocking in and out on site, without signal, safety reports, arrivals), `timesheets` (approving, changing, queries, auto-approval, missed clock-outs, each worker's pay at each rate with overtime, the meal allowance for more than 2 hours of overtime)                  |
 | 4.7 Ratings and reliability | `ratings` (rating each other, favourites, blocks), `worker-profiles` (what a business sees of a worker, and who can see it)                                                                                                                                    |
@@ -54,6 +54,14 @@ cent can be checked:
   hours that wait on the worker's earlier-booked ones.
 - `supabase/tests/database/40_whole_minutes.test.sql`: timesheets kept in
   whole minutes, rounded in the worker's favour.
+
+The award decisions of 16/12/2026 are tested the same way: overtime past
+midnight, allowances on overtime and for each hour paid in
+`src/domain/pay.test.ts` and `src/domain/timesheets.test.ts`; the rest
+between shifts in `src/domain/rest.test.ts`,
+`src/domain/eligibility.test.ts`, `src/domain/bookings.test.ts` and
+`supabase/tests/database/41_rest_between_shifts.test.sql` (booking refuses a
+shift too close to another, and says why).
 
 ## The Phase 1 acceptance run
 
