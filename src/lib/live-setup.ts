@@ -57,8 +57,12 @@ export function liveSetupProblems(
     need("FIREBASE_SERVICE_ACCOUNT", "the phone apps' notifications");
   }
 
-  // The pretend lookup only knows the demo's ABNs.
+  // The pretend lookup only knows the demo's ABNs, and ABN_PROVIDER=mock
+  // picks it even with a GUID.
   need("ABN_LOOKUP_GUID", "checking businesses' ABNs");
+  if (value("ABN_PROVIDER") === "mock") {
+    problems.push("ABN_PROVIDER unset (checking businesses' ABNs)");
+  }
   // The live sign-in settings refuse code requests without the bot check.
   need("NEXT_PUBLIC_TURNSTILE_SITE_KEY", "the bot check on sign-in");
   // Supabase hands every sign-in code to the app, signed with this.

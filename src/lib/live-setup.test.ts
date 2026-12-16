@@ -46,6 +46,12 @@ describe("liveSetupProblems", () => {
     ]);
   });
 
+  it("refuses the pretend ABN lookup, even with a GUID", () => {
+    expect(liveSetupProblems({ ...READY, ABN_PROVIDER: "mock" })).toEqual([
+      "ABN_PROVIDER unset (checking businesses' ABNs)",
+    ]);
+  });
+
   it("goes live without texts until Twilio is set up (owner, 16/11/2026)", () => {
     expect(
       liveSetupProblems({

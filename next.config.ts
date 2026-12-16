@@ -10,9 +10,25 @@ const nextConfig: NextConfig = {
   // The dev-only badge covers buttons at the bottom of phone-sized screens
   // in local browser tests. Build and runtime errors still show.
   devIndicators: false,
-  // The service worker (public/sw.js) is always fetched fresh.
   async headers() {
     return [
+      // Every page: no other site can show ours in a frame (no page of
+      // ours is framed), browsers don't guess file types, other sites see
+      // only our address, and only our own pages may use the camera or the
+      // phone's location (clock-in), never the microphone.
+      {
+        source: "/:path*",
+        headers: [
+          { key: "X-Frame-Options", value: "DENY" },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          {
+            key: "Permissions-Policy",
+            value: "camera=(self), microphone=(), geolocation=(self)",
+          },
+        ],
+      },
+      // The service worker (public/sw.js) is always fetched fresh.
       {
         source: "/sw.js",
         headers: [

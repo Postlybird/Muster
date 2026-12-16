@@ -4,7 +4,7 @@ The live site runs next to the demo (owner, 03/11/2026):
 
 - **Live:** www.shifta.com.au, its own Supabase project (`shifta-live`, Sydney) and its own Vercel project. Demo mode is off, and email, texts, address search and app notifications are real. Its database holds only the real setup (`npm run seed:reference`), never demo data.
 - **Demo:** demo.shifta.com.au, the `muster-dev` project and the existing Vercel project, with demo mode on. Every change is tried here first.
-- **Releases:** the live site changes only when the owner says "release". The tested commit is then pushed to the `main` branch, and `.github/workflows/live-deploy.yml` updates the live database first, then builds the live site through its Vercel deploy hook. Vercel doesn't build `main` by itself (`vercel.json`).
+- **Releases:** the live site changes only when the owner says "release". The tested commit is then pushed to the `main` branch, and `.github/workflows/live-deploy.yml` updates the live database first, then builds the live site through its Vercel deploy hook. Vercel doesn't build `main` by itself (`vercel.json`). The workflow first checks that the commit passed all three of CI's checks (lint, types and unit tests; database rules and browser tests; the Phase 1 acceptance run) and is still `main`'s latest, which is what Vercel builds; if not, it stops before changing anything. For the real setup it sets `SEED_TARGET=live`, which refuses demo data, and `SEED_ALLOW_REMOTE` (as the demo's `db-deploy.yml` does), which lets the seed reach a hosted database; only the workflows set them.
 
 The owner gets click-by-click steps for each account in chat, one at a time, and types keys into Vercel and GitHub, never into chat.
 
@@ -100,4 +100,4 @@ The workflows also refuse to run from any branch but `main`.
 
 ## Releasing after that
 
-Changes go to the demo first. When the owner says "release": run the full checks, push the tested commit to `main`, and watch "Deploy the live site" and the Vercel build. A migration must work with the site version before it, as the database is updated first.
+Changes go to the demo first. When the owner says "release": wait for the commit's checks to pass on the development branch, push it to `main`, and watch "Deploy the live site" and the Vercel build. A commit whose checks haven't all passed is refused; once they have, run the workflow again (Actions → "Deploy the live site" → Run workflow). A migration must work with the site version before it, as the database is updated first.

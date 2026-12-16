@@ -23,6 +23,7 @@ concurrency:
 
 permissions:
   contents: read
+  checks: read
 
 jobs:
   deploy:
@@ -32,6 +33,29 @@ jobs:
     if: github.ref == 'refs/heads/main'
     environment: live
     steps:
+      # Only a commit that passed every check goes live, and only main's
+      # latest, as that is what the deploy hook builds. Nothing has changed
+      # yet if this stops.
+      - name: Check this commit passed CI and is main's latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [ "$head" != "$GITHUB_SHA" ]; then
+            echo "::error::main is now at $head, not $GITHUB_SHA. Release main's latest instead."
+            exit 1
+          fi
+          passed=$(gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?per_page=100" \
+            --jq '.check_runs[] | select(.app.slug == "github-actions" and .conclusion == "success") | .name')
+          missing=0
+          for check in "Lint, types and unit tests" "Database rules and browser tests" "Phase 1 acceptance run"; do
+            if ! grep -qxF "$check" <<< "$passed"; then
+              echo "::error::\"$check\" hasn't passed on this commit. Once it has, run this workflow again."
+              missing=1
+            fi
+          done
+          exit $missing
+
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:

@@ -45,11 +45,11 @@ The owner gets click-by-click steps for each account, one at a time, and types k
 
 ## What's built (14/11/2026)
 
-- **The apps:** `android/` and `ios/` (Capacitor 8), opening `brand.website`; `npm run app:sync` writes the name, IDs, link host and "no connection" page from `src/config/brand.ts`, and `npm run icons` draws the icons and opening screens.
+- **The apps:** `android/` and `ios/` (Capacitor 8), opening `brand.website`, or another site, like the demo, with `APP_SERVER_URL` set when running `npm run app:sync`; it writes the name, IDs, link host and "no connection" page from `src/config/brand.ts`, and `npm run icons` draws the icons and opening screens.
 - **Inside the app:** the phone's own notifications (Settings → "Notifications on this phone"), location for clock-in, and camera for uploads; links to the website, and tapped notifications, open the matching page.
 - **Delete my account** and **the reviewers' sign-in**, on the website and so in the apps.
 - **Builds:** `.github/workflows/apps.yml` builds an Android test app (kept 30 days on the run's page) and checks the iPhone app on every change; `.github/workflows/apps-release.yml` ("Phone apps for the stores", run by hand) signs them and sends them to TestFlight and Google Play's internal testing.
-- **The listings:** `docs/store/listing.md` (description, privacy answers, ratings, review notes) and `docs/store/screenshots/`.
+- **The listings:** `docs/store/listing.md` (description, privacy answers, ratings, review notes) and `docs/store/screenshots/`, taken by `npm run app:screenshots` from the local demo, or from the site in `SCREENSHOTS_URL`.
 
 ## Trying the Android app now
 

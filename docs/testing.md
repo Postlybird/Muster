@@ -13,6 +13,11 @@ Every push to GitHub runs the checks in `.github/workflows/ci.yml`:
 - **The Phase 1 acceptance run** (`npm run test:acceptance`), described
   below.
 
+The browser tests start the site themselves: `npm run dev`, or, with
+`CI=1` (as on GitHub), `npm run start` on the last build, retrying a failed
+test once. `PORT` changes the port (3000), and `E2E_BASE_URL` runs them
+against a site that's already running instead.
+
 ## The core flows (brief §4 to §7)
 
 | Flow                        | Browser tests                                                                                                                                                                        |
@@ -108,6 +113,9 @@ the key that stops an invoice being emailed twice
 - `e2e/business-account.spec.ts`: an invite whose email doesn't go (the
   demo email service can't deliver to a `.invalid` address) says so, and is
   kept; sending it again says so too.
+- `src/lib/live-setup.test.ts`: the live site won't build with the demo's
+  ABN lookup switched on.
+- `e2e/public.spec.ts`: the security headers on every page.
 
 ## The Phase 1 acceptance run
 

@@ -212,3 +212,17 @@ test("sign-up links to the collection notice", async ({ page }) => {
     page.getByRole("heading", { name: "Collection notice" }),
   ).toBeVisible();
 });
+
+test("pages can't be framed by other sites, and only we use the camera or location", async ({
+  request,
+}) => {
+  for (const path of ["/", "/login?as=worker", "/worker"]) {
+    const response = await request.get(path, { maxRedirects: 0 });
+    expect(response.headers()).toMatchObject({
+      "x-frame-options": "DENY",
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "permissions-policy": "camera=(self), microphone=(), geolocation=(self)",
+    });
+  }
+});
