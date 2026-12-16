@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { hoursBefore, weekStart } from "@/domain/overtime";
 import type { CostRules } from "@/domain/pay";
+import { shortRests, type ShortRest } from "@/domain/rest";
 import { costTimesheet, PAYABLE_STATUSES } from "@/domain/timesheets";
 
 import {
@@ -48,6 +49,9 @@ async function loadPayable(
 
 type Row = Awaited<ReturnType<typeof loadPayable>>[number];
 
+/** Hours that left a worker less than the rest between two of their shifts. */
+export type WorkerShortRest = ShortRest & { workerId: string };
+
 /**
  * Works out pay and bill for approved hours (brief §4.8) with the rates
  * kept on each booking, and saves them. A worker's hours with us add up
@@ -59,23 +63,25 @@ type Row = Awaited<ReturnType<typeof loadPayable>>[number];
  *
  * Rates and costs are admin-only, so `client` holds the service-role key;
  * the server (src/server/timesheets.ts) and the seed script pass on only the
- * result. With no ids, costs whatever is waiting.
+ * result. With no ids, costs whatever is waiting. With the rest between
+ * shifts set, it also says where the hours leave a worker less than that
+ * from another of their bookings (owner, 16/12/2026), for our team.
  */
 export async function costTimesheetsWith(
   client: Client,
-  settings: HoursSettings,
+  settings: HoursSettings & { rest_between_shifts_hours?: number },
   ids?: readonly string[],
-): Promise<{ costed: number }> {
+): Promise<{ costed: number; shortRests: WorkerShortRest[] }> {
   let wanted = ids ? [...new Set(ids)] : null;
   if (!wanted) {
     const { data, error } = await client.rpc("timesheets_to_cost");
     if (error) throw new Error(`Couldn't find hours to cost: ${error.message}`);
     wanted = (data ?? []).map((row) => row.timesheet_id);
   }
-  if (wanted.length === 0) return { costed: 0 };
+  if (wanted.length === 0) return { costed: 0, shortRests: [] };
 
   const first = await loadPayable(client, "id", wanted);
-  if (first.length === 0) return { costed: 0 };
+  if (first.length === 0) return { costed: 0, shortRests: [] };
 
   // Every booking of these workers around these weeks: when it was booked,
   // its local day and its hours.
@@ -187,5 +193,25 @@ export async function costTimesheetsWith(
       .upsert(batch, { onConflict: "timesheet_id" });
     if (saveError) throw new Error(`Couldn't save costs: ${saveError.message}`);
   }
-  return { costed: costs.length };
+
+  const restMinutes = Math.round(
+    (settings.rest_between_shifts_hours ?? 0) * 60,
+  );
+  const span = (assignmentId: string, start: string, end: string) => ({
+    assignmentId,
+    start: new Date(start),
+    end: new Date(end),
+  });
+  const found = workerIds.flatMap((workerId) =>
+    shortRests(
+      rows
+        .filter((row) => row.worker_id === workerId)
+        .map((row) => span(row.assignment_id, row.start_at, row.finish_at)),
+      (bookedRows.get(workerId) ?? []).map((row) =>
+        span(row.assignment_id, row.start_at, row.finish_at),
+      ),
+      restMinutes,
+    ).map((rest) => ({ ...rest, workerId })),
+  );
+  return { costed: costs.length, shortRests: found };
 }

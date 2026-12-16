@@ -4,6 +4,7 @@ import {
   type BookedHours,
   type OvertimeLimits,
 } from "./overtime";
+import { minutesOff, tooClose } from "./rest";
 
 /**
  * Who can work a shift (brief §4.4 hard rules) and the order they're offered
@@ -23,6 +24,7 @@ export type IneligibleReason =
   | "too_far"
   | "date_blocked"
   | "overlapping_shift"
+  | "short_rest"
   | "overtime";
 
 export type WorkerFacts = {
@@ -77,6 +79,8 @@ export type MatchRules = {
   /** Workers this business has blocked. */
   blockedWorkerIds: ReadonlySet<string>;
   policeCheckMaxAgeMonths: number;
+  /** Minutes off a worker needs between shifts (src/domain/rest.ts); none if absent. */
+  restMinutes?: number;
 };
 
 export type Eligibility = {
@@ -169,12 +173,10 @@ export function checkEligibility(
   }
 
   if (worker.blockedDates.includes(shift.date)) reasons.push("date_blocked");
-  if (
-    worker.bookings.some(
-      (booking) => booking.start < shift.end && booking.end > shift.start,
-    )
-  ) {
+  if (worker.bookings.some((booking) => minutesOff(booking, shift) < 0)) {
     reasons.push("overlapping_shift");
+  } else if (tooClose(shift, worker.bookings, rules.restMinutes ?? 0).length) {
+    reasons.push("short_rest");
   }
   if (
     shift.overtimeClosed &&

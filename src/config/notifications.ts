@@ -841,6 +841,23 @@ export const TEMPLATES = {
     title: "Visa work limit: {{worker}} booked with {{business}}",
     body: "{{worker}} is booked for {{work}} with {{business}}: {{when}}. Their visa limits their hours, so check this keeps them within it and record what you found: {{link}}",
   }),
+  admin_short_rest: define({
+    audience: "admin",
+    category: "checks",
+    label: "Short rest between shifts",
+    when: "Approved hours leave a worker less than the rest between shifts, say because a shift ran late (to every admin).",
+    values: {
+      worker: "Ben Carter",
+      off: "8.5 hours",
+      rest: "10 hours",
+      earlier:
+        "Restoration technician with Harbour Restoration, Wed 4 Nov, 2:00 pm – 11:30 pm",
+      later:
+        "General labourer with Westside Cleaning, Thu 5 Nov, 8:00 am – 4:00 pm",
+    },
+    title: "Short rest: {{worker}} had {{off}} off between shifts",
+    body: "{{worker}} had {{off}} off between {{earlier}} and {{later}}: less than the {{rest}} between shifts. Pay the later shift at the higher rate until they'd had {{rest}} off, and record what you did: {{link}}",
+  }),
   vevo_recheck_due: define({
     audience: "admin",
     category: "checks",

@@ -15,6 +15,7 @@ export type TakeResult =
   | "closed"
   | "not_eligible"
   | "clash"
+  | "short_rest"
   | "overtime"
   | "not_ready";
 
@@ -29,8 +30,15 @@ function count(results: readonly string[], ...kinds: TakeResult[]): number {
     .length;
 }
 
-/** Why some shifts didn't go through, one sentence each. */
-function problems(results: readonly string[], they: "you" | "they"): string[] {
+/**
+ * Why some shifts didn't go through, one sentence each. `restHours` is the
+ * rest between shifts setting (src/domain/rest.ts).
+ */
+function problems(
+  results: readonly string[],
+  they: "you" | "they",
+  restHours: number,
+): string[] {
   const sentences: string[] = [];
   const full = count(results, "full", "closed");
   if (full > 0) {
@@ -44,6 +52,12 @@ function problems(results: readonly string[], they: "you" | "they"): string[] {
   if (clash > 0) {
     sentences.push(
       `${shiftsLabel(clash)} ${clash === 1 ? "clashes" : "clash"} with a shift ${they}'re already booked on.`,
+    );
+  }
+  const close = count(results, "short_rest");
+  if (close > 0) {
+    sentences.push(
+      `${shiftsLabel(close)} ${close === 1 ? "is" : "are"} too close to a shift ${they}'re already booked on: ${they} need ${restHours} hours off between shifts.`,
     );
   }
   const overtime = count(results, "overtime");
@@ -73,8 +87,9 @@ function problems(results: readonly string[], they: "you" | "they"): string[] {
 export function takeOutcome(
   mode: "pick" | "auto",
   results: readonly string[],
+  restHours: number,
 ): Outcome {
-  const issues = problems(results, "you");
+  const issues = problems(results, "you", restHours);
   if (mode === "pick") {
     const applied = count(results, "applied", "already_applied");
     if (applied === 0) {
@@ -105,8 +120,12 @@ export function takeOutcome(
 }
 
 /** A business picking an applicant. */
-export function pickOutcome(name: string, results: readonly string[]): Outcome {
-  const issues = problems(results, "they");
+export function pickOutcome(
+  name: string,
+  results: readonly string[],
+  restHours: number,
+): Outcome {
+  const issues = problems(results, "they", restHours);
   const booked = count(results, "booked", "already_booked");
   if (booked === 0) {
     return {

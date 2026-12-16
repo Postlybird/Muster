@@ -16,6 +16,7 @@ import { canManage, getMyBusiness } from "@/server/businesses";
 import { saveFailed } from "@/server/errors";
 import { matchPostedJob, refreshWorkerMatches } from "@/server/matching";
 import { refreshReliability } from "@/server/reliability";
+import { getAllSettings } from "@/server/settings";
 
 const name = z
   .string()
@@ -112,6 +113,7 @@ export async function pickApplicant(
   const outcome = pickOutcome(
     name,
     rows.map((row) => row.result),
+    (await getAllSettings()).rest_between_shifts_hours,
   );
   const booked = rows
     .filter((row) => row.result === "booked")

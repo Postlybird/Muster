@@ -12,11 +12,22 @@ import {
 
 // Overtime across a worker's shifts (owner, 02/11/2026): their hours with
 // us that day add up, the business whose booking goes past the limit pays
-// the overtime, and it's told before it books.
+// the overtime, and it's told before it books. And the rest between them
+// (owner, 16/12/2026): at least 10 hours from one shift to the next.
 
 const posted: string[] = [];
+const raised: string[] = [];
 test.afterEach(async () => {
   for (const jobId of posted.splice(0)) await releaseTestJob(jobId);
+  await serviceClient()
+    .from("admin_flags")
+    .update({
+      status: "resolved",
+      resolution: "Browser test",
+      resolved_at: new Date().toISOString(),
+    })
+    .in("id", raised.splice(0))
+    .eq("status", "open");
 });
 
 /**
@@ -48,7 +59,7 @@ async function setShift(
   expect(error).toBeNull();
 }
 
-/** Hannah booked 8 am to 2 pm (6 hours) at Westside on `day`. */
+/** Hannah booked 1 am to 7 am (6 hours) at Westside on `day`. */
 async function bookedThatMorning(day: string) {
   const job = await postTestJob({
     business: "Westside Cleaning",
@@ -58,11 +69,14 @@ async function bookedThatMorning(day: string) {
   });
   posted.push(job.jobId);
   const { workerId } = await bookTestWorker(job.shiftId, "Hannah Schmidt");
-  await setShift(job.shiftId, day, "08:00", "14:00");
+  await setShift(job.shiftId, day, "01:00", "07:00");
   return workerId;
 }
 
-/** Another Westside job, 3 pm to 7 pm the same day: 4 hours, 2.4 past 7.6. */
+/**
+ * Another Westside job, 5 pm to 9 pm the same day: 10 hours after the
+ * morning, so they've had their rest, and 4 hours, 2.4 past 7.6.
+ */
 async function afternoonJob(day: string, fillMode: "pick" | "auto") {
   const job = await postTestJob({
     business: "Westside Cleaning",
@@ -71,7 +85,7 @@ async function afternoonJob(day: string, fillMode: "pick" | "auto") {
     fillMode,
   });
   posted.push(job.jobId);
-  await setShift(job.shiftId, day, "15:00", "19:00");
+  await setShift(job.shiftId, day, "17:00", "21:00");
   return job;
 }
 
@@ -172,33 +186,31 @@ test("hours are costed in the order they were booked, so the later booking pays 
 }) => {
   test.setTimeout(120_000);
   const day = aWednesdayAgo();
-  // Booked first: 8 am to 2 pm. Booked second: 3 pm to 7 pm, 2.4 hours of
-  // it past 7.6 for the day.
-  const morning = await postTestJob({
-    business: "Westside Cleaning",
-    site: "Blacktown office tower",
-    category: "Commercial cleaner",
-    fillMode: "auto",
-  });
-  posted.push(morning.jobId);
-  const { workerId } = await bookTestWorker(morning.shiftId, "Hannah Schmidt");
-  const afternoon = await postTestJob({
-    business: "Westside Cleaning",
-    site: "Blacktown office tower",
-    category: "Commercial cleaner",
-    fillMode: "auto",
-  });
-  posted.push(afternoon.jobId);
-  await bookTestWorker(afternoon.shiftId, "Hannah Schmidt");
+  // Booked first: 1 am to 7 am. Booked second: 5 pm to 9 pm, after the 10
+  // hours' rest, 2.4 hours of it past 7.6 for the day. Each moves to the day
+  // once booked, so the times they were posted at never clash.
+  let workerId = "";
+  const booked: { shiftId: string; from: string; to: string }[] = [];
+  for (const [from, to] of [
+    ["01:00", "07:00"],
+    ["17:00", "21:00"],
+  ] as const) {
+    const job = await postTestJob({
+      business: "Westside Cleaning",
+      site: "Blacktown office tower",
+      category: "Commercial cleaner",
+      fillMode: "auto",
+    });
+    posted.push(job.jobId);
+    ({ workerId } = await bookTestWorker(job.shiftId, "Hannah Schmidt"));
+    await setShift(job.shiftId, day, from, to);
+    booked.push({ shiftId: job.shiftId, from, to });
+  }
 
   // Worked as rostered.
   const service = serviceClient();
   const sheets: string[] = [];
-  for (const [shiftId, from, to] of [
-    [morning.shiftId, "08:00", "14:00"],
-    [afternoon.shiftId, "15:00", "19:00"],
-  ] as const) {
-    await setShift(shiftId, day, from, to);
+  for (const { shiftId, from, to } of booked) {
     const { data: booking } = await service
       .from("assignments")
       .select("id")
@@ -242,6 +254,7 @@ test("hours are costed in the order they were booked, so the later booking pays 
   // The afternoon, booked second, has the overtime; the morning has none.
   await page.context().clearCookies();
   await signInAsDemo(page, "Hannah Schmidt");
+  // Both are late or early shifts, paid more than ordinary hours.
   await page.goto(`/worker/timesheets/${sheets[1]}`);
   const afternoonPay = page
     .getByRole("list")
@@ -249,8 +262,127 @@ test("hours are costed in the order they were booked, so the later booking pays 
   await expect(
     afternoonPay.getByText("Overtime", { exact: true }),
   ).toBeVisible();
+  await expect(afternoonPay).toContainText("1.6 h at $38.47 an hour");
   await expect(afternoonPay).toContainText("0.4 h at $61.83 an hour");
+  // More than 2 hours' overtime earns the cleaners' meal allowance.
+  await expect(afternoonPay).toContainText("Meal allowance");
   await page.goto(`/worker/timesheets/${sheets[0]}`);
-  await expect(page.getByText("6 h at $34.35 an hour")).toBeVisible();
+  await expect(page.getByText("6 h at $38.47 an hour")).toBeVisible();
   await expect(page.getByText("Overtime", { exact: true })).toHaveCount(0);
+});
+
+test("a business can't book a worker less than 10 hours from their other shift, and is told why", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const day = someWednesday();
+  const workerId = await bookedThatMorning(day);
+  // 9 am to 1 pm: two hours after the morning ends.
+  const job = await postTestJob({
+    business: "Westside Cleaning",
+    site: "Blacktown office tower",
+    category: "Commercial cleaner",
+    fillMode: "pick",
+  });
+  posted.push(job.jobId);
+  await setShift(job.shiftId, day, "09:00", "13:00");
+  const { error } = await serviceClient()
+    .from("applications")
+    .insert({ shift_id: job.shiftId, worker_id: workerId });
+  expect(error).toBeNull();
+
+  await signInAsDemo(page, "Sofia Rossi");
+  await page.goto(`/business/jobs/${job.jobId}`);
+  await page
+    .getByRole("region", { name: "Applicants" })
+    .getByRole("button", { name: /^Book 1 shift for Hannah/ })
+    .click();
+  await expect(
+    page.getByText(
+      "1 shift is too close to a shift they're already booked on: they need 10 hours off between shifts.",
+    ),
+  ).toBeVisible();
+  await expectAccessible(page);
+});
+
+test("hours that leave a worker less than 10 hours off go to our team", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const day = aWednesdayAgo();
+  const nextDay = new Date(`${day}T00:00:00Z`);
+  nextDay.setUTCDate(nextDay.getUTCDate() + 1);
+  // Rostered noon to 8 pm, then 6 am to 10 am the next day: 10 hours off.
+  // Each moves to its day once booked.
+  const service = serviceClient();
+  let workerId = "";
+  const assignments: string[] = [];
+  for (const [date, from, to] of [
+    [day, "12:00", "20:00"],
+    [nextDay.toISOString().slice(0, 10), "06:00", "10:00"],
+  ] as const) {
+    const job = await postTestJob({
+      business: "Westside Cleaning",
+      site: "Blacktown office tower",
+      category: "Commercial cleaner",
+      fillMode: "auto",
+    });
+    posted.push(job.jobId);
+    ({ workerId } = await bookTestWorker(job.shiftId, "Hannah Schmidt"));
+    await setShift(job.shiftId, date, from, to);
+    const { data: booking } = await service
+      .from("assignments")
+      .select("id")
+      .eq("shift_id", job.shiftId)
+      .eq("worker_id", workerId)
+      .single();
+    assignments.push(booking!.id as string);
+  }
+
+  // The first runs late, till 9:30 pm.
+  const { error } = await service.from("attendance_events").insert(
+    [
+      { kind: "clock_in", occurred_at: fromSydneyTime(day, "12:00") },
+      { kind: "clock_out", occurred_at: fromSydneyTime(day, "21:30") },
+    ].map((event) => ({
+      kind: event.kind,
+      occurred_at: event.occurred_at.toISOString(),
+      assignment_id: assignments[0]!,
+      inside_geofence: true,
+      distance_m: 0,
+    })),
+  );
+  expect(error).toBeNull();
+  const { data: sheet } = await service
+    .from("timesheets")
+    .select("id")
+    .eq("assignment_id", assignments[0]!)
+    .single();
+
+  await signInAsDemo(page, "Sofia Rossi");
+  await page.goto(`/business/timesheets/${sheet!.id}`);
+  await page.getByRole("button", { name: "Approve these hours" }).click();
+  await expect(page.getByText("Hours approved")).toBeVisible();
+
+  // Our team is asked to pay the next shift at the higher rate.
+  const { data: flag } = await service
+    .from("admin_flags")
+    .select("id")
+    .eq("kind", "short_rest")
+    .eq("assignment_id", assignments[1]!)
+    .single();
+  expect(flag).not.toBeNull();
+  raised.push(flag!.id as string);
+  await page.context().clearCookies();
+  await signInAsDemo(page, "Alex Morgan");
+  await page.goto(`/admin/queues/${flag!.id}`);
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Short rest between shifts" }),
+  ).toBeVisible();
+  await expect(
+    page.getByText(
+      /^8\.5 hours off between Commercial cleaner with Westside Cleaning, \w{3} \d+ \w{3}, 12:00 pm – 9:30 pm and Commercial cleaner with Westside Cleaning, \w{3} \d+ \w{3}, 6:00 am – 10:00 am: less than the 10 hours between shifts/,
+    ),
+  ).toBeVisible();
+  await expectAccessible(page);
 });

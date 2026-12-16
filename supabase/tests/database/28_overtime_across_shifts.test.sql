@@ -8,6 +8,11 @@ create extension if not exists pgtap with schema extensions;
 
 select plan(12);
 
+-- These shifts sit close together to test overtime; the rest between
+-- shifts has its own tests (41_rest_between_shifts).
+insert into public.settings (key, value) values ('rest_between_shifts_hours', '0')
+on conflict (key) do update set value = excluded.value;
+
 insert into public.jurisdictions (code, name) values ('NSW', 'New South Wales')
 on conflict (code) do nothing;
 insert into public.categories (id, code, name) values

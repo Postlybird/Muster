@@ -37,6 +37,7 @@ type Client = SupabaseClient<Database>;
 
 export type MatchingSettings = PricingData["settings"] & {
   police_check_max_age_months: number;
+  rest_between_shifts_hours: number;
 };
 
 type ShiftContext = {
@@ -406,6 +407,7 @@ async function saveMatches(
           {
             blockedWorkerIds: blockedBy.get(shift.businessId) ?? new Set(),
             policeCheckMaxAgeMonths: settings.police_check_max_age_months,
+            restMinutes: Math.round(settings.rest_between_shifts_hours * 60),
           },
         ),
         isFavourite: favourite.has(key(shift.businessId, worker.id)),

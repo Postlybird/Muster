@@ -21,6 +21,7 @@ export async function loadMatchingSettings(
     urgent_loading_pct: setting("urgent_loading_pct"),
     gst_pct: setting("gst_pct"),
     police_check_max_age_months: setting("police_check_max_age_months"),
+    rest_between_shifts_hours: setting("rest_between_shifts_hours"),
   };
 }
 

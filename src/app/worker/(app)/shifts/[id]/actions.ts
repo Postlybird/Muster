@@ -20,6 +20,7 @@ import {
 import { saveFailed } from "@/server/errors";
 import { matchPostedJob, refreshWorkerMatches } from "@/server/matching";
 import { refreshReliability } from "@/server/reliability";
+import { getAllSettings } from "@/server/settings";
 import { getMyWorker } from "@/server/workers";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -71,6 +72,7 @@ export async function takeShifts(
   const outcome = takeOutcome(
     mode,
     rows.map((row) => row.result),
+    (await getAllSettings()).rest_between_shifts_hours,
   );
   // On failure the page stays as it is, so they can read why.
   if (!outcome.ok) return failure(outcome.message);

@@ -1,10 +1,13 @@
 import "server-only";
 
-import { formatDateTime, formatDayShort, zoneOf } from "@/lib/format";
+import type { BookedSpan } from "@/domain/rest";
+import { formatDateTime, formatDayShort, zoneNote, zoneOf } from "@/lib/format";
+import { shiftSummary } from "@/lib/job-format";
 import { createAdminClient } from "@/lib/supabase/admin";
+import type { WorkerShortRest } from "@/lib/timesheet-costing";
 import { hoursLabel, workerName } from "@/lib/timesheet-format";
 
-import { notify } from "./notifications";
+import { notify, notifyAdmins } from "./notifications";
 import { getAllSettings } from "./settings";
 
 /**
@@ -208,5 +211,102 @@ export async function notifyResolved(timesheetId: string) {
       },
       { url: `/business/timesheets/${row.id}` },
     );
+  }
+}
+
+/** "8.5 hours" */
+function hoursText(minutes: number): string {
+  return `${Math.round(Math.max(0, minutes) / 6) / 10} hours`;
+}
+
+/**
+ * Tells our team when hours worked left a worker less than the rest between
+ * shifts (owner, 16/12/2026), say because a shift ran late: their later
+ * shift is paid at the higher rate until they'd had it. A matter in the
+ * queues once for each later booking, so costing the hours again doesn't
+ * raise it twice.
+ */
+export async function flagShortRests(
+  found: readonly WorkerShortRest[],
+  restHours: number,
+) {
+  if (found.length === 0) return;
+  const admin = createAdminClient();
+  const { data: flagged, error } = await admin
+    .from("admin_flags")
+    .select("assignment_id")
+    .eq("kind", "short_rest")
+    .in(
+      "assignment_id",
+      found.map((rest) => rest.later.assignmentId),
+    );
+  if (error) throw new Error(`Couldn't check short rests: ${error.message}`);
+  const raised = new Set((flagged ?? []).map((flag) => flag.assignment_id));
+  const fresh = found.filter((rest) => !raised.has(rest.later.assignmentId));
+  if (fresh.length === 0) return;
+
+  const { data: bookings, error: loadError } = await admin
+    .from("assignments")
+    .select(
+      "id, workers(preferred_name, legal_first_name, legal_last_name), shifts(jobs(business_id, categories(name), sites(state), businesses(trading_name, legal_name)))",
+    )
+    .in(
+      "id",
+      fresh.flatMap((rest) => [
+        rest.earlier.assignmentId,
+        rest.later.assignmentId,
+      ]),
+    );
+  if (loadError) {
+    throw new Error(`Couldn't load short rests: ${loadError.message}`);
+  }
+  const byId = new Map(
+    (bookings ?? []).map((booking) => [booking.id, booking]),
+  );
+  // Our team works across states, so they're told which time it is.
+  const describe = (span: BookedSpan) => {
+    const job = byId.get(span.assignmentId)?.shifts?.jobs;
+    const timeZone = zoneOf(job?.sites?.state);
+    const business =
+      job?.businesses?.trading_name ?? job?.businesses?.legal_name;
+    const times = shiftSummary(
+      [
+        {
+          starts_at: span.start.toISOString(),
+          ends_at: span.end.toISOString(),
+        },
+      ],
+      timeZone,
+    );
+    return `${job?.categories?.name ?? "Work"}${business ? ` with ${business}` : ""}, ${times}${zoneNote(timeZone)}`;
+  };
+
+  for (const rest of fresh) {
+    const later = byId.get(rest.later.assignmentId);
+    const values = {
+      worker: later?.workers ? workerName(later.workers) : "A worker",
+      off: hoursText(rest.minutesOff),
+      rest: hoursText(restHours * 60),
+      earlier: describe(rest.earlier),
+      later: describe(rest.later),
+    };
+    const { data: flag, error: flagError } = await admin
+      .from("admin_flags")
+      .insert({
+        kind: "short_rest",
+        worker_id: rest.workerId,
+        business_id: later?.shifts?.jobs?.business_id ?? null,
+        assignment_id: rest.later.assignmentId,
+        summary: `${values.off} off between ${values.earlier} and ${values.later}: less than the ${values.rest} between shifts, so the later shift is owed the higher rate until they'd had ${values.rest} off.`,
+      })
+      .select("id")
+      .single();
+    if (flagError) {
+      throw new Error(`Couldn't raise a short rest: ${flagError.message}`);
+    }
+    await notifyAdmins("admin_short_rest", values, {
+      url: `/admin/queues/${flag.id}`,
+      dedupeKey: `admin_short_rest:${rest.later.assignmentId}`,
+    });
   }
 }

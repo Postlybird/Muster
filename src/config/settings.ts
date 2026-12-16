@@ -142,6 +142,15 @@ export const SETTINGS = {
     input: { kind: "number", unit: "months", min: 1, max: 12 },
     isPublic: false,
   }),
+  rest_between_shifts_hours: define({
+    label: "Rest between shifts",
+    help: "Hours off a worker has between the end of one shift and the start of the next, whoever they're for. Shifts closer than that aren't offered or booked, and our team is told when the hours worked leave less (owner, 16/12/2026).",
+    group: "workers",
+    schema: z.number().min(0).max(24),
+    defaultValue: 10,
+    input: { kind: "number", unit: "hours", step: 0.5, min: 0, max: 24 },
+    isPublic: false,
+  }),
   app_review_sign_in: define({
     label: "Let the app stores' reviewers sign in",
     help: "Switch on only while Apple or Google is reviewing the app: their account then signs in with its fixed code. Switch it off when the review is done. Ten wrong codes switch it off.",

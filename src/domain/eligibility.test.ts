@@ -207,6 +207,59 @@ describe("who can work a shift", () => {
     ).toEqual([]);
   });
 
+  it("leaves the rest between shifts (owner, 16/12/2026)", () => {
+    const withRest = { ...rules, restMinutes: 600 };
+    const booked = (start: string, end: string) => ({
+      bookings: [{ start: new Date(start), end: new Date(end) }],
+    });
+    // The shift is 20:00 on the 4th to 04:30 on the 5th (UTC). Another
+    // finishing 9.5 hours before it starts, or starting 9 after it ends:
+    // too close. Exactly 10 hours either side is fine.
+    expect(
+      reasons(
+        booked("2026-11-04T06:00:00Z", "2026-11-04T10:30:00Z"),
+        {},
+        withRest,
+      ),
+    ).toEqual(["short_rest"]);
+    expect(
+      reasons(
+        booked("2026-11-05T13:30:00Z", "2026-11-05T18:00:00Z"),
+        {},
+        withRest,
+      ),
+    ).toEqual(["short_rest"]);
+    expect(
+      reasons(
+        booked("2026-11-04T06:00:00Z", "2026-11-04T10:00:00Z"),
+        {},
+        withRest,
+      ),
+    ).toEqual([]);
+    expect(
+      reasons(
+        booked("2026-11-05T14:30:00Z", "2026-11-05T18:00:00Z"),
+        {},
+        withRest,
+      ),
+    ).toEqual([]);
+    // Back to back is too close; an overlap says so instead.
+    expect(
+      reasons(
+        booked("2026-11-05T04:30:00Z", "2026-11-05T08:00:00Z"),
+        {},
+        withRest,
+      ),
+    ).toEqual(["short_rest"]);
+    expect(
+      reasons(
+        booked("2026-11-05T03:00:00Z", "2026-11-05T07:00:00Z"),
+        {},
+        withRest,
+      ),
+    ).toEqual(["overlapping_shift"]);
+  });
+
   it("keeps workers off first-in shifts their other shifts would put into overtime, unless allowed", () => {
     // The shift is 8.5 hours on the 5th; 3 hours booked elsewhere that day.
     const overtimeClosed = {
