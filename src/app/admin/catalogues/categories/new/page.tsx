@@ -39,7 +39,7 @@ export default async function NewCategoryPage() {
           industry_id: null,
           description: "",
           police_check_required: false,
-          min_engagement_hours: 3,
+          min_engagement_hours: 4,
           default_level: 1,
           workers_comp_pct: null,
           long_service_levy_pct: 0,

@@ -558,7 +558,7 @@ export const CATEGORIES: SeedCategory[] = [
     description:
       "Cleaning offices, builds and commercial sites, including post-construction and post-restoration cleans.",
     policeCheckRequired: false,
-    minEngagementHours: 3,
+    minEngagementHours: 4,
     // NSW contract cleaning long service levy (owner, 14/11/2026).
     longServiceLevyPct: 1,
     requiredCredentials: [],
@@ -583,7 +583,7 @@ export const CATEGORIES: SeedCategory[] = [
     description:
       "Lifting, carrying and loading furniture and boxes alongside a removalist.",
     policeCheckRequired: false,
-    minEngagementHours: 3,
+    minEngagementHours: 4,
     requiredCredentials: [],
     defaultPpe: ["steel_cap_boots"],
   },
