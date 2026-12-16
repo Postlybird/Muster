@@ -1,13 +1,15 @@
 import { fromZonedTime } from "date-fns-tz";
 
-import type { PriorHours } from "./overtime";
+import type { EarlierHours } from "./overtime";
 import {
   costShift,
   emptyMinutes,
-  splitShift,
+  NO_PRIOR_HOURS,
+  splitShiftTally,
   type CostRules,
   type HoursRules,
   type MinutesByType,
+  type PriorHours,
   type ShiftCost,
 } from "./pay";
 
@@ -58,17 +60,19 @@ export function workedMinutes(hours: TimesheetHours): number {
 
 /**
  * Minutes worked by rate type, with the card's award rules when it has
- * them and the worker's earlier hours with us that day and week (`prior`);
- * none when nothing was worked.
+ * them and the worker's earlier hours with us that day and week (`prior`),
+ * and those hours with these added; none when nothing was worked.
  */
-export function timesheetMinutes(
+export function timesheetTally(
   hours: TimesheetHours,
   rules: HoursRules,
   card?: CostRules["card"],
-  prior?: PriorHours,
-): MinutesByType {
-  if (workedMinutes(hours) === 0) return emptyMinutes();
-  return splitShift(
+  prior: PriorHours = NO_PRIOR_HOURS,
+): { minutes: MinutesByType; after: PriorHours } {
+  if (workedMinutes(hours) === 0) {
+    return { minutes: emptyMinutes(), after: prior };
+  }
+  return splitShiftTally(
     { start: hours.start, end: hours.finish, breakMinutes: hours.breakMinutes },
     rules,
     card,
@@ -79,23 +83,48 @@ export function timesheetMinutes(
 /**
  * Pay and bill for a timesheet with the booking's rates. Short hours are
  * topped up to the minimum engagement (brief §4.5: someone who came is
- * paid at least that).
+ * paid at least that). After the worker's earlier hours with us that day
+ * and week (`earlier`), it's worked out both ways they're read and the
+ * higher pay wins (owner, 15/12/2026); `before` is the reading used.
  */
 export function costTimesheet(
   hours: TimesheetHours,
   hoursRules: HoursRules,
   costRules: CostRules,
-  prior?: PriorHours,
+  earlier?: EarlierHours,
   bookedFinish?: Date,
-): { minutes: MinutesByType; cost: ShiftCost } {
-  const minutes = timesheetMinutes(hours, hoursRules, costRules.card, prior);
-  return {
-    minutes,
-    cost: costShift(minutes, costRules, {
+): {
+  minutes: MinutesByType;
+  cost: ShiftCost;
+  before: PriorHours;
+  after: PriorHours;
+} {
+  const costAfter = (before: PriorHours) => {
+    const { minutes, after } = timesheetTally(
+      hours,
+      hoursRules,
+      costRules.card,
+      before,
+    );
+    const cost = costShift(minutes, costRules, {
       lateOvertimeMinutes: lateOvertimeMinutes(minutes, hours, bookedFinish),
-      earlierShiftToday: (prior?.dayMinutes ?? 0) > 0,
-    }),
+      paidToday: earlier?.paidToday,
+    });
+    return { minutes, cost, before, after };
   };
+  const own = costAfter(earlier?.own ?? NO_PRIOR_HOURS);
+  if (!earlier || sameHours(earlier.own, earlier.asThisShift)) return own;
+  const asThisShift = costAfter(earlier.asThisShift);
+  return asThisShift.cost.payCents > own.cost.payCents ? asThisShift : own;
+}
+
+function sameHours(a: PriorHours, b: PriorHours): boolean {
+  return (
+    a.dayOrdinaryMinutes === b.dayOrdinaryMinutes &&
+    a.dayOvertimeMinutes === b.dayOvertimeMinutes &&
+    a.saturdayMinutes === b.saturdayMinutes &&
+    a.weekOrdinaryMinutes === b.weekOrdinaryMinutes
+  );
 }
 
 /**

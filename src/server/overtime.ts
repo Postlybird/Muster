@@ -1,22 +1,16 @@
 import "server-only";
 
 import {
-  NO_PRIOR_HOURS,
-  overtimeFromOtherShiftsMinutes,
-  priorHours,
-  workedMinutes,
-  type BookedHours,
-  type PriorHours,
+  hoursBefore,
+  overtimeNote,
+  type OvertimeNote,
 } from "@/domain/overtime";
+import type { CostRules } from "@/domain/pay";
 import {
-  costShift,
-  splitShift,
-  STATE_TIME_ZONES,
-  type CostRules,
-  type HoursRules,
-  type StateCode,
-} from "@/domain/pay";
-import { bookedHoursOf, loadBookedHours } from "@/lib/booked-hours";
+  bookedShiftOf,
+  loadBookedHours,
+  loadHoursRules,
+} from "@/lib/booked-hours";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 import { getAllSettings } from "./settings";
@@ -31,16 +25,7 @@ import { getAllSettings } from "./settings";
  * checking the person may see the shift.
  */
 
-export type OvertimeNote = {
-  /** Minutes of the shift that are overtime only because of other shifts. */
-  minutes: number;
-  /** The worker's hours with us before it: that day, or (when that's what did it) that week. */
-  reason: "day" | "week";
-  priorMinutes: number;
-  /** Extra pay for the worker, and extra charge (excluding GST) for the business. */
-  extraPayCents: number;
-  extraBillCents: number;
-};
+export type { OvertimeNote };
 
 type Target = {
   key: string;
@@ -67,82 +52,60 @@ async function notesFor(targets: Target[]): Promise<Map<string, OvertimeNote>> {
   const starts = (shifts ?? []).map((shift) => Date.parse(shift.starts_at));
   if (starts.length === 0) return notes;
 
-  const states = [
-    ...new Set((shifts ?? []).flatMap((s) => s.jobs?.sites?.state ?? [])),
-  ];
-  const [booked, { data: holidays }] = await Promise.all([
-    loadBookedHours(
-      admin,
-      [...new Set(priced.map((target) => target.workerId))],
-      new Date(Math.min(...starts) - 9 * 86_400_000),
-      new Date(Math.max(...starts) + 9 * 86_400_000),
-    ),
-    admin.from("public_holidays").select("state, date").in("state", states),
-  ]);
-  const hoursOf = new Map<string, BookedHours[]>();
-  const dayOf = new Map<string, string>();
-  for (const [workerId, rows] of booked) {
-    hoursOf.set(workerId, rows.map(bookedHoursOf));
-    for (const row of rows) dayOf.set(row.shift_id, row.day);
-  }
+  const from = new Date(Math.min(...starts) - 9 * 86_400_000);
+  const to = new Date(Math.max(...starts) + 9 * 86_400_000);
+  const bookedRows = await loadBookedHours(
+    admin,
+    [...new Set(priced.map((target) => target.workerId))],
+    from,
+    to,
+  );
+  const rulesFor = await loadHoursRules(
+    admin,
+    [
+      ...(shifts ?? []).flatMap((shift) => shift.jobs?.sites?.state ?? []),
+      ...[...bookedRows.values()].flat().map((row) => row.state),
+    ],
+    settings,
+    { from, to },
+  );
+  const booked = new Map(
+    [...bookedRows].map(([workerId, list]) => [
+      workerId,
+      list.flatMap((row) => bookedShiftOf(row, rulesFor) ?? []),
+    ]),
+  );
+  const dayOf = new Map(
+    [...bookedRows.values()]
+      .flat()
+      .map((row) => [`${row.worker_id}:${row.shift_id}`, row.day]),
+  );
 
-  const dailyDefault = Math.round(settings.daily_overtime_after_hours * 60);
-  const weekly = Math.round(settings.weekly_overtime_after_hours * 60);
   for (const target of priced) {
     const shift = shiftOf.get(target.shiftId);
-    const state = shift?.jobs?.sites?.state as StateCode | undefined;
-    if (!shift || !state || !(state in STATE_TIME_ZONES)) continue;
-    const timeZone = STATE_TIME_ZONES[state];
+    const hoursRules = rulesFor(shift?.jobs?.sites?.state ?? "");
+    if (!shift || !hoursRules) continue;
     const rules = target.rules!;
-    const daily = rules.card.award?.overtimeAfterMinutes ?? dailyDefault;
     const day =
-      dayOf.get(target.shiftId) ??
-      new Intl.DateTimeFormat("en-CA", { timeZone }).format(
-        new Date(shift.starts_at),
-      );
-    const prior = priorHours(
-      { shiftId: target.shiftId, bookedAt: target.bookedAt, day },
-      hoursOf.get(target.workerId) ?? [],
-      daily,
-    );
-    if (prior.dayMinutes === 0 && prior.weekOrdinaryMinutes === 0) continue;
-    const hoursRules: HoursRules = {
-      timeZone,
-      publicHolidays: new Set(
-        (holidays ?? []).filter((h) => h.state === state).map((h) => h.date),
+      dayOf.get(`${target.workerId}:${target.shiftId}`) ??
+      new Intl.DateTimeFormat("en-CA", {
+        timeZone: hoursRules.timeZone,
+      }).format(new Date(shift.starts_at));
+    const note = overtimeNote(
+      {
+        start: new Date(shift.starts_at),
+        finish: new Date(shift.ends_at),
+        breakMinutes: shift.break_minutes,
+      },
+      hoursRules,
+      rules,
+      hoursBefore(
+        { shiftId: target.shiftId, bookedAt: target.bookedAt, day },
+        booked.get(target.workerId) ?? [],
+        rules.card,
       ),
-      overtimeAfterMinutes: dailyDefault,
-      weeklyOvertimeAfterMinutes: weekly,
-      night: settings.night_hours,
-    };
-    const times = {
-      start: new Date(shift.starts_at),
-      end: new Date(shift.ends_at),
-      breakMinutes: shift.break_minutes,
-    };
-    // The hours past a limit, whatever they're paid at (on a Saturday or
-    // Sunday the day's own rate can be as high), and what they add.
-    const past = overtimeFromOtherShiftsMinutes(
-      prior,
-      workedMinutes(times.start, times.end, times.breakMinutes),
-      { dailyMinutes: daily, weeklyMinutes: weekly },
     );
-    if (past.minutes <= 0) continue;
-    const split = (p: PriorHours) =>
-      splitShift(times, hoursRules, rules.card, p);
-    const costAlone = costShift(split(NO_PRIOR_HOURS), rules);
-    const costWithOthers = costShift(split(prior), rules);
-    const extraBillCents = costWithOthers.billCents - costAlone.billCents;
-    const extraPayCents = costWithOthers.payCents - costAlone.payCents;
-    if (extraBillCents <= 0 && extraPayCents <= 0) continue;
-    notes.set(target.key, {
-      minutes: past.minutes,
-      reason: past.reason,
-      priorMinutes:
-        past.reason === "day" ? prior.dayMinutes : prior.weekOrdinaryMinutes,
-      extraPayCents,
-      extraBillCents,
-    });
+    if (note) notes.set(target.key, note);
   }
   return notes;
 }

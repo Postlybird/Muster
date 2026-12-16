@@ -1,13 +1,9 @@
+import type { OvertimeNote } from "@/domain/overtime";
+
 import { formatCents, formatHours } from "./format";
 
 /** Overtime from a worker's other shifts, as src/server/overtime.ts works it out. */
-export type OvertimeFacts = {
-  minutes: number;
-  reason: "day" | "week";
-  priorMinutes: number;
-  extraPayCents: number;
-  extraBillCents: number;
-};
+export type OvertimeFacts = OvertimeNote;
 
 /**
  * In plain words (owner, 02/11/2026), for the business before it books

@@ -504,7 +504,7 @@ export function RateCardForm({
                 >
                   <option value="each_shift">On every shift worked</option>
                   <option value="each_day">
-                    Once a day, on the first shift
+                    Once a day, with the first shift booked that has it
                   </option>
                   <option value="late_overtime">
                     For overtime past the booked finish

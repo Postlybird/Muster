@@ -1,4 +1,3 @@
-import { NO_PRIOR_HOURS, type PriorHours } from "./overtime";
 import {
   DAY_TYPES,
   DEFAULT_SUPER_FREE_TYPES,
@@ -63,6 +62,29 @@ export type HoursRules = {
   weeklyOvertimeAfterMinutes?: number;
   /** Night hours as local "HH:MM" times. The window may cross midnight. */
   night: { start: string; end: string };
+};
+
+/**
+ * A worker's hours with us earlier that day and week, as they count towards
+ * the limits and later rates (owner, 02/11/2026; carried in full from
+ * 15/12/2026). A shift belongs to the day and week it starts in.
+ */
+export type PriorHours = {
+  /** Ordinary minutes that day: they use up the daily limit. */
+  dayOrdinaryMinutes: number;
+  /** Overtime minutes that day: they count towards overtime's later rate. */
+  dayOvertimeMinutes: number;
+  /** Saturday minutes that day: they count towards Saturday's later rate. */
+  saturdayMinutes: number;
+  /** Ordinary minutes that week, that day included. */
+  weekOrdinaryMinutes: number;
+};
+
+export const NO_PRIOR_HOURS: PriorHours = {
+  dayOrdinaryMinutes: 0,
+  dayOvertimeMinutes: 0,
+  saturdayMinutes: 0,
+  weekOrdinaryMinutes: 0,
 };
 
 export type ShiftTimes = {
@@ -141,8 +163,9 @@ function zoneOffset(timeZone: string, minute: number): number {
  * night, ordinary.
  *
  * `prior` is the worker's hours with us before this shift that day and week
- * (src/domain/overtime.ts): they count towards the daily and weekly limits,
- * so a worker's later-booked shift can go into overtime (owner, 02/11/2026).
+ * (src/domain/overtime.ts): they count towards the daily and weekly limits
+ * and the later overtime and Saturday rates, so a worker's later-booked
+ * shift can go into overtime (owner, 02/11/2026).
  */
 export function splitShift(
   shift: ShiftTimes,
@@ -150,6 +173,16 @@ export function splitShift(
   card?: RateCard,
   prior: PriorHours = NO_PRIOR_HOURS,
 ): MinutesByType {
+  return splitShiftTally(shift, rules, card, prior).minutes;
+}
+
+/** splitShift(), with the worker's hours that day and week once it's added. */
+export function splitShiftTally(
+  shift: ShiftTimes,
+  rules: HoursRules,
+  card?: RateCard,
+  prior: PriorHours = NO_PRIOR_HOURS,
+): { minutes: MinutesByType; after: PriorHours } {
   const start = Math.round(shift.start.getTime() / MINUTE);
   const end = Math.round(shift.end.getTime() / MINUTE);
   if (!(end > start)) throw new RangeError("A shift must end after it starts");
@@ -198,8 +231,7 @@ export function splitShift(
 
   const minutes = emptyMinutes();
   const weeklyLimit = rules.weeklyOvertimeAfterMinutes ?? Infinity;
-  let worked = prior.dayMinutes;
-  let weekOrdinary = prior.weekOrdinaryMinutes;
+  const after = { ...prior };
   for (let minute = start; minute < end; minute++) {
     if (isBreak(minute)) continue;
     // Local wall-clock time, read through the UTC getters.
@@ -213,8 +245,9 @@ export function splitShift(
     } else if (weekday === 6) {
       type = "saturday";
     } else if (
-      worked >= rules.overtimeAfterMinutes ||
-      weekOrdinary >= weeklyLimit
+      after.dayOrdinaryMinutes + after.dayOvertimeMinutes >=
+        rules.overtimeAfterMinutes ||
+      after.weekOrdinaryMinutes >= weeklyLimit
     ) {
       type = "overtime";
     } else if (
@@ -229,10 +262,15 @@ export function splitShift(
       type = "ordinary";
     }
     minutes[type]++;
-    worked++;
-    if (type !== "overtime") weekOrdinary++;
+    if (type === "overtime") {
+      after.dayOvertimeMinutes++;
+    } else {
+      after.dayOrdinaryMinutes++;
+      after.weekOrdinaryMinutes++;
+    }
+    if (type === "saturday") after.saturdayMinutes++;
   }
-  return minutes;
+  return { minutes, after };
 }
 
 function minuteOfDay(local: Date): number {
@@ -289,7 +327,7 @@ function splitWithAward(
   card: RateCard & { award: NonNullable<RateCard["award"]> },
   [nightStart, nightEnd]: [number, number],
   prior: PriorHours,
-): MinutesByType {
+): { minutes: MinutesByType; after: PriorHours } {
   const { award } = card;
   const rate = (type: DayType) => multiplierFor(card, type);
   const overtimeAfter =
@@ -311,12 +349,11 @@ function splitWithAward(
   );
 
   const minutes = emptyMinutes();
-  // The worker's earlier hours that day: ordinary up to the limit, and any
-  // past it already overtime, which counts towards the later rate.
-  let ordinarySoFar = Math.min(prior.dayMinutes, overtimeAfter);
-  let overtimeSoFar = Math.max(0, prior.dayMinutes - overtimeAfter);
+  // The worker's earlier hours that day and week.
+  let ordinarySoFar = prior.dayOrdinaryMinutes;
+  let overtimeSoFar = prior.dayOvertimeMinutes;
   let weekOrdinary = prior.weekOrdinaryMinutes;
-  let saturdaySoFar = 0;
+  let saturdaySoFar = prior.saturdayMinutes;
   for (let minute = shift.start; minute < shift.end; minute++) {
     if (shift.isBreak(minute)) continue;
     const local = shift.localAt(minute);
@@ -370,7 +407,15 @@ function splitWithAward(
     }
     minutes[type]++;
   }
-  return minutes;
+  return {
+    minutes,
+    after: {
+      dayOrdinaryMinutes: ordinarySoFar,
+      dayOvertimeMinutes: overtimeSoFar,
+      saturdayMinutes: saturdaySoFar,
+      weekOrdinaryMinutes: weekOrdinary,
+    },
+  };
 }
 
 function totalMinutes(minutes: MinutesByType): number {
@@ -490,10 +535,11 @@ export type ShiftFacts = {
   /** Overtime worked after the booked finish: nobody asked for it ahead. */
   lateOvertimeMinutes?: number;
   /**
-   * The worker has an earlier shift with us that day (in the order their
-   * shifts were booked), so a once-a-day allowance is already paid.
+   * Once-a-day allowances, by name, that a shift booked earlier that day
+   * carries: the worker is paid each once a day (owner, 14/11/2026), with
+   * the first shift booked that day that carries it (15/12/2026).
    */
-  earlierShiftToday?: boolean;
+  paidToday?: readonly string[];
 };
 
 export type CostLine = {
@@ -628,7 +674,7 @@ function shiftAllowances(
         case "each_shift":
           return true;
         case "each_day":
-          return !facts.earlierShiftToday;
+          return !facts.paidToday?.includes(a.name);
         case "late_overtime":
           return (facts.lateOvertimeMinutes ?? 0) > a.afterMinutes;
       }

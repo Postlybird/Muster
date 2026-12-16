@@ -1,20 +1,18 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { priorHours, weekStart, type BookedHours } from "@/domain/overtime";
-import { STATE_TIME_ZONES, type CostRules, type StateCode } from "@/domain/pay";
+import { hoursBefore, weekStart } from "@/domain/overtime";
+import type { CostRules } from "@/domain/pay";
 import { costTimesheet, PAYABLE_STATUSES } from "@/domain/timesheets";
 
-import { bookedHoursOf, loadBookedHours } from "./booked-hours";
+import {
+  bookedShiftOf,
+  loadBookedHours,
+  loadHoursRules,
+  type HoursSettings,
+} from "./booked-hours";
 import type { Database, Json } from "./supabase/database.types";
 
 type Client = SupabaseClient<Database>;
-
-export type CostingSettings = {
-  daily_overtime_after_hours: number;
-  /** Absent: no weekly limit. */
-  weekly_overtime_after_hours?: number;
-  night_hours: { start: string; end: string };
-};
 
 /** Ids are read in batches, so a request's address stays short. */
 const BATCH = 200;
@@ -65,7 +63,7 @@ type Row = Awaited<ReturnType<typeof loadPayable>>[number];
  */
 export async function costTimesheetsWith(
   client: Client,
-  settings: CostingSettings,
+  settings: HoursSettings,
   ids?: readonly string[],
 ): Promise<{ costed: number }> {
   let wanted = ids ? [...new Set(ids)] : null;
@@ -89,16 +87,10 @@ export async function costTimesheetsWith(
   const from = new Date(Math.min(...starts) - 9 * 86_400_000);
   const to = new Date(Math.max(...starts) + 9 * 86_400_000);
   const workerIds = [...new Set(first.map((row) => row.worker_id))];
-  const booked = new Map<string, BookedHours[]>();
+  const bookedRows = await loadBookedHours(client, workerIds, from, to);
   const dayOf = new Map<string, string>();
-  for (const [workerId, rows] of await loadBookedHours(
-    client,
-    workerIds,
-    from,
-    to,
-  )) {
-    booked.set(workerId, rows.map(bookedHoursOf));
-    for (const row of rows) dayOf.set(row.assignment_id, row.day);
+  for (const row of [...bookedRows.values()].flat()) {
+    dayOf.set(row.assignment_id, row.day);
   }
 
   // The workers' other approved hours in the same weeks.
@@ -125,39 +117,41 @@ export async function costTimesheetsWith(
       : !row.pay_run_lines,
   );
 
-  const states = [
-    ...new Set(rows.flatMap((row) => row.jobs?.sites?.state ?? [])),
-  ];
-  const { data: holidays, error: holidaysError } = states.length
-    ? await client
-        .from("public_holidays")
-        .select("state, date")
-        .in("state", states)
-    : { data: [], error: null };
-  if (holidaysError) {
-    throw new Error(`Couldn't load public holidays: ${holidaysError.message}`);
-  }
+  const rulesFor = await loadHoursRules(
+    client,
+    [
+      ...rows.flatMap((row) => row.jobs?.sites?.state ?? []),
+      ...[...bookedRows.values()].flat().map((row) => row.state),
+    ],
+    settings,
+    { from, to },
+  );
+  const booked = new Map(
+    [...bookedRows].map(([workerId, list]) => [
+      workerId,
+      list.flatMap((row) => bookedShiftOf(row, rulesFor) ?? []),
+    ]),
+  );
 
   const costedAt = new Date().toISOString();
-  const dailyDefault = Math.round(settings.daily_overtime_after_hours * 60);
   const costs = rows.flatMap((row) => {
     const rules = row.assignments?.assignment_rates?.cost_rules as
       CostRules | undefined;
-    const state = row.jobs?.sites?.state as StateCode | undefined;
+    const hoursRules = rulesFor(row.jobs?.sites?.state ?? "");
     const day = dayOf.get(row.assignment_id);
-    if (!rules || !state || !(state in STATE_TIME_ZONES) || !row.assignments) {
+    if (!rules || !hoursRules || !row.assignments) {
       console.error(`Can't cost timesheet ${row.id}: its rates are missing`);
       return [];
     }
-    const prior = day
-      ? priorHours(
+    const earlier = day
+      ? hoursBefore(
           {
             shiftId: row.assignments.shift_id,
             bookedAt: row.assignments.created_at,
             day,
           },
           booked.get(row.worker_id) ?? [],
-          rules.card.award?.overtimeAfterMinutes ?? dailyDefault,
+          rules.card,
         )
       : undefined;
     const { minutes, cost } = costTimesheet(
@@ -166,20 +160,9 @@ export async function costTimesheetsWith(
         finish: new Date(row.finish_at),
         breakMinutes: row.break_minutes,
       },
-      {
-        timeZone: STATE_TIME_ZONES[state],
-        publicHolidays: new Set(
-          (holidays ?? []).filter((h) => h.state === state).map((h) => h.date),
-        ),
-        overtimeAfterMinutes: dailyDefault,
-        weeklyOvertimeAfterMinutes:
-          settings.weekly_overtime_after_hours === undefined
-            ? undefined
-            : Math.round(settings.weekly_overtime_after_hours * 60),
-        night: settings.night_hours,
-      },
+      hoursRules,
       rules,
-      prior,
+      earlier,
       row.assignments.shifts
         ? new Date(row.assignments.shifts.ends_at)
         : undefined,

@@ -10,6 +10,19 @@
  * site's local yyyy-mm-dd.
  */
 
+import {
+  NO_PRIOR_HOURS,
+  type CostRules,
+  type HoursRules,
+  type PriorHours,
+} from "./pay";
+import type { RateCard } from "./rates";
+import {
+  costTimesheet,
+  timesheetTally,
+  type TimesheetHours,
+} from "./timesheets";
+
 /** One of a worker's bookings, as far as their hours go. */
 export type BookedHours = {
   /** The shift it's for. */
@@ -22,19 +35,6 @@ export type BookedHours = {
   minutes: number;
   /** The daily overtime limit on its rates. */
   dailyLimitMinutes: number;
-};
-
-/** A worker's hours with us before a shift, for splitShift(). */
-export type PriorHours = {
-  /** Minutes already worked or booked that day. */
-  dayMinutes: number;
-  /** Ordinary minutes (up to each day's limit) already worked or booked that week, that day included. */
-  weekOrdinaryMinutes: number;
-};
-
-export const NO_PRIOR_HOURS: PriorHours = {
-  dayMinutes: 0,
-  weekOrdinaryMinutes: 0,
 };
 
 export type OvertimeLimits = {
@@ -60,42 +60,148 @@ export function workedMinutes(start: Date, end: Date, breakMinutes: number) {
   );
 }
 
-function bookedBefore(
-  booking: BookedHours,
-  target: { bookedAt: string | null; shiftId: string },
-): boolean {
-  if (target.bookedAt === null) return true;
-  return (
-    booking.bookedAt < target.bookedAt ||
-    (booking.bookedAt === target.bookedAt && booking.shiftId < target.shiftId)
-  );
+/** Booking order: when they were booked, then the shift, so ties never both count first. */
+function byBooking(
+  a: { bookedAt: string; shiftId: string },
+  b: { bookedAt: string; shiftId: string },
+): number {
+  if (a.bookedAt !== b.bookedAt) return a.bookedAt < b.bookedAt ? -1 : 1;
+  if (a.shiftId !== b.shiftId) return a.shiftId < b.shiftId ? -1 : 1;
+  return 0;
 }
 
+/** One of a worker's bookings, as their pay reads it. */
+export type BookedShift = {
+  shiftId: string;
+  bookedAt: string;
+  /** The local date its hours start on. */
+  day: string;
+  /** The timesheet's hours once they're in, else the roster's. */
+  hours: TimesheetHours;
+  /** Its state's time zone and public holidays, and the settings. */
+  rules: HoursRules;
+  /** The rate card kept with it, if any. */
+  card?: RateCard;
+  /** Its once-a-day allowances, by name. */
+  dailyAllowances: readonly string[];
+};
+
+/** A worker's hours with us before a shift, both ways the pay reads them. */
+export type EarlierHours = {
+  /** Each earlier shift on its own rates. */
+  own: PriorHours;
+  /** All of them on this shift's rates. */
+  asThisShift: PriorHours;
+  /** Once-a-day allowances a shift booked earlier that day carries. */
+  paidToday: readonly string[];
+};
+
 /**
- * A worker's hours with us before a shift: those of their other bookings in
- * the same week that were booked before it (all of them for a shift they're
- * not booked on yet, `bookedAt` null). Each day counts up to the daily limit
- * towards the week, as hours past it are already overtime.
+ * A worker's hours with us before a shift: those of their bookings that
+ * week booked before it (all of them for a shift they're not booked on
+ * yet, `bookedAt` null), added up in the order they were booked, so the
+ * business whose booking goes past a limit pays the overtime. Until the
+ * award question is answered they're read two ways and the pay takes the
+ * higher (owner, 15/12/2026): each earlier shift on its own rates, and all
+ * of them on this shift's (`card`).
  */
-export function priorHours(
+export function hoursBefore(
   target: { shiftId: string; bookedAt: string | null; day: string },
-  bookings: readonly BookedHours[],
-  dailyLimitMinutes: number,
-): PriorHours {
+  bookings: readonly BookedShift[],
+  card?: RateCard,
+): EarlierHours {
   const week = weekStart(target.day);
-  const byDay = new Map<string, number>();
-  for (const booking of bookings) {
-    if (booking.shiftId === target.shiftId) continue;
-    if (weekStart(booking.day) !== week || !bookedBefore(booking, target)) {
-      continue;
+  const earlier = bookings
+    .filter(
+      (booking) =>
+        booking.shiftId !== target.shiftId &&
+        weekStart(booking.day) === week &&
+        (target.bookedAt === null ||
+          byBooking(booking, { ...target, bookedAt: target.bookedAt }) < 0),
+    )
+    .sort(byBooking);
+  const tally = (cardOf: (booking: BookedShift) => RateCard | undefined) => {
+    const days = new Map<string, PriorHours>();
+    let weekOrdinaryMinutes = 0;
+    for (const booking of earlier) {
+      const { after } = timesheetTally(
+        booking.hours,
+        booking.rules,
+        cardOf(booking),
+        { ...(days.get(booking.day) ?? NO_PRIOR_HOURS), weekOrdinaryMinutes },
+      );
+      days.set(booking.day, after);
+      weekOrdinaryMinutes = after.weekOrdinaryMinutes;
     }
-    byDay.set(booking.day, (byDay.get(booking.day) ?? 0) + booking.minutes);
-  }
-  let weekOrdinaryMinutes = 0;
-  for (const minutes of byDay.values()) {
-    weekOrdinaryMinutes += Math.min(minutes, dailyLimitMinutes);
-  }
-  return { dayMinutes: byDay.get(target.day) ?? 0, weekOrdinaryMinutes };
+    return { ...(days.get(target.day) ?? NO_PRIOR_HOURS), weekOrdinaryMinutes };
+  };
+  return {
+    own: tally((booking) => booking.card),
+    asThisShift: tally(() => card),
+    paidToday: [
+      ...new Set(
+        earlier
+          .filter((booking) => booking.day === target.day)
+          .flatMap((booking) => booking.dailyAllowances),
+      ),
+    ],
+  };
+}
+
+/** Overtime on a shift from the worker's earlier hours, for telling people. */
+export type OvertimeNote = {
+  /** Minutes of the shift that are overtime only because of other shifts. */
+  minutes: number;
+  /** The worker's hours with us before it: that day, or (when that's what did it) that week. */
+  reason: "day" | "week";
+  priorMinutes: number;
+  /** Extra pay for the worker, and extra charge (excluding GST) for the business. */
+  extraPayCents: number;
+  extraBillCents: number;
+};
+
+/**
+ * How much of a shift is overtime only because of the worker's earlier
+ * hours with us, whatever it's paid at (on a Saturday or Sunday the day's
+ * own rate can be as high), and what that adds, as the pay works it out.
+ * Null when it adds nothing.
+ */
+export function overtimeNote(
+  hours: TimesheetHours,
+  hoursRules: HoursRules,
+  costRules: CostRules,
+  earlier: EarlierHours,
+): OvertimeNote | null {
+  const overtimeFrom = (prior: PriorHours) =>
+    timesheetTally(hours, hoursRules, costRules.card, prior).after
+      .dayOvertimeMinutes - prior.dayOvertimeMinutes;
+  const alone = costTimesheet(hours, hoursRules, costRules, {
+    own: NO_PRIOR_HOURS,
+    asThisShift: NO_PRIOR_HOURS,
+    paidToday: earlier.paidToday,
+  });
+  const withOthers = costTimesheet(hours, hoursRules, costRules, earlier);
+  const { before } = withOthers;
+  const ownOvertime = overtimeFrom(NO_PRIOR_HOURS);
+  const minutes = overtimeFrom(before) - ownOvertime;
+  const extraPayCents = withOthers.cost.payCents - alone.cost.payCents;
+  const extraBillCents = withOthers.cost.billCents - alone.cost.billCents;
+  if (minutes <= 0 || (extraPayCents <= 0 && extraBillCents <= 0)) return null;
+  // Whichever did more of it: the day's hours, or the week's.
+  const dayMinutes = before.dayOrdinaryMinutes + before.dayOvertimeMinutes;
+  const byDay = overtimeFrom({ ...before, weekOrdinaryMinutes: 0 });
+  const byWeek = overtimeFrom({
+    ...NO_PRIOR_HOURS,
+    weekOrdinaryMinutes: before.weekOrdinaryMinutes,
+  });
+  const reason = dayMinutes > 0 && byDay >= byWeek ? "day" : "week";
+  return {
+    minutes,
+    reason,
+    priorMinutes: reason === "day" ? dayMinutes : before.weekOrdinaryMinutes,
+    extraPayCents,
+    extraBillCents,
+  };
 }
 
 /**
@@ -140,35 +246,4 @@ export function overtimeFromOtherShifts(
       today.minutes + shift.minutes > limits.dailyMinutes) ||
     weekAfter > limits.weeklyMinutes
   );
-}
-
-/**
- * How many minutes of a shift are past the daily or weekly limit only
- * because of the worker's other hours (for telling people, whatever rate
- * those minutes are paid at), and which limit did it.
- */
-export function overtimeFromOtherShiftsMinutes(
-  prior: PriorHours,
-  minutes: number,
-  limits: OvertimeLimits,
-): { minutes: number; reason: "day" | "week" } {
-  const alone = Math.max(0, minutes - limits.dailyMinutes);
-  const day =
-    prior.dayMinutes > 0
-      ? Math.min(
-          minutes,
-          Math.max(0, prior.dayMinutes + minutes - limits.dailyMinutes),
-        ) - alone
-      : 0;
-  const weekAfter =
-    prior.weekOrdinaryMinutes -
-    Math.min(prior.dayMinutes, limits.dailyMinutes) +
-    Math.min(prior.dayMinutes + minutes, limits.dailyMinutes);
-  const week = Math.min(
-    minutes - alone,
-    Math.max(0, weekAfter - limits.weeklyMinutes),
-  );
-  return day >= week
-    ? { minutes: Math.max(0, day), reason: "day" }
-    : { minutes: week, reason: "week" };
 }

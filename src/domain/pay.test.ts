@@ -7,15 +7,18 @@ import {
   costShift,
   emptyMinutes,
   hourlyBillCents,
+  NO_PRIOR_HOURS,
   onCostPctFor,
   ordinaryOnlyPct,
   percentOf,
   splitShift,
+  splitShiftTally,
   sumCosts,
   totalOnCostPct,
   type CostRules,
   type HoursRules,
   type MinutesByType,
+  type PriorHours,
 } from "./pay";
 import type { RateCard } from "./rates";
 
@@ -660,7 +663,7 @@ describe("allowances (owner, 03/11/2026)", () => {
     expect(costShift(eightHours, costRules).allowances).toEqual([]);
   });
 
-  it("once a day: on the worker's first shift with us that day only (owner, 14/11/2026)", () => {
+  it("once a day: unless a shift booked earlier that day carries it (owner, 14/11/2026 and 15/12/2026)", () => {
     const daily: CostRules = {
       ...rules,
       allowances: [{ ...fares, when: "each_day" }, meal],
@@ -668,13 +671,19 @@ describe("allowances (owner, 03/11/2026)", () => {
     const names = (facts: Parameters<typeof costShift>[2]) =>
       (costShift(eightHours, daily, facts).allowances ?? []).map((a) => a.name);
     expect(names({})).toEqual(["Fares and travel allowance"]);
-    expect(names({ earlierShiftToday: false })).toEqual([
+    expect(names({ paidToday: [] })).toEqual(["Fares and travel allowance"]);
+    // An earlier shift that day with another allowance: fares are still owed.
+    expect(names({ paidToday: ["Tool allowance"] })).toEqual([
       "Fares and travel allowance",
     ]);
-    // A second shift that day: no fares again, but late overtime still counts.
-    expect(names({ earlierShiftToday: true })).toEqual([]);
+    // An earlier shift that day paid the fares: not again, but late
+    // overtime still counts.
+    expect(names({ paidToday: ["Fares and travel allowance"] })).toEqual([]);
     expect(
-      names({ earlierShiftToday: true, lateOvertimeMinutes: 121 }),
+      names({
+        paidToday: ["Fares and travel allowance"],
+        lateOvertimeMinutes: 121,
+      }),
     ).toEqual(["Meal allowance"]);
   });
 });
@@ -821,72 +830,158 @@ describe("bill rules from the database", () => {
 
 describe("a worker's other hours with us count towards overtime", () => {
   const weekly: HoursRules = { ...rules, weeklyOvertimeAfterMinutes: 38 * 60 };
+  const hours = (start: string, end: string) => ({
+    start: sydney(start),
+    end: sydney(end),
+    breakMinutes: 0,
+  });
   const splitWith = (
     card: RateCard | undefined,
     start: string,
     end: string,
-    prior: { dayMinutes: number; weekOrdinaryMinutes: number },
-  ) =>
-    splitShift(
-      { start: sydney(start), end: sydney(end), breakMinutes: 0 },
-      weekly,
-      card,
-      prior,
-    );
+    prior: PriorHours,
+  ) => splitShift(hours(start, end), weekly, card, prior);
+  const earlier = (
+    dayOrdinaryMinutes: number,
+    dayOvertimeMinutes = 0,
+    weekOrdinaryMinutes = dayOrdinaryMinutes,
+    saturdayMinutes = 0,
+  ): PriorHours => ({
+    dayOrdinaryMinutes,
+    dayOvertimeMinutes,
+    saturdayMinutes,
+    weekOrdinaryMinutes,
+  });
 
   it("puts a later-booked shift into overtime after the day's limit", () => {
     // 6 hours booked earlier that day, then Wednesday 1 pm to 5 pm.
     expect(
-      splitWith(cleaner, "2026-11-04T13:00", "2026-11-04T17:00", {
-        dayMinutes: 360,
-        weekOrdinaryMinutes: 360,
-      }),
+      splitWith(cleaner, "2026-11-04T13:00", "2026-11-04T17:00", earlier(360)),
     ).toEqual(minutes({ ordinary: 96, overtime: 120, overtime_after: 24 }));
   });
 
   it("counts overtime earlier in the day towards the later overtime rate", () => {
     // 10 hours earlier that day: 2.4 of them overtime already.
     expect(
-      splitWith(cleaner, "2026-11-04T19:00", "2026-11-04T21:00", {
-        dayMinutes: 600,
-        weekOrdinaryMinutes: 456,
-      }),
+      splitWith(
+        cleaner,
+        "2026-11-04T19:00",
+        "2026-11-04T21:00",
+        earlier(456, 144),
+      ),
     ).toEqual(minutes({ overtime_after: 120 }));
   });
 
   it("puts hours past 38 ordinary hours in the week into overtime", () => {
     expect(
-      splitWith(cleaner, "2026-11-04T09:00", "2026-11-04T13:00", {
-        dayMinutes: 0,
-        weekOrdinaryMinutes: 2200,
-      }),
+      splitWith(
+        cleaner,
+        "2026-11-04T09:00",
+        "2026-11-04T13:00",
+        earlier(0, 0, 2200),
+      ),
     ).toEqual(minutes({ ordinary: 80, overtime: 120, overtime_after: 40 }));
   });
 
   it("still pays Sunday's rate when it's higher than overtime", () => {
     expect(
-      splitWith(cleaner, "2026-11-08T09:00", "2026-11-08T13:00", {
-        dayMinutes: 456,
-        weekOrdinaryMinutes: 456,
-      }),
+      splitWith(cleaner, "2026-11-08T09:00", "2026-11-08T13:00", earlier(456)),
     ).toEqual(minutes({ sunday: 240 }));
   });
 
   it("counts them with rates kept before award rules too", () => {
     expect(
-      splitWith(undefined, "2026-11-04T13:00", "2026-11-04T17:00", {
-        dayMinutes: 360,
-        weekOrdinaryMinutes: 360,
-      }),
+      splitWith(
+        undefined,
+        "2026-11-04T13:00",
+        "2026-11-04T17:00",
+        earlier(360),
+      ),
     ).toEqual(minutes({ ordinary: 96, overtime: 144 }));
   });
 
   it("changes nothing for a shift with no other hours", () => {
     expect(
-      splitWith(cleaner, "2026-11-04T09:00", "2026-11-04T13:00", {
-        dayMinutes: 0,
-        weekOrdinaryMinutes: 0,
-      }),
+      splitWith(
+        cleaner,
+        "2026-11-04T09:00",
+        "2026-11-04T13:00",
+        NO_PRIOR_HOURS,
+      ),
     ).toEqual(minutes({ ordinary: 240 }));
+  });
+
+  it("adds each shift's ordinary, overtime and Saturday minutes to the tally", () => {
+    // Wednesday 9 am to 5 pm on rates kept before award rules: 7.6 hours
+    // ordinary, then overtime.
+    expect(
+      splitShiftTally(hours("2026-11-04T09:00", "2026-11-04T17:00"), weekly),
+    ).toEqual({
+      minutes: minutes({ ordinary: 456, overtime: 24 }),
+      after: earlier(456, 24),
+    });
+    expect(
+      splitShiftTally(
+        hours("2026-11-07T09:00", "2026-11-07T11:00"),
+        weekly,
+        cleaner,
+        earlier(0, 0, 1824),
+      ),
+    ).toEqual({
+      minutes: minutes({ saturday: 120 }),
+      after: earlier(120, 0, 1944, 120),
+    });
+  });
+
+  it("knows overtime earlier that day isn't ordinary hours used (Codex audit 02)", () => {
+    // A labourer works 5 to 10 am (2 hours before 7 am are overtime), then
+    // 10 am to 3 pm: 8 ordinary hours that day, so no more overtime.
+    const first = splitShiftTally(
+      hours("2026-11-04T05:00", "2026-11-04T10:00"),
+      weekly,
+      labourer,
+    );
+    expect(first).toEqual({
+      minutes: minutes({ overtime: 120, ordinary: 180 }),
+      after: earlier(180, 120),
+    });
+    expect(
+      splitWith(labourer, "2026-11-04T10:00", "2026-11-04T15:00", first.after),
+    ).toEqual(minutes({ ordinary: 300 }));
+  });
+
+  it("counts Saturday hours earlier that day towards Saturday's later rate (Codex audit 02)", () => {
+    // 4 to 8 am, then 8 am to noon: the first 2 hours that day at Saturday's
+    // rate, the other 6 at its later rate.
+    const first = splitShiftTally(
+      hours("2026-11-07T04:00", "2026-11-07T08:00"),
+      weekly,
+      labourer,
+    );
+    expect(first).toEqual({
+      minutes: minutes({ saturday: 120, saturday_after: 120 }),
+      after: earlier(240, 0, 240, 240),
+    });
+    expect(
+      splitWith(labourer, "2026-11-07T08:00", "2026-11-07T12:00", first.after),
+    ).toEqual(minutes({ saturday_after: 240 }));
+  });
+
+  it("leaves the hours it was given unchanged", () => {
+    const prior = Object.freeze(earlier(360));
+    splitShiftTally(
+      hours("2026-11-04T13:00", "2026-11-04T17:00"),
+      weekly,
+      undefined,
+      prior,
+    );
+    splitShiftTally(
+      hours("2026-11-04T13:00", "2026-11-04T17:00"),
+      weekly,
+      cleaner,
+      prior,
+    );
+    expect(prior).toEqual(earlier(360));
+    expect(NO_PRIOR_HOURS).toEqual(earlier(0));
   });
 });

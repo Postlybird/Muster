@@ -1,14 +1,19 @@
 import { fromZonedTime } from "date-fns-tz";
 import { describe, expect, it } from "vitest";
 
-import { emptyMinutes, type CostRules, type HoursRules } from "./pay";
+import {
+  emptyMinutes,
+  NO_PRIOR_HOURS,
+  type CostRules,
+  type HoursRules,
+} from "./pay";
 import {
   costTimesheet,
   lateOvertimeMinutes,
   enteredHours,
   isLateArrival,
   isPayable,
-  timesheetMinutes,
+  timesheetTally,
   workedMinutes,
 } from "./timesheets";
 
@@ -60,9 +65,9 @@ describe("timesheet hours", () => {
     expect(workedMinutes({ start: at, finish: at, breakMinutes: 0 })).toBe(0);
   });
 
-  it("splits the hours by rate type", () => {
+  it("splits the hours by rate type, and adds them to the worker's day and week", () => {
     expect(
-      timesheetMinutes(
+      timesheetTally(
         {
           start: sydney("2026-11-04T07:00"),
           finish: sydney("2026-11-04T15:30"),
@@ -70,14 +75,22 @@ describe("timesheet hours", () => {
         },
         hoursRules,
       ),
-    ).toEqual({ ...emptyMinutes(), ordinary: 456, overtime: 24 });
+    ).toEqual({
+      minutes: { ...emptyMinutes(), ordinary: 456, overtime: 24 },
+      after: {
+        dayOrdinaryMinutes: 456,
+        dayOvertimeMinutes: 24,
+        saturdayMinutes: 0,
+        weekOrdinaryMinutes: 456,
+      },
+    });
   });
 
   it("has no hours when they clocked in and straight out", () => {
     const at = sydney("2026-11-04T07:00");
     expect(
-      timesheetMinutes({ start: at, finish: at, breakMinutes: 0 }, hoursRules),
-    ).toEqual(emptyMinutes());
+      timesheetTally({ start: at, finish: at, breakMinutes: 0 }, hoursRules),
+    ).toEqual({ minutes: emptyMinutes(), after: NO_PRIOR_HOURS });
   });
 });
 
@@ -187,7 +200,7 @@ describe("overtime past the booked finish (owner, 03/11/2026)", () => {
     expect(booked.cost.allowances).toEqual([]);
   });
 
-  it("pays a once-a-day allowance only when there's no earlier shift that day (owner, 14/11/2026)", () => {
+  it("pays a once-a-day allowance only when no earlier-booked shift that day carries it (owner, 14/11/2026)", () => {
     const withFares: CostRules = {
       ...costRules,
       allowances: [
@@ -209,11 +222,74 @@ describe("overtime past the booked finish (owner, 03/11/2026)", () => {
     expect(first.cost.allowances?.map((a) => a.name)).toEqual([
       "Fares and travel allowance",
     ]);
-    const second = costTimesheet(afternoon, hoursRules, withFares, {
-      dayMinutes: 240,
+    const earlier = {
+      dayOrdinaryMinutes: 240,
+      dayOvertimeMinutes: 0,
+      saturdayMinutes: 0,
       weekOrdinaryMinutes: 240,
+    };
+    const second = costTimesheet(afternoon, hoursRules, withFares, {
+      own: earlier,
+      asThisShift: earlier,
+      paidToday: ["Fares and travel allowance"],
     });
     expect(second.cost.allowances).toEqual([]);
+    // An earlier shift without the allowance doesn't stop it.
+    const afterOther = costTimesheet(afternoon, hoursRules, withFares, {
+      own: earlier,
+      asThisShift: earlier,
+      paidToday: [],
+    });
+    expect(afterOther.cost.allowances?.map((a) => a.name)).toEqual([
+      "Fares and travel allowance",
+    ]);
+  });
+
+  it("pays the higher of the two ways earlier hours are read (owner, 15/12/2026)", () => {
+    const afternoon = {
+      start: sydney("2026-11-04T13:00"),
+      finish: sydney("2026-11-04T17:00"),
+      breakMinutes: 0,
+    };
+    // Read one way the day's 6 earlier hours leave 1.6 ordinary hours; the
+    // other way they've used up the day, so all 4 hours are overtime.
+    const lower = {
+      dayOrdinaryMinutes: 360,
+      dayOvertimeMinutes: 0,
+      saturdayMinutes: 0,
+      weekOrdinaryMinutes: 360,
+    };
+    const higher = {
+      ...lower,
+      dayOrdinaryMinutes: 456,
+      weekOrdinaryMinutes: 456,
+    };
+    for (const [own, asThisShift] of [
+      [lower, higher],
+      [higher, lower],
+    ]) {
+      const { minutes, before } = costTimesheet(
+        afternoon,
+        hoursRules,
+        costRules,
+        {
+          own: own!,
+          asThisShift: asThisShift!,
+          paidToday: [],
+        },
+      );
+      expect(before).toBe(higher);
+      expect(minutes.overtime).toBe(240);
+    }
+    // A tie goes to each shift on its own rates.
+    const tied = { ...lower };
+    expect(
+      costTimesheet(afternoon, hoursRules, costRules, {
+        own: lower,
+        asThisShift: tied,
+        paidToday: [],
+      }).before,
+    ).toBe(lower);
   });
 });
 

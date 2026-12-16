@@ -15,7 +15,6 @@ import {
   type ShiftCost,
   type StateCode,
 } from "./pay";
-import type { PriorHours } from "./overtime";
 import { pickBillRule, pickRateCard, rateCardFromRow } from "./rates";
 
 /**
@@ -127,8 +126,6 @@ export type ShiftToPrice = {
   end: Date;
   breakMinutes: number;
   urgent: boolean;
-  /** A worker's hours with us before this shift that day and week. */
-  prior?: PriorHours;
 };
 
 /** Prices shifts for one business, work type, level and state. */
@@ -180,7 +177,6 @@ export function makePricer(scope: PricingScope, data: PricingData) {
           night: settings.night_hours,
         },
         rateCard,
-        shift.prior,
       );
     } catch (error) {
       return {
@@ -233,9 +229,7 @@ export function makePricer(scope: PricingScope, data: PricingData) {
       ok: true,
       date,
       minutes,
-      cost: costShift(minutes, rules, {
-        earlierShiftToday: (shift.prior?.dayMinutes ?? 0) > 0,
-      }),
+      cost: costShift(minutes, rules),
       rules,
       card: {
         id: card.id,

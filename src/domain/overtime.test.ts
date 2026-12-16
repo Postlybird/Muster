@@ -1,17 +1,126 @@
+import { fromZonedTime } from "date-fns-tz";
 import { describe, expect, it } from "vitest";
 
 import {
-  NO_PRIOR_HOURS,
+  hoursBefore,
   overtimeFromOtherShifts,
-  overtimeFromOtherShiftsMinutes,
-  priorHours,
+  overtimeNote,
   weekStart,
   workedMinutes,
   type BookedHours,
+  type BookedShift,
 } from "./overtime";
+import type { CostRules, HoursRules, PriorHours } from "./pay";
+import type { RateCard } from "./rates";
+import { costTimesheet } from "./timesheets";
 
 const DAY = 456; // 7.6 hours
 const limits = { dailyMinutes: DAY, weeklyMinutes: 38 * 60 };
+
+const SYDNEY = "Australia/Sydney";
+
+/** A Sydney wall-clock time, e.g. "2026-11-04T07:00". */
+function sydney(local: string): Date {
+  return fromZonedTime(`${local}:00`, SYDNEY);
+}
+
+const hoursRules: HoursRules = {
+  timeZone: SYDNEY,
+  publicHolidays: new Set(),
+  overtimeAfterMinutes: DAY,
+  weeklyOvertimeAfterMinutes: 38 * 60,
+  night: { start: "19:00", end: "06:00" },
+};
+
+/** Cleaning Services Award, level 1 casual: overtime after 7.6 hours. */
+const cleaner: RateCard = {
+  baseRateCents: 2748,
+  multipliers: {
+    ordinary: 1.25,
+    saturday: 1.75,
+    sunday: 2.25,
+    public_holiday: 2.75,
+    overtime: 1.75,
+    overtime_after: 2.25,
+    night: 1.25,
+  },
+  award: {
+    overtimeAfterMinutes: DAY,
+    tierMinutes: 120,
+    saturdayLaterFrom: null,
+    ordinaryHours: null,
+    earlyLate: null,
+    nightShiftFinishesBy: null,
+  },
+};
+
+/** Building award, CW1 casual: overtime after 8 hours, or outside 7 am to 6 pm. */
+const labourer: RateCard = {
+  baseRateCents: 2884,
+  multipliers: {
+    ordinary: 1.25,
+    saturday: 1.75,
+    saturday_after: 2.25,
+    sunday: 2.25,
+    public_holiday: 2.75,
+    overtime: 1.75,
+    overtime_after: 2.25,
+    night: 1.25,
+  },
+  award: {
+    overtimeAfterMinutes: 480,
+    tierMinutes: 120,
+    saturdayLaterFrom: "12:00",
+    ordinaryHours: { from: "07:00", to: "18:00" },
+    earlyLate: null,
+    nightShiftFinishesBy: null,
+  },
+};
+
+/** No on-costs or margin, so the charge is the pay. */
+const costRules = (card: RateCard): CostRules => ({
+  card,
+  billRule: { method: "markup", marginPct: 0 },
+  onCostPct: 0,
+  minEngagementMinutes: 0,
+  urgent: null,
+  gstPct: 10,
+});
+
+/** When a booking was made: hour `n` of 1 November 2026. */
+const at = (n: number) => `2026-11-01T${String(n).padStart(2, "0")}:00:00Z`;
+
+/** One of a worker's bookings, from and to Sydney wall-clock times. */
+const shift = (
+  shiftId: string,
+  from: string,
+  to: string,
+  options: {
+    bookedAt?: string;
+    card?: RateCard;
+    dailyAllowances?: string[];
+  } = {},
+): BookedShift => ({
+  shiftId,
+  bookedAt: options.bookedAt ?? at(0),
+  day: from.slice(0, 10),
+  hours: { start: sydney(from), finish: sydney(to), breakMinutes: 0 },
+  rules: hoursRules,
+  card: options.card,
+  dailyAllowances: options.dailyAllowances ?? [],
+});
+
+const tally = (
+  dayOrdinaryMinutes: number,
+  dayOvertimeMinutes: number,
+  weekOrdinaryMinutes: number,
+  saturdayMinutes = 0,
+): PriorHours => ({
+  dayOrdinaryMinutes,
+  dayOvertimeMinutes,
+  saturdayMinutes,
+  weekOrdinaryMinutes,
+});
 
 /** Wednesday 4 November 2026, and other days that week. */
 const booked = (
@@ -56,55 +165,160 @@ describe("workedMinutes", () => {
   });
 });
 
-describe("priorHours", () => {
-  it("counts the worker's other hours that day and week, a day at most up to its limit", () => {
-    const prior = priorHours(
-      { shiftId: "new", bookedAt: null, day: "2026-11-04" },
+describe("hoursBefore", () => {
+  const wednesday = { shiftId: "new", bookedAt: null, day: "2026-11-04" };
+
+  it("adds up the worker's hours that day and week, each shift on its own rates and on this one's", () => {
+    const earlier = hoursBefore(
+      wednesday,
       [
-        booked("a", "2026-11-04", 6),
-        booked("b", "2026-11-02", 10), // Monday, 2.4 h past the limit
-        booked("c", "2026-11-09", 8), // next week
+        // Monday, 10 hours labouring: 8 ordinary, then 2 overtime.
+        shift("a", "2026-11-02T07:00", "2026-11-02T17:00", { card: labourer }),
+        shift("b", "2026-11-04T07:00", "2026-11-04T13:00", { card: cleaner }),
+        shift("c", "2026-11-09T07:00", "2026-11-09T15:00"), // next week
       ],
-      DAY,
+      cleaner,
     );
-    expect(prior).toEqual({ dayMinutes: 360, weekOrdinaryMinutes: 360 + DAY });
+    expect(earlier.own).toEqual(tally(360, 0, 480 + 360));
+    // On cleaning rates Monday's 10 hours are 7.6 ordinary.
+    expect(earlier.asThisShift).toEqual(tally(360, 0, DAY + 360));
+    expect(earlier.paidToday).toEqual([]);
   });
 
-  it("only counts shifts booked before this one", () => {
-    const target = {
-      shiftId: "mine",
-      bookedAt: "2026-11-01T10:00:00Z",
-      day: "2026-11-04",
-    };
-    const prior = priorHours(
-      target,
-      [
-        booked("earlier", "2026-11-04", 6, "2026-11-01T09:00:00Z"),
-        booked("later", "2026-11-04", 4, "2026-11-01T11:00:00Z"),
-        booked("mine", "2026-11-04", 4, target.bookedAt),
-      ],
-      DAY,
-    );
-    expect(prior.dayMinutes).toBe(360);
+  it("only counts shifts booked before this one, and never the shift itself", () => {
+    const mine = { shiftId: "mine", bookedAt: at(2), day: "2026-11-04" };
+    const earlier = hoursBefore(mine, [
+      shift("earlier", "2026-11-04T07:00", "2026-11-04T13:00", {
+        bookedAt: at(1),
+      }),
+      shift("later", "2026-11-04T14:00", "2026-11-04T18:00", {
+        bookedAt: at(3),
+      }),
+      shift("mine", "2026-11-04T18:00", "2026-11-04T20:00", {
+        bookedAt: at(2),
+      }),
+    ]);
+    expect(earlier.own).toEqual(tally(360, 0, 360));
   });
 
   it("breaks a tie in booking time by shift, so two bookings never both count first", () => {
-    const at = "2026-11-01T09:00:00Z";
     const bookings = [
-      booked("a", "2026-11-04", 6, at),
-      booked("b", "2026-11-04", 4, at),
+      shift("a", "2026-11-04T07:00", "2026-11-04T13:00"),
+      shift("b", "2026-11-04T14:00", "2026-11-04T18:00"),
     ];
-    const forA = priorHours(
-      { shiftId: "a", bookedAt: at, day: "2026-11-04" },
-      bookings,
-      DAY,
+    const before = (shiftId: string) =>
+      hoursBefore({ shiftId, bookedAt: at(0), day: "2026-11-04" }, bookings).own
+        .dayOrdinaryMinutes;
+    expect([before("a"), before("b")]).toEqual([0, 360]);
+  });
+
+  it("adds them up in the order they were booked, not the order they're worked", () => {
+    // Friday booked first, then Wednesday: Wednesday's hours count after
+    // Friday's towards the week.
+    const earlier = hoursBefore(
+      { shiftId: "new", bookedAt: null, day: "2026-11-06" },
+      [
+        shift("fri", "2026-11-06T07:00", "2026-11-06T11:00", {
+          bookedAt: at(1),
+        }),
+        shift("wed", "2026-11-04T07:00", "2026-11-04T17:00", {
+          bookedAt: at(2),
+        }),
+      ],
     );
-    const forB = priorHours(
-      { shiftId: "b", bookedAt: at, day: "2026-11-04" },
-      bookings,
-      DAY,
+    expect(earlier.own).toEqual(tally(240, 0, 240 + DAY));
+  });
+
+  it("carries the day's overtime and Saturday hours to the next shift (Codex audit 02)", () => {
+    // Labouring 5 to 10 am: the 2 hours before 7 am are overtime.
+    expect(
+      hoursBefore(
+        wednesday,
+        [shift("a", "2026-11-04T05:00", "2026-11-04T10:00")],
+        labourer,
+      ).asThisShift,
+    ).toEqual(tally(180, 120, 180));
+    // Saturday 4 to 8 am.
+    expect(
+      hoursBefore(
+        { ...wednesday, day: "2026-11-07" },
+        [shift("a", "2026-11-07T04:00", "2026-11-07T08:00")],
+        labourer,
+      ).asThisShift,
+    ).toEqual(tally(240, 0, 240, 240));
+  });
+
+  it("names the once-a-day allowances paid with a shift booked earlier that day", () => {
+    const fares = "Fares and travel allowance";
+    const before = (bookings: BookedShift[]) =>
+      hoursBefore({ ...wednesday, bookedAt: at(3) }, bookings).paidToday;
+    expect(
+      before([
+        shift("a", "2026-11-04T07:00", "2026-11-04T10:00", {
+          bookedAt: at(1),
+          dailyAllowances: [fares],
+        }),
+        shift("b", "2026-11-04T11:00", "2026-11-04T13:00", {
+          bookedAt: at(2),
+          dailyAllowances: [fares],
+        }),
+      ]),
+    ).toEqual([fares]);
+    // Not by a shift without it, on another day, or booked later.
+    expect(
+      before([
+        shift("a", "2026-11-04T07:00", "2026-11-04T10:00", { bookedAt: at(1) }),
+        shift("b", "2026-11-03T07:00", "2026-11-03T10:00", {
+          bookedAt: at(1),
+          dailyAllowances: [fares],
+        }),
+        shift("c", "2026-11-04T16:00", "2026-11-04T18:00", {
+          bookedAt: at(4),
+          dailyAllowances: [fares],
+        }),
+      ]),
+    ).toEqual([]);
+  });
+});
+
+describe("pay after a worker's earlier hours", () => {
+  // Monday to Thursday, 8 hours a day, then Friday (Codex audit 02).
+  const week = (card: RateCard) =>
+    ["2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05"].map((day, i) =>
+      shift(`d${i}`, `${day}T07:00`, `${day}T15:00`, { card }),
     );
-    expect([forA.dayMinutes, forB.dayMinutes]).toEqual([0, 360]);
+  const friday = (card: RateCard, to: string, bookings: BookedShift[]) => {
+    const hours = {
+      start: sydney("2026-11-06T07:00"),
+      finish: sydney(`2026-11-06T${to}`),
+      breakMinutes: 0,
+    };
+    return costTimesheet(
+      hours,
+      hoursRules,
+      costRules(card),
+      hoursBefore(
+        { shiftId: "fri", bookedAt: null, day: "2026-11-06" },
+        bookings,
+        card,
+      ),
+    );
+  };
+
+  it("reads earlier shifts on their own rates when that pays more", () => {
+    // Four labouring days are 32 ordinary hours; on cleaning rates, 30.4.
+    const pay = friday(cleaner, "14:36", week(labourer));
+    expect(pay.before).toEqual(tally(0, 0, 1920));
+    expect(pay.minutes).toMatchObject({ ordinary: 360, overtime: 96 });
+    expect(pay.cost.payCents).toBe(28304);
+  });
+
+  it("reads them on this shift's rates when that pays more", () => {
+    // Four cleaning days are 30.4 ordinary hours; on labouring rates, 32.
+    const pay = friday(labourer, "15:00", week(cleaner));
+    expect(pay.before).toEqual(tally(0, 0, 1920));
+    expect(pay.minutes).toMatchObject({ ordinary: 360, overtime: 120 });
+    expect(pay.cost.payCents).toBe(31724);
   });
 });
 
@@ -167,41 +381,74 @@ describe("overtimeFromOtherShifts", () => {
   });
 });
 
-describe("overtimeFromOtherShiftsMinutes", () => {
-  it("counts the minutes past the daily limit that the other hours cause", () => {
-    expect(
-      overtimeFromOtherShiftsMinutes(
-        { dayMinutes: 360, weekOrdinaryMinutes: 360 },
-        240,
-        limits,
+describe("overtimeNote", () => {
+  const note = (
+    card: RateCard,
+    from: string,
+    to: string,
+    bookings: BookedShift[],
+  ) =>
+    overtimeNote(
+      { start: sydney(from), finish: sydney(to), breakMinutes: 0 },
+      hoursRules,
+      costRules(card),
+      hoursBefore(
+        { shiftId: "new", bookedAt: null, day: from.slice(0, 10) },
+        bookings,
+        card,
       ),
-    ).toEqual({ minutes: 144, reason: "day" });
+    );
+
+  it("is the overtime the worker's earlier hours that day cause, and what it adds", () => {
+    // 6 hours earlier that day, then 1 to 5 pm: 2.4 hours over 7.6.
+    expect(
+      note(cleaner, "2026-11-04T13:00", "2026-11-04T17:00", [
+        shift("a", "2026-11-04T07:00", "2026-11-04T13:00", { card: cleaner }),
+      ]),
+    ).toEqual({
+      minutes: 144,
+      reason: "day",
+      priorMinutes: 360,
+      // 2 hours at 1.75 and 0.4 at 2.25 instead of 1.25.
+      extraPayCents: 2748 + 1099,
+      extraBillCents: 2748 + 1099,
+    });
   });
 
   it("leaves out overtime the shift has on its own", () => {
     // 10 hours alone is 2.4 hours over; an hour before makes it 3.4.
     expect(
-      overtimeFromOtherShiftsMinutes(
-        { dayMinutes: 60, weekOrdinaryMinutes: 60 },
-        600,
-        limits,
-      ),
-    ).toEqual({ minutes: 60, reason: "day" });
+      note(cleaner, "2026-11-04T07:00", "2026-11-04T17:00", [
+        shift("a", "2026-11-04T06:00", "2026-11-04T07:00", { card: cleaner }),
+      ]),
+    ).toMatchObject({ minutes: 60, reason: "day", priorMinutes: 60 });
   });
 
-  it("counts the minutes past the weekly limit", () => {
+  it("says when it's the week's hours that did it", () => {
+    // Four labouring days of 8 hours, then 7.6 hours cleaning on Friday.
+    const days = ["2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05"];
     expect(
-      overtimeFromOtherShiftsMinutes(
-        { dayMinutes: 0, weekOrdinaryMinutes: 2200 },
-        240,
-        limits,
+      note(
+        cleaner,
+        "2026-11-06T07:00",
+        "2026-11-06T14:36",
+        days.map((day, i) =>
+          shift(`d${i}`, `${day}T07:00`, `${day}T15:00`, { card: labourer }),
+        ),
       ),
-    ).toEqual({ minutes: 160, reason: "week" });
+    ).toMatchObject({ minutes: 96, reason: "week", priorMinutes: 1920 });
   });
 
-  it("is none with no other hours", () => {
-    expect(overtimeFromOtherShiftsMinutes(NO_PRIOR_HOURS, 600, limits)).toEqual(
-      { minutes: 0, reason: "day" },
+  it("is none with no earlier hours, or when they add nothing", () => {
+    expect(note(cleaner, "2026-11-04T07:00", "2026-11-04T17:00", [])).toBe(
+      null,
     );
+    // Sunday's rate is as high as overtime's.
+    expect(
+      note(cleaner, "2026-11-08T13:00", "2026-11-08T17:00", [
+        shift("a", "2026-11-08T07:00", "2026-11-08T13:00", { card: cleaner }),
+        shift("b", "2026-11-08T05:00", "2026-11-08T07:00", { card: cleaner }),
+      ]),
+    ).toBe(null);
   });
 });
