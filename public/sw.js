@@ -8,6 +8,8 @@ self.addEventListener("push", (event) => {
       body: data.body || "",
       icon: "/icons/icon-192.png",
       badge: "/icons/icon-192.png",
+      // The message's id: one sent again replaces the first.
+      tag: data.tag,
       data: { url: data.url || "/" },
     }),
   );

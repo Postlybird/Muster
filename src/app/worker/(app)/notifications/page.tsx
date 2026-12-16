@@ -14,7 +14,10 @@ import { MarkRead } from "./mark-read";
 
 export const metadata: Metadata = { title: "Notifications" };
 
-/** Every message we've sent the worker, newest first (brief §5). */
+/**
+ * Every message we've sent the worker, newest first (brief §5), leaving
+ * out any withdrawn because it no longer applied when it was due.
+ */
 export default async function WorkerNotificationsPage() {
   const user = await requireRole("worker");
   const supabase = await createClient();
@@ -22,6 +25,7 @@ export default async function WorkerNotificationsPage() {
     .from("notifications")
     .select("id, title, body, url, created_at, read_at")
     .eq("profile_id", user.id)
+    .is("withdrawn_at", null)
     .order("created_at", { ascending: false })
     .limit(50);
   const unread = (messages ?? [])

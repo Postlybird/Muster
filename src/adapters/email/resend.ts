@@ -1,10 +1,18 @@
 import "server-only";
 
 import { brand } from "@/config/brand";
+import { pacer } from "@/lib/pacer";
 
+import { SendError, temporaryStatus } from "../send-error";
 import type { EmailMessage, EmailSender } from "./types";
 
 const RESEND_API = "https://api.resend.com/emails";
+
+/**
+ * Resend takes 10 requests a second, so a call-out to many workers would
+ * have some refused; this server sends at most 8 a second (Audit 04).
+ */
+const turn = pacer(8);
 
 /** Resend accepts tag values of ASCII letters, numbers, underscores and dashes. */
 function tagValue(tag: string): string {
@@ -39,7 +47,13 @@ export class ResendEmailSender implements EmailSender {
     this.replyTo = env.EMAIL_REPLY_TO?.trim() || brand.supportEmail;
   }
 
-  async send(message: EmailMessage): Promise<{ id: string }> {
+  async send(
+    message: EmailMessage,
+    { maxWaitMs }: { maxWaitMs?: number } = {},
+  ): Promise<{ id: string }> {
+    if (!(await turn(maxWaitMs))) {
+      throw new SendError("Waiting for Resend's speed limit", true);
+    }
     const response = await this.fetchImpl(RESEND_API, {
       method: "POST",
       headers: {
@@ -73,8 +87,9 @@ export class ResendEmailSender implements EmailSender {
     if (!response.ok) {
       // Resend says what was wrong; the address isn't repeated in our logs.
       const detail = await response.text().catch(() => "");
-      throw new Error(
+      throw new SendError(
         `Resend didn't send the email (${response.status}): ${detail.slice(0, 300)}`,
+        temporaryStatus(response.status),
       );
     }
     const result = (await response.json()) as { id?: string };

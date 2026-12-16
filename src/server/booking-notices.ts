@@ -75,7 +75,11 @@ export async function notifyBooked(
       suburb: job.suburb,
       shifts: shiftSummary(booked, job.timeZone),
     },
-    { url: `/worker/shifts/${jobId}`, urgent: soon(booked) },
+    {
+      url: `/worker/shifts/${jobId}`,
+      urgent: soon(booked),
+      shiftIds: booked.map((shift) => shift.id),
+    },
   );
 }
 
@@ -417,19 +421,20 @@ export async function notifyPossibleNoShow(jobId: string, workerId: string) {
 
 /**
  * Tells the business, and every admin, that nobody has taken a call-out
- * after the wait (a setting), so our team can ring around.
+ * after the wait (a setting), so our team can ring around. False if not
+ * everyone could be told, to try again (their messages are once each).
  */
 export async function notifyCalloutUnfilled(
   jobId: string,
   minutes: number,
   reach: number,
-) {
+): Promise<boolean> {
   const job = await jobFacts(jobId);
-  if (!job) return;
+  if (!job) return false;
   const first = job.shifts
     .filter((s) => s.status === "open")
     .toSorted((a, b) => a.starts_at.localeCompare(b.starts_at))[0];
-  if (!first) return;
+  if (!first) return true;
   const values = {
     work: job.category,
     site: job.site,
@@ -437,15 +442,16 @@ export async function notifyCalloutUnfilled(
     minutes: String(minutes),
     reach: reach === 1 ? "1 worker" : `${reach} workers`,
   };
-  if (job.postedBy) {
-    await notify("callout_unfilled", job.postedBy, values, {
+  const business =
+    !job.postedBy ||
+    (await notify("callout_unfilled", job.postedBy, values, {
       url: `/business/jobs/${jobId}`,
       dedupeKey: `callout_unfilled:${jobId}`,
-    });
-  }
-  await notifyAdmins(
+    }));
+  const admins = await notifyAdmins(
     "admin_callout_unfilled",
     { business: job.business, ...values },
     { url: "/admin/shifts", dedupeKey: `admin_callout_unfilled:${jobId}` },
   );
+  return business && admins;
 }

@@ -22,8 +22,16 @@ export type EmailMessage = {
   idempotencyKey?: string;
 };
 
-/** Sends email (summaries, invoices). Real provider: Resend (brief §8). */
+/**
+ * Sends email (summaries, invoices). Real provider: Resend (brief §8). A
+ * send that fails throws, a `SendError` saying whether trying again later
+ * may work. `maxWaitMs`: how long it may wait for the service's speed
+ * limit before giving up for now (temporarily).
+ */
 export interface EmailSender {
   readonly name: string;
-  send(message: EmailMessage): Promise<{ id: string }>;
+  send(
+    message: EmailMessage,
+    options?: { maxWaitMs?: number },
+  ): Promise<{ id: string }>;
 }

@@ -51,7 +51,7 @@ async function remind(kind: Kind, now: Date): Promise<number> {
     )
     .is(column, null)
     .select(
-      "id, workers(profile_id), shifts(starts_at, job_id, jobs(report_to_name, report_to_phone, categories(name), businesses(trading_name, legal_name), sites(address_line1, suburb, state, report_to_name, report_to_phone)))",
+      "id, shift_id, workers(profile_id), shifts(starts_at, job_id, jobs(report_to_name, report_to_phone, categories(name), businesses(trading_name, legal_name), sites(address_line1, suburb, state, report_to_name, report_to_phone)))",
     );
   await Promise.all(
     (claimed ?? []).map((booking) => {
@@ -87,7 +87,7 @@ async function remind(kind: Kind, now: Date): Promise<number> {
         kind === "day_before" ? "reminder_day_before" : "reminder_soon",
         booking.workers.profile_id,
         values,
-        { url: `/worker/shifts/${shift.job_id}` },
+        { url: `/worker/shifts/${shift.job_id}`, shiftIds: [booking.shift_id] },
       );
     }),
   );

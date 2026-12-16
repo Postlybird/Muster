@@ -130,6 +130,24 @@ export function channelsFor(
   return channels;
 }
 
+/** After each failed try, the minutes until the next; then hourly (Audit 04). */
+const RETRY_MINUTES = [1, 5, 15, 60];
+
+/**
+ * When to try a message again after its `attempts` tries have failed, or
+ * null once that's past when it stops being worth it: half an hour after
+ * it was made for a call-out offer, a day for anything else.
+ */
+export function retryAt(
+  message: { template: string; attempts: number; created_at: string },
+  now: Date,
+): Date | null {
+  const step = Math.min(Math.max(message.attempts, 1), RETRY_MINUTES.length);
+  const at = new Date(now.getTime() + RETRY_MINUTES[step - 1]! * 60_000);
+  const worth = (message.template === "urgent_offer" ? 30 : 24 * 60) * 60_000;
+  return at.getTime() <= Date.parse(message.created_at) + worth ? at : null;
+}
+
 function addDay(date: string): string {
   return new Date(Date.parse(`${date}T00:00:00Z`) + 86_400_000)
     .toISOString()

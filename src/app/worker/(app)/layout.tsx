@@ -14,7 +14,8 @@ export default async function WorkerAppLayout({
     .from("notifications")
     .select("id", { count: "exact", head: true })
     .eq("profile_id", user.id)
-    .is("read_at", null);
+    .is("read_at", null)
+    .is("withdrawn_at", null);
   return (
     <WorkerShell user={user} unread={count ?? 0}>
       {children}

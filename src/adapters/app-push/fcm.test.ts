@@ -5,6 +5,21 @@ vi.mock("server-only", () => ({}));
 const { fcmMessage, serviceAccount, tokenGone } = await import("./fcm");
 
 describe("fcmMessage", () => {
+  it("replaces an earlier copy of the same message", () => {
+    const { message } = fcmMessage(
+      { token: "abc", platform: "ios" },
+      { recipient: "w@example.test", title: "T", body: "B", tag: "n1" },
+    );
+    expect(message.android).toEqual({
+      priority: "HIGH",
+      notification: { tag: "n1" },
+    });
+    expect(message.apns).toEqual({
+      headers: { "apns-collapse-id": "n1" },
+      payload: { aps: { sound: "default" } },
+    });
+  });
+
   it("carries the title, the words and the page to open", () => {
     expect(
       fcmMessage(

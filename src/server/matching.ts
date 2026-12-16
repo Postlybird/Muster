@@ -45,6 +45,7 @@ async function notifyUrgentOffers(offers: UrgentOffer[]) {
         {
           url: `/worker/shifts/${shift.job_id}`,
           dedupeKey: `urgent_offer:${shift.id}:${profileId}`,
+          shiftIds: [shift.id],
         },
       );
     }),

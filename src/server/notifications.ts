@@ -5,6 +5,7 @@ import { cache } from "react";
 import { getEmailSender, type EmailAttachment } from "@/adapters/email";
 import { getAppPushSender } from "@/adapters/app-push";
 import { getPushSender } from "@/adapters/push";
+import { mayPass } from "@/adapters/send-error";
 import { getSmsSender, textsEnabled } from "@/adapters/sms";
 import { brand, contactLine } from "@/config/brand";
 import {
@@ -18,10 +19,12 @@ import {
   quietUntil,
   readPrefs,
   renderMessage,
+  retryAt,
   type Channel,
 } from "@/domain/notifications";
 import { zoneOf } from "@/lib/format";
 import { createAdminClient } from "@/lib/supabase/admin";
+import type { Database } from "@/lib/supabase/database.types";
 
 import { requestOrigin } from "./request";
 import { getAllSettings } from "./settings";
@@ -72,61 +75,160 @@ export type NotifyOptions = {
   dedupeKey?: string;
   /** Sends it now, even in quiet hours (urgent templates always go). */
   urgent?: boolean;
+  /**
+   * The shifts a booking message, reminder or call-out offer is about: if
+   * it no longer applies when it's due, it isn't sent (STANDS_WHILE).
+   */
+  shiftIds?: readonly string[];
 };
 
 /**
  * Tells someone something (brief §5). Never throws: a message that can't
- * be sent is logged, so it never undoes what the person just did.
+ * be saved is logged, so it never undoes what the person just did, and
+ * the result is false. Once saved, it's sent, and tried again until it
+ * goes. Nobody archived is told anything.
  */
 export async function notify<K extends TemplateKey>(
   key: K,
   profileId: string,
   values: TemplateValues<K>,
   options: NotifyOptions = {},
-): Promise<void> {
+): Promise<boolean> {
   try {
     await createNotification(key, profileId, values, options);
+    return true;
   } catch (error) {
-    console.error(`Couldn't send ${key} to ${profileId}`, error);
+    console.error(`Couldn't save ${key} for ${profileId}`, error);
+    return false;
   }
 }
 
-/** Tells every admin. */
+/**
+ * Who to tell, asked again if the database doesn't answer: a lookup that
+ * fails is logged, never taken as nobody (Audit 04).
+ */
+async function lookUp<T>(
+  who: string,
+  query: () => PromiseLike<{
+    data: T[] | null;
+    error: { message: string } | null;
+  }>,
+): Promise<T[] | null> {
+  for (let attempt = 1; ; attempt++) {
+    const { data, error } = await query();
+    if (!error) return data ?? [];
+    if (attempt === 3) {
+      console.error(`Couldn't find ${who} to tell: ${error.message}`);
+      return null;
+    }
+    await new Promise((resolve) => setTimeout(resolve, attempt * 500));
+  }
+}
+
+/** Tells every admin. True if each message was saved. */
 export async function notifyAdmins<K extends TemplateKey>(
   key: K,
   values: TemplateValues<K>,
   options: NotifyOptions = {},
-): Promise<void> {
-  const { data: admins } = await createAdminClient()
-    .from("profiles")
-    .select("id")
-    .eq("role", "admin")
-    .is("archived_at", null);
-  for (const person of admins ?? []) {
-    await notify(key, person.id, values, {
-      ...options,
-      dedupeKey: options.dedupeKey && `${options.dedupeKey}:${person.id}`,
-    });
+): Promise<boolean> {
+  const admins = await lookUp("our team", () =>
+    createAdminClient()
+      .from("profiles")
+      .select("id")
+      .eq("role", "admin")
+      .is("archived_at", null),
+  );
+  if (!admins) return false;
+  let saved = true;
+  for (const person of admins) {
+    saved =
+      (await notify(key, person.id, values, {
+        ...options,
+        dedupeKey: options.dedupeKey && `${options.dedupeKey}:${person.id}`,
+      })) && saved;
   }
+  return saved;
 }
 
-/** Tells the owners of a business about their account. */
+/** Tells the owners of a business about their account. True if each message was saved. */
 export async function notifyBusinessOwners<K extends TemplateKey>(
   key: K,
   businessId: string,
   values: TemplateValues<K>,
   options: NotifyOptions = {},
-): Promise<void> {
-  const { data: owners } = await createAdminClient()
-    .from("business_users")
-    .select("profile_id")
-    .eq("business_id", businessId)
-    .eq("role", "owner")
-    .is("archived_at", null)
-    .not("profile_id", "is", null);
-  for (const owner of owners ?? []) {
-    if (owner.profile_id) await notify(key, owner.profile_id, values, options);
+): Promise<boolean> {
+  const owners = await lookUp("the business's owners", () =>
+    createAdminClient()
+      .from("business_users")
+      .select("profile_id")
+      .eq("business_id", businessId)
+      .eq("role", "owner")
+      .is("archived_at", null)
+      .not("profile_id", "is", null),
+  );
+  if (!owners) return false;
+  let saved = true;
+  for (const owner of owners) {
+    if (owner.profile_id) {
+      saved = (await notify(key, owner.profile_id, values, options)) && saved;
+    }
   }
+  return saved;
+}
+
+/** How to reach someone now: their details, settings and devices. */
+async function contactOf(admin: Admin, profileId: string) {
+  const [person, browsers, phones] = await Promise.all([
+    admin
+      .from("profiles")
+      .select(
+        "email, phone, notification_prefs, archived_at, workers(home_state)",
+      )
+      .eq("id", profileId)
+      .maybeSingle(),
+    admin
+      .from("push_subscriptions")
+      .select("id, endpoint, p256dh, auth")
+      .eq("profile_id", profileId),
+    getAppPushSender()
+      ? admin
+          .from("app_devices")
+          .select("id, token, platform")
+          .eq("profile_id", profileId)
+      : { data: [], error: null },
+  ]);
+  const error = person.error ?? browsers.error ?? phones.error;
+  if (error) throw new Error(`Couldn't look them up: ${error.message}`);
+  if (!person.data) return null;
+  return {
+    ...person.data,
+    browsers: browsers.data ?? [],
+    phones: phones.data ?? [],
+  };
+}
+
+type Contact = NonNullable<Awaited<ReturnType<typeof contactOf>>>;
+
+/** Where a message goes now, by who they are and what they've turned off. */
+function channelsNow(key: TemplateKey, contact: Contact): Channel[] {
+  const template = TEMPLATES[key];
+  return channelsFor(
+    {
+      audience: template.audience,
+      hasPush: contact.browsers.length + contact.phones.length > 0,
+      canText: !!contact.phone && textsEnabled(),
+      hasEmail: !!contact.email,
+    },
+    template.category,
+    NOTIFICATION_CATEGORIES[template.category],
+    readPrefs(contact.notification_prefs),
+  );
+}
+
+/** Quiet hours are the person's own nights: a worker's home state, or Sydney for everyone else. */
+async function afterQuietHours(at: Date, contact: Contact): Promise<Date> {
+  const { quiet_hours } = await getAllSettings();
+  return quietUntil(at, quiet_hours, zoneOf(contact.workers?.home_state)) ?? at;
 }
 
 async function createNotification<K extends TemplateKey>(
@@ -137,54 +239,14 @@ async function createNotification<K extends TemplateKey>(
 ) {
   const admin = createAdminClient();
   const template = TEMPLATES[key];
-  const [
-    { data: person },
-    { count: browsers },
-    { count: phones },
-    settings,
-    message,
-  ] = await Promise.all([
-    admin
-      .from("profiles")
-      .select(
-        "email, phone, notification_prefs, archived_at, workers(home_state)",
-      )
-      .eq("id", profileId)
-      .maybeSingle(),
-    admin
-      .from("push_subscriptions")
-      .select("id", { count: "exact", head: true })
-      .eq("profile_id", profileId),
-    admin
-      .from("app_devices")
-      .select("id", { count: "exact", head: true })
-      .eq("profile_id", profileId),
-    getAllSettings(),
+  const [contact, message] = await Promise.all([
+    contactOf(admin, profileId),
     render(key, values, options.url),
   ]);
-  if (!person || person.archived_at) return;
-  const channels = channelsFor(
-    {
-      audience: template.audience,
-      hasPush: (browsers ?? 0) + (getAppPushSender() ? (phones ?? 0) : 0) > 0,
-      canText: !!person.phone && textsEnabled(),
-      hasEmail: !!person.email,
-    },
-    template.category,
-    NOTIFICATION_CATEGORIES[template.category],
-    readPrefs(person.notification_prefs),
-  );
+  if (!contact || contact.archived_at) return;
   const now = new Date();
   const urgent = ("urgent" in template && template.urgent) || !!options.urgent;
-  const sendAfter = urgent
-    ? now
-    : // Quiet hours are the person's own nights: a worker's home state, or
-      // Sydney for everyone else.
-      (quietUntil(
-        now,
-        settings.quiet_hours,
-        zoneOf(person.workers?.home_state),
-      ) ?? now);
+  const sendAfter = urgent ? now : await afterQuietHours(now, contact);
   const { data: saved, error } = await admin
     .from("notifications")
     .upsert(
@@ -195,175 +257,345 @@ async function createNotification<K extends TemplateKey>(
         body: message.short,
         message: message.text,
         url: options.url ?? null,
-        channels,
+        // How we'd reach them now; it's worked out again when it's sent.
+        channels: channelsNow(key, contact),
         urgent,
         send_after: sendAfter.toISOString(),
         dedupe_key: options.dedupeKey ?? null,
+        shift_ids: [...(options.shiftIds ?? [])],
       },
       { onConflict: "dedupe_key", ignoreDuplicates: true },
     )
     .select("id");
   if (error) throw new Error(`Couldn't save it: ${error.message}`);
   const id = saved?.[0]?.id;
-  if (id && sendAfter <= now) await deliver(admin, id);
+  if (id && sendAfter <= now) await sendNow(admin, id);
+}
+
+/** How long someone's request waits for an email service's speed limit; the rest go with the next run of the job. */
+const INLINE_WAIT_MS = 3_000;
+
+/** Sends a message that's just been made, unless something else is already sending it. */
+async function sendNow(admin: Admin, id: string) {
+  const { data, error } = await admin.rpc("claim_notifications", {
+    p_ids: [id],
+    p_limit: 1,
+  });
+  if (error) {
+    console.error(`Couldn't send message ${id} yet`, error);
+    return;
+  }
+  for (const row of data ?? []) await tryOnce(admin, row, INLINE_WAIT_MS);
+}
+
+type Claimed = Database["public"]["Tables"]["notifications"]["Row"];
+type Outcome =
+  "delivered" | "inApp" | "retrying" | "gaveUp" | "withdrawn" | "error";
+
+/** One try, for the job or straight after a message is made. */
+async function tryOnce(
+  admin: Admin,
+  row: Claimed,
+  maxWaitMs: number,
+): Promise<Outcome> {
+  try {
+    return await deliver(admin, row, maxWaitMs);
+  } catch (error) {
+    console.error(`Couldn't send message ${row.id} this time`, error);
+    // Its claim runs out in two minutes and it's tried again, while it's
+    // still worth it.
+    if (retryAt(row, new Date())) return "error";
+    await finish(admin, row, {
+      gave_up_at: new Date().toISOString(),
+      last_error: errorText(error),
+    }).catch(() => undefined);
+    return "gaveUp";
+  }
+}
+
+function errorText(error: unknown): string {
+  return (error instanceof Error ? error.message : String(error)).slice(0, 500);
 }
 
 /**
- * Sends one message by its channels, once: it's claimed first, so the
- * notifications job and the code that made it never both send it. A
- * worker whose devices all turned push off gets an email instead.
+ * Messages that no longer apply once the booking or shift they're about
+ * has changed (Audit 04): a booking message or reminder needs the worker
+ * still booked on one of its shifts that hasn't started, and a call-out
+ * offer a shift still open.
  */
-async function deliver(admin: Admin, id: string): Promise<void> {
-  const { data: claimed } = await admin
-    .from("notifications")
-    .update({ sent_at: new Date().toISOString() })
-    .eq("id", id)
-    .is("sent_at", null)
-    .select(
-      "id, profile_id, template, title, body, message, url, channels, urgent, profiles(email, phone, archived_at)",
-    );
-  const row = claimed?.[0];
-  if (!row) return;
-  const person = row.profiles;
-  // Someone who has closed their account (or been archived) since this was
-  // made gets nothing more: "we stop messaging you" (Audit 04).
-  if (person?.archived_at) return;
-  const failed: Channel[] = [];
-  const recipient = person?.email ?? person?.phone ?? row.profile_id;
-  const text = async () => {
-    if (!person?.phone) throw new Error("No mobile number");
-    const sms = getSmsSender();
-    if (!sms) throw new Error("Texts are off");
-    await sms.send({
-      to: person.phone,
-      body: `${brand.name}: ${row.message}`,
-      urgent: row.urgent,
-    });
-  };
-  const email = async () => {
-    if (!person?.email) throw new Error("No email address");
-    await getEmailSender().send({
-      to: person.email,
-      subject: row.title,
-      text: row.message,
-      tag: row.template,
-    });
-  };
-  for (const channel of row.channels as Channel[]) {
-    try {
-      if (channel === "push") {
-        const reached = await push(admin, row, recipient);
-        if (!reached) {
-          failed.push("push");
-          if (!row.channels.includes("email") && person?.email) await email();
-        }
-      } else if (channel === "sms") {
-        await text();
-      } else {
-        await email();
-      }
-    } catch (error) {
-      console.error(`Couldn't send ${row.template} by ${channel}`, error);
-      if (!failed.includes(channel)) failed.push(channel);
-    }
-  }
-  if (failed.length > 0) {
-    await admin
-      .from("notifications")
-      .update({ failed_channels: failed })
-      .eq("id", row.id);
-  }
+const STANDS_WHILE: Partial<Record<TemplateKey, "booked" | "open">> = {
+  booked: "booked",
+  reminder_day_before: "booked",
+  reminder_soon: "booked",
+  urgent_offer: "open",
+};
+
+/** Why a message no longer applies, or null while it does. */
+async function noLongerApplies(
+  admin: Admin,
+  row: Claimed,
+  now: Date,
+): Promise<"booking_ended" | "offer_closed" | null> {
+  const needs = STANDS_WHILE[row.template as TemplateKey];
+  if (!needs || row.shift_ids.length === 0) return null;
+  const { data, error } =
+    needs === "booked"
+      ? await admin
+          .from("assignments")
+          .select("id, workers!inner(profile_id), shifts!inner(starts_at)")
+          .in("shift_id", row.shift_ids)
+          .eq("status", "confirmed")
+          .eq("workers.profile_id", row.profile_id)
+          .gt("shifts.starts_at", now.toISOString())
+          .limit(1)
+      : await admin
+          .from("shifts")
+          .select("id")
+          .in("id", row.shift_ids)
+          .eq("status", "open")
+          .gt("starts_at", now.toISOString())
+          .limit(1);
+  if (error) throw new Error(`Couldn't check its shifts: ${error.message}`);
+  if ((data ?? []).length > 0) return null;
+  return needs === "booked" ? "booking_ended" : "offer_closed";
 }
 
-/** Sends to each of the person's devices; true if any got it. */
+/**
+ * One try at a claimed message (Audit 04): withdrawn if it no longer
+ * applies, otherwise sent each way that reaches them now. It's done once
+ * any service accepts it. A failure that may pass is tried again later,
+ * while it's still worth it (`retryAt()`); any other is given up. A
+ * worker whose devices all turned push off gets an email instead.
+ */
+async function deliver(
+  admin: Admin,
+  row: Claimed,
+  maxWaitMs: number,
+): Promise<Outcome> {
+  const now = new Date();
+  const contact = await contactOf(admin, row.profile_id);
+  const withdrawn =
+    !contact || contact.archived_at
+      ? "account_closed"
+      : await noLongerApplies(admin, row, now);
+  if (!contact || withdrawn) {
+    await finish(admin, row, {
+      withdrawn_at: now.toISOString(),
+      withdrawn_reason: withdrawn ?? "account_closed",
+    });
+    return "withdrawn";
+  }
+
+  const channels = channelsNow(row.template as TemplateKey, contact);
+  const delivered: Channel[] = [];
+  const errors: string[] = [];
+  let mayRetry = false;
+  const failed = (channel: Channel, error: unknown) => {
+    errors.push(`${channel}: ${errorText(error)}`);
+    mayRetry ||= channel !== "sms" && mayPass(error);
+  };
+
+  // Texts go at most once: marked first, never tried again.
+  const sms = getSmsSender();
+  if (channels.includes("sms") && contact.phone && sms && !row.texted_at) {
+    const { data: marked } = await admin
+      .from("notifications")
+      .update({ texted_at: now.toISOString() })
+      .eq("id", row.id)
+      .is("texted_at", null)
+      .select("id");
+    if (marked?.length) {
+      try {
+        await sms.send({
+          to: contact.phone,
+          body: `${brand.name}: ${row.message}`,
+          urgent: row.urgent,
+        });
+        delivered.push("sms");
+      } catch (error) {
+        failed("sms", error);
+      }
+    }
+  }
+
+  let email = channels.includes("email");
+  if (channels.includes("push")) {
+    const result = await push(admin, row, contact);
+    if (result.reached) delivered.push("push");
+    else if (contact.email) email = true;
+    else failed("push", result.error);
+  }
+
+  if (email && contact.email) {
+    try {
+      await getEmailSender().send(
+        {
+          to: contact.email,
+          subject: row.title,
+          text: row.message,
+          tag: row.template,
+          // The same every try, so a send that worked but wasn't recorded
+          // isn't sent twice.
+          idempotencyKey: `notification/${row.id}`,
+        },
+        { maxWaitMs },
+      );
+      delivered.push("email");
+    } catch (error) {
+      failed("email", error);
+    }
+  }
+
+  const lastError = errors.length > 0 ? errors.join("; ").slice(0, 500) : null;
+  if (delivered.length > 0) {
+    await finish(admin, row, {
+      delivered_at: now.toISOString(),
+      delivered_by: delivered,
+      last_error: lastError,
+    });
+    return "delivered";
+  }
+  if (!lastError) {
+    // Nothing to send: they've turned this kind off, so it's in the app only.
+    await finish(admin, row, {});
+    return "inApp";
+  }
+  const again = mayRetry ? retryAt(row, now) : null;
+  if (again) {
+    const { error } = await admin
+      .from("notifications")
+      .update({
+        send_after: (row.urgent
+          ? again
+          : await afterQuietHours(again, contact)
+        ).toISOString(),
+        claimed_until: null,
+        last_error: lastError,
+      })
+      .eq("id", row.id)
+      .eq("attempts", row.attempts);
+    if (error) throw new Error(`Couldn't put it back: ${error.message}`);
+    return "retrying";
+  }
+  await finish(admin, row, {
+    gave_up_at: now.toISOString(),
+    last_error: lastError,
+  });
+  return "gaveUp";
+}
+
+/**
+ * Marks a message finished (`sent_at`), if this try still holds it: one
+ * cut off part-way has been claimed again, by its attempt.
+ */
+async function finish(
+  admin: Admin,
+  row: Claimed,
+  fields: Database["public"]["Tables"]["notifications"]["Update"],
+) {
+  const { error } = await admin
+    .from("notifications")
+    .update({ ...fields, sent_at: new Date().toISOString() })
+    .eq("id", row.id)
+    .eq("attempts", row.attempts);
+  if (error) throw new Error(`Couldn't record it: ${error.message}`);
+}
+
+/**
+ * Sends to each of the person's devices, tagged with the message's id so
+ * one sent again replaces the first. Reached if any took it; a device
+ * that's gone is forgotten.
+ */
 async function push(
   admin: Admin,
-  row: { profile_id: string; title: string; body: string; url: string | null },
-  recipient: string,
-): Promise<boolean> {
-  const { data: devices } = await admin
-    .from("push_subscriptions")
-    .select("id, endpoint, p256dh, auth")
-    .eq("profile_id", row.profile_id);
+  row: Claimed,
+  contact: Contact,
+): Promise<{ reached: boolean; error?: unknown }> {
+  const notification = {
+    recipient: contact.email ?? contact.phone ?? row.profile_id,
+    title: row.title,
+    body: row.body,
+    url: row.url ?? undefined,
+    tag: row.id,
+  };
   let reached = false;
-  for (const device of devices ?? []) {
+  let lastError: unknown;
+  const done = async (
+    table: "push_subscriptions" | "app_devices",
+    id: string,
+    result: { id: string } | "gone",
+  ) => {
+    if (result === "gone") {
+      await admin.from(table).delete().eq("id", id);
+    } else {
+      reached = true;
+      await admin
+        .from(table)
+        .update({ last_used_at: new Date().toISOString() })
+        .eq("id", id);
+    }
+  };
+  for (const device of contact.browsers) {
     try {
       const result = await getPushSender().send(
         {
           endpoint: device.endpoint,
           keys: { p256dh: device.p256dh, auth: device.auth },
         },
-        {
-          recipient,
-          title: row.title,
-          body: row.body,
-          url: row.url ?? undefined,
-        },
+        notification,
       );
-      if (result === "gone") {
-        await admin.from("push_subscriptions").delete().eq("id", device.id);
-      } else {
-        reached = true;
-        await admin
-          .from("push_subscriptions")
-          .update({ last_used_at: new Date().toISOString() })
-          .eq("id", device.id);
-      }
+      await done("push_subscriptions", device.id, result);
     } catch (error) {
       console.error("Couldn't push to a device", error);
+      lastError = error;
     }
   }
-
   // The phone apps (docs/apps.md), through Firebase.
   const appPush = getAppPushSender();
-  if (!appPush) return reached;
-  const { data: phones } = await admin
-    .from("app_devices")
-    .select("id, token, platform")
-    .eq("profile_id", row.profile_id);
-  for (const phone of phones ?? []) {
+  for (const phone of appPush ? contact.phones : []) {
     try {
-      const result = await appPush.send(
+      const result = await appPush!.send(
         { token: phone.token, platform: phone.platform as "ios" | "android" },
-        {
-          recipient,
-          title: row.title,
-          body: row.body,
-          url: row.url ?? undefined,
-        },
+        notification,
       );
-      if (result === "gone") {
-        await admin.from("app_devices").delete().eq("id", phone.id);
-      } else {
-        reached = true;
-        await admin
-          .from("app_devices")
-          .update({ last_used_at: new Date().toISOString() })
-          .eq("id", phone.id);
-      }
+      await done("app_devices", phone.id, result);
     } catch (error) {
       console.error("Couldn't send to a phone", error);
+      lastError = error;
     }
   }
-  return reached;
+  return { reached, error: lastError ?? new Error("No devices") };
 }
 
 /**
- * The notifications job: sends messages held through quiet hours, oldest
- * first. Run it every 10 minutes, like the others.
+ * The notifications job, every minute (Audit 04): messages due, urgent
+ * first, then oldest, including those held for quiet hours and failed
+ * sends due another try. It stops taking more after `budgetMs`; any it
+ * claimed but didn't finish are tried again once their claim runs out.
  */
-export async function sendDueNotifications(limit = 200) {
+export async function sendDueNotifications(budgetMs = 45_000) {
   const admin = createAdminClient();
-  const { data, error } = await admin
-    .from("notifications")
-    .select("id")
-    .is("sent_at", null)
-    .lte("send_after", new Date().toISOString())
-    .order("send_after")
-    .limit(limit);
-  if (error) throw new Error(`Couldn't find messages: ${error.message}`);
-  for (const row of data ?? []) await deliver(admin, row.id);
-  return { sent: (data ?? []).length };
+  const started = Date.now();
+  const counts: Record<Outcome, number> = {
+    delivered: 0,
+    inApp: 0,
+    retrying: 0,
+    gaveUp: 0,
+    withdrawn: 0,
+    error: 0,
+  };
+  while (Date.now() - started < budgetMs) {
+    const { data, error } = await admin.rpc("claim_notifications", {
+      p_limit: 10,
+    });
+    if (error) throw new Error(`Couldn't find messages: ${error.message}`);
+    if (!data?.length) break;
+    for (const row of data) {
+      const left = budgetMs - (Date.now() - started);
+      counts[await tryOnce(admin, row, Math.max(0, left))]++;
+    }
+  }
+  return counts;
 }
 
 /**

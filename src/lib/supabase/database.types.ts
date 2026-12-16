@@ -2170,56 +2170,86 @@ export type Database = {
       };
       notifications: {
         Row: {
+          attempts: number;
           body: string;
           channels: string[];
+          claimed_until: string | null;
           created_at: string;
           dedupe_key: string | null;
+          delivered_at: string | null;
+          delivered_by: string[];
           failed_channels: string[];
+          gave_up_at: string | null;
           id: string;
+          last_error: string | null;
           message: string;
           profile_id: string;
           read_at: string | null;
           send_after: string;
           sent_at: string | null;
+          shift_ids: string[];
           template: string;
+          texted_at: string | null;
           title: string;
           urgent: boolean;
           url: string | null;
+          withdrawn_at: string | null;
+          withdrawn_reason: string | null;
         };
         ComputedFields: never;
         Insert: {
+          attempts?: number;
           body: string;
           channels?: string[];
+          claimed_until?: string | null;
           created_at?: string;
           dedupe_key?: string | null;
+          delivered_at?: string | null;
+          delivered_by?: string[];
           failed_channels?: string[];
+          gave_up_at?: string | null;
           id?: string;
+          last_error?: string | null;
           message: string;
           profile_id: string;
           read_at?: string | null;
           send_after?: string;
           sent_at?: string | null;
+          shift_ids?: string[];
           template: string;
+          texted_at?: string | null;
           title: string;
           urgent?: boolean;
           url?: string | null;
+          withdrawn_at?: string | null;
+          withdrawn_reason?: string | null;
         };
         Update: {
+          attempts?: number;
           body?: string;
           channels?: string[];
+          claimed_until?: string | null;
           created_at?: string;
           dedupe_key?: string | null;
+          delivered_at?: string | null;
+          delivered_by?: string[];
           failed_channels?: string[];
+          gave_up_at?: string | null;
           id?: string;
+          last_error?: string | null;
           message?: string;
           profile_id?: string;
           read_at?: string | null;
           send_after?: string;
           sent_at?: string | null;
+          shift_ids?: string[];
           template?: string;
+          texted_at?: string | null;
           title?: string;
           urgent?: boolean;
           url?: string | null;
+          withdrawn_at?: string | null;
+          withdrawn_reason?: string | null;
         };
         Relationships: [
           {
@@ -3975,6 +4005,42 @@ export type Database = {
           p_start: string;
         };
         Returns: undefined;
+      };
+      claim_notifications: {
+        Args: { p_ids?: string[]; p_limit?: number };
+        Returns: {
+          attempts: number;
+          body: string;
+          channels: string[];
+          claimed_until: string | null;
+          created_at: string;
+          dedupe_key: string | null;
+          delivered_at: string | null;
+          delivered_by: string[];
+          failed_channels: string[];
+          gave_up_at: string | null;
+          id: string;
+          last_error: string | null;
+          message: string;
+          profile_id: string;
+          read_at: string | null;
+          send_after: string;
+          sent_at: string | null;
+          shift_ids: string[];
+          template: string;
+          texted_at: string | null;
+          title: string;
+          urgent: boolean;
+          url: string | null;
+          withdrawn_at: string | null;
+          withdrawn_reason: string | null;
+        }[];
+        SetofOptions: {
+          from: "*";
+          to: "notifications";
+          isOneToOne: false;
+          isSetofReturn: true;
+        };
       };
       clock: {
         Args: {

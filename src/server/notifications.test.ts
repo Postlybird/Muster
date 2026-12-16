@@ -1,88 +1,447 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { sendDueNotifications } from "./notifications";
+import { SendError } from "@/adapters/send-error";
 
-// A stand-in for the database: each query answers with what the test set
-// for "<table>.<select|update>".
-type Answer = { data?: unknown; error?: unknown };
-const { answers, sendEmail } = vi.hoisted(() => ({
-  answers: new Map<string, Answer>(),
+import { notify, notifyAdmins, sendDueNotifications } from "./notifications";
+
+// A stand-in for the database, kept in memory: just enough of the query
+// builder and claim_notifications() for sending messages (Audit 04).
+type Row = Record<string, unknown>;
+const { db, failures, sendEmail, sendText } = vi.hoisted(() => ({
+  db: new Map<string, Row[]>(),
+  /** Errors to answer with, once each, by "<table>.<action>". */
+  failures: new Map<string, number>(),
   sendEmail: vi.fn(),
+  sendText: vi.fn(),
 }));
 
-function table(name: string) {
-  let query = "";
+function valueAt(row: Row, path: string): unknown {
+  return path
+    .split(".")
+    .reduce<unknown>((value, key) => (value as Row | null)?.[key], row);
+}
+
+function query(table: string) {
+  const filters: ((row: Row) => boolean)[] = [];
+  let action: "select" | "update" | "upsert" | "delete" = "select";
+  let values: Row = {};
+  let one = false;
+  let limit = Infinity;
   const chain = {
-    select: () => {
-      query ||= `${name}.select`;
+    select: () => chain,
+    update: (changes: Row) => {
+      action = "update";
+      values = changes;
       return chain;
     },
-    update: () => {
-      query = `${name}.update`;
+    upsert: (row: Row) => {
+      action = "upsert";
+      values = row;
       return chain;
     },
-    eq: () => chain,
-    is: () => chain,
-    lte: () => chain,
+    delete: () => {
+      action = "delete";
+      return chain;
+    },
+    eq: (path: string, value: unknown) => {
+      filters.push((row) => valueAt(row, path) === value);
+      return chain;
+    },
+    is: (path: string, value: null) => {
+      filters.push((row) => (valueAt(row, path) ?? null) === value);
+      return chain;
+    },
+    in: (path: string, list: unknown[]) => {
+      filters.push((row) => list.includes(valueAt(row, path)));
+      return chain;
+    },
+    gt: (path: string, value: string) => {
+      filters.push((row) => String(valueAt(row, path)) > value);
+      return chain;
+    },
+    not: () => chain,
     order: () => chain,
-    limit: () => chain,
-    then: (done: (value: Answer) => unknown) =>
-      done({ data: null, error: null, ...answers.get(query) }),
+    limit: (count: number) => {
+      limit = count;
+      return chain;
+    },
+    maybeSingle: () => {
+      one = true;
+      return chain;
+    },
+    then: (done: (value: { data: unknown; error: unknown }) => unknown) => {
+      const key = `${table}.${action}`;
+      if (failures.get(key)) {
+        failures.set(key, failures.get(key)! - 1);
+        return done({ data: null, error: { message: `${key} failed` } });
+      }
+      const rows = db.get(table) ?? [];
+      if (action === "upsert") {
+        const taken =
+          values.dedupe_key &&
+          rows.some((row) => row.dedupe_key === values.dedupe_key);
+        if (taken) return done({ data: [], error: null });
+        const row = newMessage(values);
+        rows.push(row);
+        db.set(table, rows);
+        return done({ data: [{ id: row.id }], error: null });
+      }
+      const matching = rows
+        .filter((row) => filters.every((test) => test(row)))
+        .slice(0, limit);
+      if (action === "update") {
+        for (const row of matching) Object.assign(row, values);
+      }
+      if (action === "delete") {
+        db.set(
+          table,
+          rows.filter((row) => !matching.includes(row)),
+        );
+      }
+      return done({
+        data: one ? (matching[0] ?? null) : matching.map((row) => ({ ...row })),
+        error: null,
+      });
+    },
   };
   return chain;
 }
 
+let ids = 0;
+function newMessage(values: Row): Row {
+  return {
+    id: `n${++ids}`,
+    attempts: 0,
+    claimed_until: null,
+    sent_at: null,
+    delivered_at: null,
+    delivered_by: [],
+    withdrawn_at: null,
+    withdrawn_reason: null,
+    gave_up_at: null,
+    last_error: null,
+    texted_at: null,
+    read_at: null,
+    created_at: new Date().toISOString(),
+    shift_ids: [],
+    dedupe_key: null,
+    ...values,
+  };
+}
+
+/** claim_notifications(), as the migration has it. */
+function claim({
+  p_ids,
+  p_limit = 10,
+}: {
+  p_ids?: string[];
+  p_limit?: number;
+}) {
+  const now = new Date().toISOString();
+  const due = (db.get("notifications") ?? [])
+    .filter(
+      (row) =>
+        row.sent_at === null &&
+        String(row.send_after) <= now &&
+        (row.claimed_until === null || String(row.claimed_until) <= now) &&
+        (!p_ids || p_ids.includes(String(row.id))),
+    )
+    .toSorted(
+      (a, b) =>
+        Number(b.urgent) - Number(a.urgent) ||
+        String(a.send_after).localeCompare(String(b.send_after)),
+    )
+    .slice(0, p_limit);
+  for (const row of due) {
+    row.claimed_until = new Date(Date.now() + 120_000).toISOString();
+    row.attempts = Number(row.attempts) + 1;
+  }
+  return Promise.resolve({ data: due.map((row) => ({ ...row })), error: null });
+}
+
 vi.mock("@/lib/supabase/admin", () => ({
-  createAdminClient: () => ({ from: table }),
+  createAdminClient: () => ({
+    from: query,
+    rpc: (name: string, args: { p_ids?: string[]; p_limit?: number }) =>
+      name === "claim_notifications"
+        ? claim(args)
+        : Promise.reject(new Error(`No ${name}`)),
+  }),
 }));
+vi.mock("./settings", () => ({
+  getAllSettings: async () => ({
+    quiet_hours: { start: "21:00", end: "06:00" },
+  }),
+}));
+vi.mock("./request", () => ({ requestOrigin: async () => "https://app.test" }));
 vi.mock("@/adapters/email", () => ({
-  getEmailSender: () => ({ send: sendEmail }),
+  getEmailSender: () => ({ name: "test", send: sendEmail }),
 }));
 vi.mock("@/adapters/sms", () => ({
-  getSmsSender: () => null,
-  textsEnabled: () => false,
+  getSmsSender: () => ({ name: "test", send: sendText }),
+  textsEnabled: () => true,
+}));
+vi.mock("@/adapters/push", () => ({
+  getPushSender: () => ({ name: "test", send: vi.fn() }),
 }));
 vi.mock("@/adapters/app-push", () => ({ getAppPushSender: () => null }));
 
-/** A message due now, by email, to someone in the state given. */
-function dueMessage(person: { archived_at: string | null }) {
-  answers.set("notifications.select", { data: [{ id: "n1" }] });
-  answers.set("notifications.update", {
-    data: [
-      {
-        id: "n1",
-        profile_id: "p1",
-        template: "booked",
-        title: "You're booked",
-        body: "You're booked",
-        message: "You're booked for Tuesday.",
-        url: null,
-        channels: ["email"],
-        urgent: false,
-        profiles: { email: "worker@example.com", phone: null, ...person },
-      },
-    ],
-  });
+const WORKER = {
+  id: "p1",
+  email: "worker@example.com",
+  phone: "+61412345678",
+  notification_prefs: {},
+  archived_at: null,
+  workers: { home_state: "NSW" },
+};
+
+/** Ten in the morning in Sydney, outside quiet hours. */
+const MORNING = new Date("2026-12-16T23:00:00Z");
+
+function messages() {
+  return db.get("notifications") ?? [];
+}
+
+/** Moves the clock on, then runs the job. */
+async function jobAfter(seconds: number) {
+  vi.setSystemTime(Date.now() + seconds * 1000);
+  return sendDueNotifications();
 }
 
 beforeEach(() => {
-  answers.clear();
-  sendEmail.mockReset();
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(MORNING);
+  db.clear();
+  failures.clear();
+  db.set("profiles", [{ ...WORKER }]);
+  sendEmail.mockReset().mockResolvedValue({ id: "e" });
+  sendText.mockReset().mockResolvedValue({ id: "t" });
 });
 
-describe("the notifications job", () => {
-  it("sends a message that's due", async () => {
-    dueMessage({ archived_at: null });
-    await sendDueNotifications();
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("sending a message", () => {
+  it("sends it straight away, once, with a key that stays the same", async () => {
+    expect(await notify("activated", "p1", {}, {})).toBe(true);
     expect(sendEmail).toHaveBeenCalledTimes(1);
-    expect(sendEmail).toHaveBeenCalledWith(
-      expect.objectContaining({ to: "worker@example.com" }),
-    );
+    expect(sendEmail.mock.calls[0]![0]).toMatchObject({
+      to: "worker@example.com",
+      idempotencyKey: "notification/n1",
+    });
+    expect(messages()[0]).toMatchObject({
+      attempts: 1,
+      delivered_by: ["email"],
+    });
+    expect(messages()[0]!.sent_at).not.toBeNull();
+    await jobAfter(600);
+    expect(sendEmail).toHaveBeenCalledTimes(1);
   });
 
-  it("sends nothing to someone who closed their account after it was made", async () => {
-    dueMessage({ archived_at: "2026-12-16T01:00:00Z" });
-    await sendDueNotifications();
+  it("tries a busy email service again a minute later, and sends it once", async () => {
+    sendEmail.mockRejectedValueOnce(new SendError("Too many requests", true));
+    await notify("activated", "p1", {}, {});
+    expect(messages()[0]).toMatchObject({
+      sent_at: null,
+      attempts: 1,
+      claimed_until: null,
+      last_error: "email: Too many requests",
+    });
+    await jobAfter(30);
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+    await jobAfter(31);
+    expect(sendEmail).toHaveBeenCalledTimes(2);
+    expect(messages()[0]).toMatchObject({
+      attempts: 2,
+      delivered_by: ["email"],
+    });
+    await jobAfter(3600);
+    expect(sendEmail).toHaveBeenCalledTimes(2);
+  });
+
+  it("gives up at once on an address that can't work", async () => {
+    sendEmail.mockRejectedValue(new SendError("No such address", false));
+    await notify("activated", "p1", {}, {});
+    expect(messages()[0]!.gave_up_at).not.toBeNull();
+    expect(messages()[0]!.sent_at).not.toBeNull();
+    await jobAfter(3600);
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops trying a call-out offer after half an hour", async () => {
+    db.set("shifts", [
+      { id: "s1", status: "open", starts_at: "2026-12-17T03:00:00Z" },
+    ]);
+    sendEmail.mockRejectedValue(new SendError("Down", true));
+    sendText.mockRejectedValue(new Error("Down"));
+    await notify(
+      "urgent_offer",
+      "p1",
+      { work: "Cleaner", suburb: "Ryde", when: "today", pay: "", how: "" },
+      { shiftIds: ["s1"] },
+    );
+    // Tried again 1, 5 and 15 minutes later; the next would be past 30.
+    for (const seconds of [60, 300, 900, 3600]) await jobAfter(seconds);
+    expect(sendEmail).toHaveBeenCalledTimes(4);
+    expect(sendText).toHaveBeenCalledTimes(1);
+    expect(messages()[0]!.gave_up_at).not.toBeNull();
+  });
+
+  it("texts a call-out at most once, while the email is tried again", async () => {
+    db.set("shifts", [
+      { id: "s1", status: "open", starts_at: "2026-12-17T03:00:00Z" },
+    ]);
+    sendText.mockRejectedValueOnce(new Error("Twilio down"));
+    sendEmail.mockRejectedValueOnce(new SendError("Busy", true));
+    await notify(
+      "urgent_offer",
+      "p1",
+      { work: "Cleaner", suburb: "Ryde", when: "today", pay: "", how: "" },
+      { shiftIds: ["s1"] },
+    );
+    await jobAfter(61);
+    expect(sendText).toHaveBeenCalledTimes(1);
+    expect(sendEmail).toHaveBeenCalledTimes(2);
+    expect(messages()[0]!.delivered_by).toEqual(["email"]);
+  });
+
+  it("tries a send cut off part-way again once its claim runs out, with the same key", async () => {
+    // The email goes, but recording it fails.
+    failures.set("notifications.update", 1);
+    await notify("activated", "p1", {}, {});
+    expect(messages()[0]!.sent_at).toBeNull();
+    await jobAfter(60);
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+    await jobAfter(61);
+    expect(sendEmail).toHaveBeenCalledTimes(2);
+    // Resend drops the second: it has the first's key.
+    expect(sendEmail.mock.calls[1]![0].idempotencyKey).toBe(
+      sendEmail.mock.calls[0]![0].idempotencyKey,
+    );
+    expect(messages()[0]!.sent_at).not.toBeNull();
+  });
+
+  it("sends each message exactly once when the email service fails a third of the time", async () => {
+    let calls = 0;
+    const accepted = new Map<string, number>();
+    sendEmail.mockImplementation(
+      async (message: { idempotencyKey: string }) => {
+        if (++calls % 3 === 0) throw new SendError("Busy", true);
+        accepted.set(
+          message.idempotencyKey,
+          (accepted.get(message.idempotencyKey) ?? 0) + 1,
+        );
+        return { id: "e" };
+      },
+    );
+    for (let i = 0; i < 30; i++) {
+      await notify("activated", "p1", {}, { dedupeKey: `test:${i}` });
+    }
+    // Two hours: a message unlucky four times waits 1, 5, 15 and 60 minutes.
+    for (let minute = 0; minute < 120; minute++) await jobAfter(60);
+    expect(accepted.size).toBe(30);
+    expect([...accepted.values()].every((count) => count === 1)).toBe(true);
+    expect(messages().every((row) => row.delivered_at)).toBe(true);
+  });
+});
+
+describe("a message that no longer applies when it's due", () => {
+  /** A booking message held for quiet hours, about shift s1. */
+  async function heldBookingMessage() {
+    vi.setSystemTime(new Date("2026-12-16T11:00:00Z")); // 10 pm in Sydney
+    db.set("shifts", [{ id: "s1", starts_at: "2026-12-18T22:00:00Z" }]);
+    db.set("assignments", [
+      {
+        id: "a1",
+        shift_id: "s1",
+        status: "confirmed",
+        workers: { profile_id: "p1" },
+        shifts: { starts_at: "2026-12-18T22:00:00Z" },
+      },
+    ]);
+    await notify(
+      "booked",
+      "p1",
+      { work: "Cleaner", business: "Westside", suburb: "Ryde", shifts: "Fri" },
+      { shiftIds: ["s1"] },
+    );
     expect(sendEmail).not.toHaveBeenCalled();
+  }
+
+  it("is withdrawn once the booking is cancelled", async () => {
+    await heldBookingMessage();
+    db.get("assignments")![0]!.status = "cancelled_by_business";
+    await jobAfter(9 * 3600);
+    expect(sendEmail).not.toHaveBeenCalled();
+    expect(messages()[0]).toMatchObject({ withdrawn_reason: "booking_ended" });
+  });
+
+  it("goes in the morning while the booking stands", async () => {
+    await heldBookingMessage();
+    await jobAfter(9 * 3600);
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+  });
+
+  it("is withdrawn when the call-out it offers has been filled", async () => {
+    db.set("shifts", [
+      { id: "s1", status: "filled", starts_at: "2026-12-17T03:00:00Z" },
+    ]);
+    await notify(
+      "urgent_offer",
+      "p1",
+      { work: "Cleaner", suburb: "Ryde", when: "today", pay: "", how: "" },
+      { shiftIds: ["s1"] },
+    );
+    expect(sendEmail).not.toHaveBeenCalled();
+    expect(sendText).not.toHaveBeenCalled();
+    expect(messages()[0]).toMatchObject({ withdrawn_reason: "offer_closed" });
+  });
+
+  it("is withdrawn for someone who closed their account after it was made", async () => {
+    vi.setSystemTime(new Date("2026-12-16T11:00:00Z")); // 10 pm, held
+    await notify("activated", "p1", {}, {});
+    db.get("profiles")![0]!.archived_at = "2026-12-16T12:00:00Z";
+    await jobAfter(9 * 3600);
+    expect(sendEmail).not.toHaveBeenCalled();
+    expect(messages()[0]).toMatchObject({ withdrawn_reason: "account_closed" });
+  });
+});
+
+describe("telling our team", () => {
+  beforeEach(() => {
+    db.set("profiles", [{ ...WORKER, id: "a1", role: "admin", workers: null }]);
+  });
+
+  it("asks again when the database doesn't answer the first time", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(MORNING);
+    failures.set("profiles.select", 2);
+    const told = notifyAdmins("admin_business_submitted", {
+      business: "Acme",
+      abn: "51 824 753 556",
+      owner: "Sam Lee",
+    });
+    await vi.runAllTimersAsync();
+    expect(await told).toBe(true);
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+  });
+
+  it("says so, rather than telling nobody, when it never answers", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(MORNING);
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    failures.set("profiles.select", 3);
+    const told = notifyAdmins("admin_business_submitted", {
+      business: "Acme",
+      abn: "51 824 753 556",
+      owner: "Sam Lee",
+    });
+    await vi.runAllTimersAsync();
+    expect(await told).toBe(false);
+    expect(logged).toHaveBeenCalledWith(
+      expect.stringContaining("Couldn't find our team to tell"),
+    );
+    logged.mockRestore();
   });
 });

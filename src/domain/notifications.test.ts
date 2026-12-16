@@ -8,6 +8,7 @@ import {
   quietUntil,
   readPrefs,
   renderMessage,
+  retryAt,
   templateProblems,
 } from "./notifications";
 
@@ -168,5 +169,32 @@ describe("quiet hours", () => {
         SYDNEY,
       ),
     ).toBe(null);
+  });
+});
+
+describe("trying a message again (Audit 04)", () => {
+  const made = "2026-12-16T00:00:00Z";
+  const at = (minutes: number) => new Date(Date.parse(made) + minutes * 60_000);
+  const message = (template: string, attempts: number) => ({
+    template,
+    attempts,
+    created_at: made,
+  });
+
+  it("waits longer each time: 1, 5, 15, then every 60 minutes", () => {
+    expect(retryAt(message("activated", 1), at(0))).toEqual(at(1));
+    expect(retryAt(message("activated", 2), at(1))).toEqual(at(6));
+    expect(retryAt(message("activated", 3), at(6))).toEqual(at(21));
+    expect(retryAt(message("activated", 4), at(21))).toEqual(at(81));
+    expect(retryAt(message("activated", 9), at(81))).toEqual(at(141));
+  });
+
+  it("stops once it's too late to matter: half an hour for a call-out offer, a day for the rest", () => {
+    expect(retryAt(message("urgent_offer", 3), at(6))).toEqual(at(21));
+    expect(retryAt(message("urgent_offer", 4), at(21))).toBeNull();
+    expect(retryAt(message("activated", 9), at(22 * 60 + 59))).toEqual(
+      at(23 * 60 + 59),
+    );
+    expect(retryAt(message("activated", 9), at(23 * 60 + 30))).toBeNull();
   });
 });

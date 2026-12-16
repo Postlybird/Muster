@@ -13,7 +13,7 @@ select set_eq(
     'finish-shifts 2-59/10 * * * *',
     'attendance 4-59/10 * * * *',
     'timesheets 6-59/10 * * * *',
-    'notifications 8-59/10 * * * *',
+    'notifications * * * * *',
     'compliance 15 * * * *',
     'callouts 1-59/5 * * * *',
     'pay-run 5 19,20,21 * * *',

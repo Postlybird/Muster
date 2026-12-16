@@ -4,6 +4,7 @@ import webpush from "web-push";
 
 import { brand } from "@/config/brand";
 
+import { SendError, temporaryStatus } from "../send-error";
 import type { PushNotification, PushSender, PushTarget } from "./types";
 
 /**
@@ -36,18 +37,20 @@ export class WebPushSender implements PushSender {
           title: notification.title,
           body: notification.body,
           url: notification.url,
+          tag: notification.tag,
         }),
         { TTL: 24 * 60 * 60 },
       );
       return { id: String(result.statusCode) };
     } catch (error) {
-      if (
-        error instanceof webpush.WebPushError &&
-        (error.statusCode === 404 || error.statusCode === 410)
-      ) {
+      if (!(error instanceof webpush.WebPushError)) throw error;
+      if (error.statusCode === 404 || error.statusCode === 410) {
         return "gone" as const;
       }
-      throw error;
+      throw new SendError(
+        `The push service didn't take it (${error.statusCode})`,
+        temporaryStatus(error.statusCode),
+      );
     }
   }
 }

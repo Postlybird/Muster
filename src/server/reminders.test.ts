@@ -44,6 +44,7 @@ function dueSoon(startsAt: string) {
     data: [
       {
         id: "a1",
+        shift_id: "s1",
         workers: { profile_id: "p1" },
         shifts: {
           starts_at: startsAt,
@@ -80,7 +81,7 @@ describe("the two-hour reminder", () => {
       "reminder_soon",
       "p1",
       expect.objectContaining({ when: "today from 1:00 pm" }),
-      { url: "/worker/shifts/j1" },
+      { url: "/worker/shifts/j1", shiftIds: ["s1"] },
     );
   });
 
@@ -91,7 +92,7 @@ describe("the two-hour reminder", () => {
       "reminder_soon",
       "p1",
       expect.objectContaining({ when: "on Thu 17 Dec from 1:30 am" }),
-      { url: "/worker/shifts/j1" },
+      { url: "/worker/shifts/j1", shiftIds: ["s1"] },
     );
   });
 });

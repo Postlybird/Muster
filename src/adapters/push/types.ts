@@ -11,11 +11,14 @@ export type PushNotification = {
   body: string;
   /** Page to open when tapped. */
   url?: string;
+  /** The message's id: if it's sent again, it replaces the first. */
+  tag?: string;
 };
 
 /**
  * Web push to the installed app (brief §5), with the free Web Push
- * protocol and our own VAPID keys.
+ * protocol and our own VAPID keys. A send that fails throws, a
+ * `SendError` saying whether trying again later may work.
  */
 export interface PushSender {
   readonly name: string;

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { SendError } from "../send-error";
 import { ResendEmailSender } from "./resend";
 
 const env = {
@@ -94,5 +95,68 @@ describe("ResendEmailSender", () => {
     await expect(
       sender.send({ to: "nobody@example.com", subject: "Hi", text: "Hi" }),
     ).rejects.not.toThrow(/nobody@example\.com/);
+  });
+
+  it("says whether trying again later may work (Audit 04)", async () => {
+    for (const [status, temporary] of [
+      [429, true],
+      [500, true],
+      [503, true],
+      [422, false],
+      [403, false],
+    ] as const) {
+      const sender = new ResendEmailSender(env, fakeFetch(status, "{}"));
+      const error = await sender
+        .send({ to: "a@example.com", subject: "Hi", text: "Hi" })
+        .catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(SendError);
+      expect((error as SendError).temporary).toBe(temporary);
+    }
+  });
+
+  it("keeps under Resend's limit when a call-out emails many workers at once (Audit 04)", async () => {
+    vi.useFakeTimers();
+    try {
+      // A stand-in Resend that refuses anything over 10 in a second.
+      const taken: number[] = [];
+      const fetchImpl = vi.fn(async () => {
+        const now = Date.now();
+        if (taken.filter((at) => at > now - 1000).length >= 10) {
+          return new Response("{}", { status: 429 });
+        }
+        taken.push(now);
+        return new Response(JSON.stringify({ id: "email_1" }), {
+          status: 200,
+        });
+      });
+      const sender = new ResendEmailSender(env, fetchImpl);
+      const sends = Promise.allSettled(
+        Array.from({ length: 30 }, (_, i) =>
+          sender.send({ to: `w${i}@example.com`, subject: "Hi", text: "Hi" }),
+        ),
+      );
+      await vi.runAllTimersAsync();
+      const results = await sends;
+      expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(30);
+      expect(fetchImpl).toHaveBeenCalledTimes(30);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("leaves a send for later rather than wait too long for its turn", async () => {
+    vi.useFakeTimers();
+    try {
+      const sender = new ResendEmailSender(env, fakeFetch(200, { id: "e" }));
+      const message = { to: "a@example.com", subject: "Hi", text: "Hi" };
+      const first = sender.send(message);
+      await vi.runAllTimersAsync();
+      await first;
+      await expect(
+        sender.send(message, { maxWaitMs: 0 }),
+      ).rejects.toMatchObject({ temporary: true });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

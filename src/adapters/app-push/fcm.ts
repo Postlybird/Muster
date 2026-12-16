@@ -3,6 +3,7 @@ import "server-only";
 import { createSign } from "node:crypto";
 
 import type { PushNotification } from "../push/types";
+import { SendError, temporaryStatus } from "../send-error";
 import type { AppPushSender, AppPushTarget } from "./types";
 
 /**
@@ -41,8 +42,19 @@ export function fcmMessage(
       token: target.token,
       notification: { title: notification.title, body: notification.body },
       data: notification.url ? { url: notification.url } : {},
-      android: { priority: "HIGH" },
-      apns: { payload: { aps: { sound: "default" } } },
+      // The message's id: one sent again replaces the first.
+      android: {
+        priority: "HIGH",
+        ...(notification.tag
+          ? { notification: { tag: notification.tag } }
+          : {}),
+      },
+      apns: {
+        ...(notification.tag
+          ? { headers: { "apns-collapse-id": notification.tag } }
+          : {}),
+        payload: { aps: { sound: "default" } },
+      },
     },
   };
 }
@@ -121,6 +133,9 @@ export class FcmAppPushSender implements AppPushSender {
       return { id: (JSON.parse(body) as { name: string }).name };
     }
     if (tokenGone(response.status, body)) return "gone" as const;
-    throw new Error(`Firebase didn't send it: ${response.status} ${body}`);
+    throw new SendError(
+      `Firebase didn't send it: ${response.status} ${body.slice(0, 300)}`,
+      temporaryStatus(response.status),
+    );
   }
 }

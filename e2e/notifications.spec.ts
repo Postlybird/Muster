@@ -3,6 +3,7 @@ import { expect, test, type APIRequestContext } from "@playwright/test";
 import {
   bookTestWorker,
   expectAccessible,
+  pageAs,
   postTestJob,
   releaseTestJob,
   serviceClient,
@@ -190,22 +191,34 @@ test("a worker can turn reminders off, and still sees them in the app", async ({
   await expect(page.getByText("Shift tomorrow").first()).toBeVisible();
 });
 
-test("non-urgent messages wait for quiet hours to end", async ({ request }) => {
-  test.setTimeout(90_000);
-  const service = serviceClient();
-  const name = "Hannah Schmidt";
-  const { email } = await personCalled(name);
-  // Quiet hours from an hour ago to an hour from now, Sydney time.
+/** Quiet hours from an hour ago to an hour from now, Sydney time. */
+async function quietHoursNow() {
   const local = (offset: number) =>
     new Date(Date.now() + offset * 3_600_000).toLocaleTimeString("en-GB", {
       timeZone: "Australia/Sydney",
       hour: "2-digit",
       minute: "2-digit",
     });
-  await service
+  await serviceClient()
     .from("settings")
     .update({ value: { start: local(-1), end: local(1) } })
     .eq("key", "quiet_hours");
+}
+
+/** Lets messages held for later go when the notifications job next runs. */
+async function dueNow(ids: string[]) {
+  await serviceClient()
+    .from("notifications")
+    .update({ send_after: new Date(Date.now() - 60_000).toISOString() })
+    .in("id", ids);
+}
+
+test("non-urgent messages wait for quiet hours to end", async ({ request }) => {
+  test.setTimeout(90_000);
+  const service = serviceClient();
+  const name = "Hannah Schmidt";
+  const { email } = await personCalled(name);
+  await quietHoursNow();
 
   const { jobId } = await shiftTomorrow(name);
   await runJob(request, "reminders");
@@ -214,13 +227,125 @@ test("non-urgent messages wait for quiet hours to end", async ({ request }) => {
   // Quiet hours end: the notifications job sends it.
   const { data: held } = await service
     .from("notifications")
-    .update({ send_after: new Date(Date.now() - 60_000).toISOString() })
+    .select("id")
     .eq("url", `/worker/shifts/${jobId}`)
-    .is("sent_at", null)
-    .select("id");
+    .is("sent_at", null);
   expect(held).toHaveLength(1);
+  await dueNow(held!.map((message) => message.id));
   await runJob(request, "notifications");
   expect(await sent("email", email, jobId)).toHaveLength(1);
+});
+
+test("a reminder held overnight isn't sent once the business cancels the shift; the cancellation is (Audit 04)", async ({
+  browser,
+  page,
+  request,
+}) => {
+  test.setTimeout(120_000);
+  const service = serviceClient();
+  const name = "Hannah Schmidt";
+  const { email } = await personCalled(name);
+  await quietHoursNow();
+  const { jobId } = await shiftTomorrow(name);
+  await runJob(request, "reminders");
+  const { data: held } = await service
+    .from("notifications")
+    .select("id")
+    .eq("url", `/worker/shifts/${jobId}`)
+    .is("sent_at", null);
+  expect(held).toHaveLength(1);
+
+  // The business cancels overnight; the worker hears at once.
+  const startedAt = new Date().toISOString();
+  await signInAsDemo(page, "Sofia Rossi");
+  await page.goto(`/business/jobs/${jobId}`);
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel(/Why\?/).fill("The insurer postponed the work.");
+  await dialog.getByRole("button", { name: "Cancel this shift" }).click();
+  await expect(
+    page.getByText(/^Cancelled\. We've told the workers\./),
+  ).toBeVisible();
+  const cancelled = async () => {
+    const { data } = await service
+      .from("dev_outbox")
+      .select("subject")
+      .eq("channel", "email")
+      .eq("recipient", email)
+      .eq("subject", "Shift cancelled")
+      .gte("created_at", startedAt);
+    return data ?? [];
+  };
+  expect(await cancelled()).toHaveLength(1);
+
+  // Morning: the reminder is withdrawn, not sent.
+  await dueNow(held!.map((message) => message.id));
+  await runJob(request, "notifications");
+  expect(await sent("email", email, jobId)).toEqual([]);
+  expect(await cancelled()).toHaveLength(1);
+  const { data: reminder } = await service
+    .from("notifications")
+    .select("withdrawn_reason, sent_at")
+    .eq("id", held![0]!.id)
+    .single();
+  expect(reminder?.withdrawn_reason).toBe("booking_ended");
+  expect(reminder?.sent_at).not.toBeNull();
+
+  // Their inbox has the cancellation, and not the reminder.
+  const worker = await pageAs(browser, name);
+  await worker.goto("/worker/notifications");
+  await expect(
+    worker.getByRole("link", { name: "Open: Shift cancelled" }).first(),
+  ).toBeVisible();
+  await expect(worker.locator(`a[href="/worker/shifts/${jobId}"]`)).toHaveCount(
+    0,
+  );
+  await worker.context().close();
+});
+
+test("an email the service was too busy for is sent once it's free, and only once (Audit 04)", async ({
+  request,
+}) => {
+  test.setTimeout(90_000);
+  const service = serviceClient();
+  const name = "Hannah Schmidt";
+  const { id, email } = await personCalled(name);
+  // The demo email service is busy for this address (its test switch).
+  await service
+    .from("profiles")
+    .update({ email: email.replace(/@.*$/, "@busy.invalid") })
+    .eq("id", id);
+  let jobId: string;
+  try {
+    ({ jobId } = await shiftTomorrow(name));
+    await runJob(request, "reminders");
+  } finally {
+    await service.from("profiles").update({ email }).eq("id", id);
+  }
+  const { data: waiting } = await service
+    .from("notifications")
+    .select("id, sent_at, attempts, last_error, send_after")
+    .eq("url", `/worker/shifts/${jobId}`);
+  expect(waiting).toEqual([
+    expect.objectContaining({
+      sent_at: null,
+      attempts: 1,
+      last_error: "email: The email service is busy",
+    }),
+  ]);
+  // Tried again a minute later.
+  expect(Date.parse(waiting![0]!.send_after)).toBeGreaterThan(Date.now());
+
+  await dueNow([waiting![0]!.id]);
+  await runJob(request, "notifications");
+  await runJob(request, "notifications");
+  expect(await sent("email", email, jobId)).toHaveLength(1);
+  const { data: delivered } = await service
+    .from("notifications")
+    .select("attempts, delivered_by")
+    .eq("id", waiting![0]!.id)
+    .single();
+  expect(delivered).toEqual({ attempts: 2, delivered_by: ["email"] });
 });
 
 test("an admin changes a message's words, and messages use them", async ({

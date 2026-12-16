@@ -34,7 +34,7 @@ against a site that's already running instead.
 | 4.7 Ratings and reliability | `ratings` (rating each other, favourites, blocks), `worker-profiles` (what a business sees of a worker, and who can see it)                                                                                                                                    |
 | 4.8 Pay and billing         | `pay-runs` (the weekly run, issuing only the lines an admin checked, pay held up and why, with the run day's email, payroll file, hours dated by the day they started, invoices with a row per rate, the job and PO numbers and the award, overdue reminders, credit notes, the sales and GST report), `admin-rates` (rate cards with their award rules, allowances and the rate types priced without super, bill rules, public holidays), `admin-rate-calculator` (splitting a shift, award overtime on a long weekday)                                                                                          |
 | 4.9 Compliance              | `compliance` (ticket warnings and expiry, bookings at risk, VEVO re-checks), `admin-agreements-licences`, `admin-reports` (audit log)                                                |
-| 5 Notifications             | `notifications` (push instead of emails, in a browser and on the phone app, preferences, quiet hours, editing templates), `outbox`                                                                                       |
+| 5 Notifications             | `notifications` (push instead of emails, in a browser and on the phone app, preferences, quiet hours, a held reminder for a cancelled shift, a busy email service, editing templates), `outbox`                                                                                       |
 | 6 Admin console             | `admin-lists` (workers, businesses, shift board), `admin-queues`, `admin-reports` (reports, dashboard), `admin-catalogues`, `admin-settings`                                         |
 | 7 Public pages (home and industry pages) | `public`, `a11y`                                                                                                                                                                 |
 | The app stores' reviewers (owner 14/11/2026) | `app-review` (the fixed code only while switched on, no emailed code, an unchecked worker, ten wrong codes switch it off) |
@@ -122,6 +122,26 @@ the key that stops an invoice being emailed twice
   for what's in the box now, and says when it can't search.
 - `e2e/post-work.spec.ts`: a call-out's review step says how it will be
   filled, first in or picked.
+- `src/server/notifications.test.ts`: a message a service was busy for is
+  tried again and sent once; one that can never go is given up; one cut off
+  part-way is tried again with the same email key; with an email service
+  that fails a third of the time, 30 messages each arrive exactly once; a
+  booking message whose booking ended, a call-out offer whose shift filled
+  and anything to a closed account are withdrawn; a text is sent at most
+  once; a lookup of our team that fails is asked again, then logged.
+- `src/domain/notifications.test.ts`, `src/lib/pacer.test.ts` and
+  `src/adapters/email/resend.test.ts`: when to try again and when to stop,
+  and keeping under Resend's 10 a second (30 emails at once all get through
+  a stand-in that refuses more).
+- `src/server/callouts.test.ts`: a call-out alert that couldn't reach
+  everyone is flagged again.
+- `supabase/tests/database/43_reliable_messages.test.sql`: the job picks up
+  due messages, urgent first, one sender at a time, and again once a claim
+  runs out; only the server can.
+- `e2e/notifications.spec.ts`: a reminder held overnight isn't sent once
+  the business cancels the shift, and the cancellation is; an email the
+  service was too busy for (the demo's `@busy.invalid` addresses) is sent
+  once it's free, and only once.
 
 ## The Phase 1 acceptance run
 
