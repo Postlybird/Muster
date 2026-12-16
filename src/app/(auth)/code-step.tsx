@@ -35,15 +35,29 @@ export function CodeStep({
   const [pending, startTransition] = useTransition();
   const errorId = useId();
   const codeRef = useRef<HTMLInputElement>(null);
+  // One request at a time, so a double tap sends one code or one check.
+  const busy = useRef(false);
 
   useEffect(() => {
     requestAnimationFrame(() => codeRef.current?.focus());
   }, []);
 
-  function submit() {
+  function run(work: () => Promise<void>) {
+    if (busy.current) return;
+    busy.current = true;
     setError(null);
     setNotice(null);
     startTransition(async () => {
+      try {
+        await work();
+      } finally {
+        busy.current = false;
+      }
+    });
+  }
+
+  const submit = () =>
+    run(async () => {
       const result = await verifyCode({
         method: "email",
         destination,
@@ -53,12 +67,9 @@ export function CodeStep({
       // Success redirects, so we only get here on failure.
       if (result && !result.ok) setError(result.error);
     });
-  }
 
-  function resend() {
-    setError(null);
-    setNotice(null);
-    startTransition(async () => {
+  const resend = () =>
+    run(async () => {
       const problem = await onResend();
       if (problem) {
         setError(problem);
@@ -68,7 +79,6 @@ export function CodeStep({
         codeRef.current?.focus();
       }
     });
-  }
 
   return (
     <form

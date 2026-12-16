@@ -1,7 +1,7 @@
 "use client";
 
 import { Loader2 } from "lucide-react";
-import { useId, useState, useTransition } from "react";
+import { useId, useRef, useState, useTransition } from "react";
 
 import { useBotCheck } from "@/components/forms/bot-check";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -39,10 +39,13 @@ export function RegisterForm({ kind }: { kind: RegisterKind }) {
   const business = kind === "business";
   // Rendered in both steps, as "send a new code" needs it too.
   const botCheck = useBotCheck();
+  // One request at a time: a second tap before the first is sent does
+  // nothing, and the details can't change while they're sent (audit 03).
+  const sending = useRef(false);
 
-  async function request(): Promise<string | null> {
+  async function request(details: RegisterFields): Promise<string | null> {
     const captchaToken = await botCheck.getToken();
-    const result = await sendRegisterCode(kind, fields, captchaToken);
+    const result = await sendRegisterCode(kind, details, captchaToken);
     if (!result.ok) {
       setErrors(result.fieldErrors ?? {});
       return result.error;
@@ -64,7 +67,7 @@ export function RegisterForm({ kind }: { kind: RegisterKind }) {
             setSentTo(null);
             setError(null);
           }}
-          onResend={request}
+          onResend={() => request({ ...fields, email: sentTo })}
         />
       </>
     );
@@ -101,6 +104,7 @@ export function RegisterForm({ kind }: { kind: RegisterKind }) {
           aria-invalid={errors[key] ? true : undefined}
           aria-describedby={describedBy || undefined}
           className="h-12 text-base"
+          readOnly={pending}
           required
           {...input}
         />
@@ -124,9 +128,16 @@ export function RegisterForm({ kind }: { kind: RegisterKind }) {
         className="space-y-5"
         onSubmit={(event) => {
           event.preventDefault();
-          if (!hydrated) return;
+          if (!hydrated || sending.current) return;
+          sending.current = true;
           setError(null);
-          startTransition(async () => setError(await request()));
+          startTransition(async () => {
+            try {
+              setError(await request(fields));
+            } finally {
+              sending.current = false;
+            }
+          });
         }}
       >
         <div className="grid gap-5 sm:grid-cols-2">

@@ -92,6 +92,10 @@ the key that stops an invoice being emailed twice
   saved one, and checking it deletes every ID file, including ones replaced
   or never saved. The same for a citizen's document.
 - `e2e/delete-account.spec.ts`: ID not yet checked goes with the account.
+- `e2e/auth.spec.ts`: with a slow connection, the email (and registering,
+  the other details) can't change while the code is sent, a double tap
+  sends one request, and a new code goes to the same address; a different
+  email starts again.
 
 ## The Phase 1 acceptance run
 

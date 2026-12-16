@@ -1,7 +1,7 @@
 "use client";
 
 import { Loader2 } from "lucide-react";
-import { useId, useState, useTransition } from "react";
+import { useId, useRef, useState, useTransition } from "react";
 
 import { useBotCheck } from "@/components/forms/bot-check";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -33,12 +33,15 @@ export function LoginForm({ as, next }: Props) {
   const hydrated = useHydrated();
   // Rendered in both steps, as "send a new code" needs it too.
   const botCheck = useBotCheck();
+  // One request at a time: a second tap before the first is sent does
+  // nothing, and the email can't change while it's sent (audit 03).
+  const sending = useRef(false);
 
-  async function request(): Promise<string | null> {
+  async function request(to: string): Promise<string | null> {
     const captchaToken = await botCheck.getToken();
     const result = await sendCode({
       method: "email",
-      value: email,
+      value: to,
       as,
       next,
       captchaToken,
@@ -59,7 +62,7 @@ export function LoginForm({ as, next }: Props) {
             setSentTo(null);
             setError(null);
           }}
-          onResend={request}
+          onResend={() => request(sentTo)}
         />
       </>
     );
@@ -72,9 +75,16 @@ export function LoginForm({ as, next }: Props) {
         className="space-y-5"
         onSubmit={(event) => {
           event.preventDefault();
-          if (!hydrated) return;
+          if (!hydrated || sending.current) return;
+          sending.current = true;
           setError(null);
-          startTransition(async () => setError(await request()));
+          startTransition(async () => {
+            try {
+              setError(await request(email));
+            } finally {
+              sending.current = false;
+            }
+          });
         }}
       >
         <div className="space-y-2">
@@ -91,6 +101,7 @@ export function LoginForm({ as, next }: Props) {
             aria-invalid={!!error}
             aria-describedby={error ? `${errorId} email-hint` : "email-hint"}
             className="h-12 text-base"
+            readOnly={pending}
             required
           />
           <p id="email-hint" className="text-sm text-muted-foreground">

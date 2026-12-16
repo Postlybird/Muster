@@ -1,11 +1,50 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 import {
   enterEmailedCode,
   randomEmail,
   readCodeFromOutbox,
+  serviceClient,
   signInAsNewWorker,
 } from "./helpers";
+
+/**
+ * Holds the page's server actions (its POSTs) until released, like a slow
+ * connection, and counts them.
+ */
+async function holdRequests(page: Page, pathname: string) {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  let sent = 0;
+  await page.route(
+    (url) => url.pathname === pathname,
+    async (route) => {
+      if (route.request().method() === "POST") {
+        sent += 1;
+        await held;
+      }
+      await route.continue();
+    },
+  );
+  return { release, sent: () => sent };
+}
+
+/** "Send a new code", after the second Supabase waits between codes. */
+async function sendNewCode(page: Page) {
+  await page.waitForTimeout(1_100);
+  await page.getByRole("button", { name: "Send a new code" }).click();
+  await expect(page.getByText("We've sent a new code.")).toBeVisible();
+}
+
+/** How many codes went to this address since then. */
+async function codesSent(recipient: string, since: Date) {
+  const { count } = await serviceClient()
+    .from("dev_outbox")
+    .select("id", { count: "exact", head: true })
+    .eq("recipient", recipient)
+    .gte("created_at", new Date(since.getTime() - 1000).toISOString());
+  return count ?? 0;
+}
 
 test.describe("sign-in", () => {
   test("a new worker registers from the home page with an email code", async ({
@@ -111,6 +150,77 @@ test.describe("sign-in", () => {
     ).toBeVisible();
     await page.getByRole("button", { name: "Sign in" }).click();
     await expect(page).toHaveURL(/\/business$/);
+  });
+
+  // While a code is on its way the address can't change, a double tap sends
+  // one request, and a new code goes where the screen says (audit 03).
+  test("the email can't change while the code is sent, and a new code goes to the same address", async ({
+    page,
+  }) => {
+    const first = randomEmail("worker");
+    const second = randomEmail("worker");
+    const since = new Date();
+    await page.goto("/login?as=worker");
+    const send = page.getByRole("button", { name: "Email me a code" });
+    await expect(send).toBeEnabled();
+    const slow = await holdRequests(page, "/login");
+    const field = page.getByLabel("Email address");
+    await field.fill(first);
+    await send.dblclick();
+    await expect(field).not.toBeEditable();
+    slow.release();
+
+    await expect(
+      page.getByRole("heading", { name: "Check your email" }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(`We sent a 6-digit code to ${first}`),
+    ).toBeVisible();
+    expect(slow.sent()).toBe(1);
+    await expect.poll(() => codesSent(first, since)).toBe(1);
+    await sendNewCode(page);
+    await expect.poll(() => codesSent(first, since)).toBe(2);
+
+    // A different email starts again, and everything follows it.
+    await page.getByRole("button", { name: "Use a different email" }).click();
+    await field.fill(second);
+    await send.click();
+    await expect(
+      page.getByText(`We sent a 6-digit code to ${second}`),
+    ).toBeVisible();
+    await sendNewCode(page);
+    await expect.poll(() => codesSent(second, since)).toBe(2);
+    expect(await codesSent(first, since)).toBe(2);
+  });
+
+  test("registering, the details can't change while the code is sent", async ({
+    page,
+  }) => {
+    const email = randomEmail("worker");
+    const since = new Date();
+    await page.goto("/register/worker");
+    const send = page.getByRole("button", { name: "Email me a code" });
+    await expect(send).toBeEnabled();
+    const slow = await holdRequests(page, "/register/worker");
+    await page.getByLabel("First name").fill("Ava");
+    await page.getByLabel("Last name").fill("Chen");
+    await page.getByLabel("Email address").fill(email);
+    await send.dblclick();
+    await expect(page.getByLabel("First name")).not.toBeEditable();
+    await expect(page.getByLabel("Email address")).not.toBeEditable();
+    slow.release();
+
+    await expect(
+      page.getByText(`We sent a 6-digit code to ${email}`),
+    ).toBeVisible();
+    expect(slow.sent()).toBe(1);
+    await sendNewCode(page);
+    await expect.poll(() => codesSent(email, since)).toBe(2);
+    const { data: started } = await serviceClient()
+      .from("profiles")
+      .select("full_name")
+      .eq("email", email);
+    expect(started).toEqual([{ full_name: "Ava Chen" }]);
   });
 
   test("signed-out visitors are sent to sign in", async ({ page }) => {
