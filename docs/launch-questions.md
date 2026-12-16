@@ -1,6 +1,6 @@
 # Questions to settle before launch
 
-_Last updated: 14/11/2026_
+_Last updated: 16/12/2026_
 
 Everything we still need to settle before real shifts. There's no paid accountant, lawyer, insurance broker or payroll professional (owner, 04/11/2026): you make every decision, and we work each one out together. For each question I research the official sources and give a recommendation; you decide, or check it with the free government services below first. When you decide, tell me in chat: I'll tick it off here with the date, note the decision in `PROGRESS.md`, and make any change it needs.
 
@@ -59,6 +59,10 @@ In the trial, check:
 - [ ] **Worker set-up.** Can workers enter their own tax file number declaration, super fund and bank account in the app? Shifta doesn't store tax file numbers.
 - [ ] **Payslips and paying.** Does it send payslips, and does it pay workers itself or give us a bank file to upload?
 - [ ] **Reports.** Wages by work type for icare's yearly declaration, and for long service leave (section 4).
+- [ ] **Its own award rules, or our figures?** Does it work out the pay from the start and finish times itself, or pay what Shifta worked out? Shifta pays whole minutes, a part minute as a whole one (15/12/2026). If it works the pay out itself, the test week must come to the same pay, to the cent.
+- [ ] **Night shifts and clock changes.** How does it read a shift that finishes the next morning, and the nights the clocks change? Will it take a finish date and the paid hours, not only start and finish times? The payroll file's columns follow its answer by 4 April 2027, the first night the clocks go back with real shifts.
+- [ ] **Imports that replace earlier ones.** Microkeeper's import replaces shifts already imported for the same dates. Could hours approved late, in a later week's file, wipe out ones imported before?
+- [ ] **Corrections.** How does it want a correction to a pay run that's already been paid, more or less for a worker?
 
 ## 4. Pay rates and awards
 
@@ -67,7 +71,7 @@ The rates for the launch work types were checked by your accountant (01/11/2026)
 - [ ] **Overtime rules.** For casuals: overtime after 7.6 hours a day (cleaning, and removalist offsiders on the road transport award) and after 8 hours (building); after 38 ordinary hours a week, Monday to Sunday; and ordinary hours of 7 am to 6 pm (building) and 5:30 am to 6:30 pm (road transport) on weekdays. **Recommendation:** keep them (they follow the awards as we read them) and send them to the Employer Advisory Service. Each is a box on the rate card.
 - [ ] **Which rates are overtime for super.** Super isn't owed on overtime, so we charge it without super. **Recommendation:** ask the Employer Advisory Service whether the building award's Saturday and Sunday rates count as overtime, and tick them on its card if so.
 - [ ] **Cleaners' meal allowance.** Shifta pays it when a cleaner works more than 2 hours past the booked finish, standing in for "more than 2 hours of overtime without notice the day before". **Recommendation:** keep, and include it in the enquiry.
-- [x] **General labourers' fares and travel allowance.** Decided and built 14/11/2026: paid once a day, as the award says each day worked: with the first shift booked that day, so the business whose booking came first is charged it. It stays in the Employer Advisory Service enquiry.
+- [x] **General labourers' fares and travel allowance.** Decided and built 14/11/2026: paid once a day, as the award says each day worked: with the first shift booked that day, so the business whose booking came first is charged it. Reworded 15/12/2026: with the first shift booked that day that carries it, so a shift without it, like a cleaning shift booked first, doesn't stop it. It stays in the Employer Advisory Service enquiry.
 - [ ] **Furniture carter allowance.** Does the road transport award's weekly allowance ($27.39 a week) apply to removalist offsiders? **Recommendation:** include it in the enquiry; if it applies, I'll add weekly allowances.
 - [ ] **The warehouse award.** Send me the Storage Services and Wholesale Award pay guide from the Fair Work website; I'll prepare the rate cards and you check them against the pay guide. Pick-packers, storepersons and forklift drivers can't be booked until then.
 - [ ] **Super.** **The law:** 12% of ordinary pay since 1 July 2025; that's the setting.
@@ -75,6 +79,14 @@ The rates for the launch work types were checked by your accountant (01/11/2026)
 - [x] **Cleaners' long service leave.** Decided and built 14/11/2026: NSW's contract cleaning scheme's levy, 1% of cleaners' ordinary wages, is an on-cost on commercial and builders cleaners (Admin → Catalogues → Work types, "Long service levy %"), left off overtime like super. Register the business and cleaners with the Long Service Corporation before cleaners start (January), and check the current rate then.
 - [ ] **Restoration and the cleaning scheme.** Does NSW's contract cleaning long service scheme also cover restoration labourers and technicians, who are paid under the cleaning award? The award doesn't decide it: the scheme covers workers whose work is all or mostly bringing premises to a clean condition or keeping them clean (the Long Service Corporation's pages, read through search results on 14/11/2026, as their website is blocked from the build environment). So restoration labourers, mostly doing strip-outs and pack-outs, are likely outside it, and technicians whose work is mostly mould, fire and smoke clean-ups may be inside. **Recommendation:** ask the Long Service Corporation when you register; until then restoration has no levy, and if it's covered, I'll set the levy to 1% on that work type.
 - [ ] **Building workers' long service leave.** NSW's building and construction scheme covers labour hire workers doing building work. The employer registers and records their days, but pays no levy (whoever orders building work of $250,000 or more pays 0.25%). **Recommendation:** register before general labourers work on building sites.
+- **From Codex's second check of the money (15/12/2026).** For the Employer Advisory Service enquiry. Questions 1, 2, 6 and 7 need answers before real shifts; for the others, what Shifta does now can only pay more, so they can wait. The Fair Work Commission's award pages refuse automated reading from here, so the clauses aren't quoted.
+  - [ ] **1. Mixed awards.** Do hours worked under one award count towards another award's daily and weekly overtime, and whose daily limit applies? **For now** (owner, 15/12/2026): a worker's earlier shifts are read both ways, each on its own rate card and all on this shift's, and the higher pay wins.
+  - [ ] **2. The first 2 hours of overtime, across two jobs in one day.** Does the higher rate after 2 hours of overtime start once for the day, or once for each job? The same for the building award's Saturday rate after 2 hours. **For now:** once for the day, across the worker's shifts in the order they were booked.
+  - [ ] **3. Saturday hours and the 38 a week.** Under the building award, do Saturday hours count towards the 38 ordinary hours a week? **For now:** they do.
+  - [ ] **4. Friday night into Saturday.** Does a labourer's overtime carry on at its higher rate after midnight? **For now:** the hours after midnight are paid at the Saturday rate.
+  - [ ] **5. Sunday night into Monday.** Which week do the hours after midnight count towards? **For now:** the week the shift started.
+  - [ ] **6. Minimum paid hours.** What is each work type's minimum engagement, and does a second job on the same day get its own minimum? Ours are 4 hours for general labourers, restoration labourers and technicians, builders cleaners, pick-packers, storepersons and forklift drivers, and 3 hours for commercial cleaners and removalist offsiders. They were set as placeholders on 28/10/2026, and weren't checked with the rates.
+  - [ ] **7. Rest between shifts.** Is a higher rate owed when a casual gets less than 10 hours off after overtime? **Decided** (owner, 15/12/2026): if it is, shifts that would break it aren't offered, rather than paying the higher rate. Nothing is built until it's confirmed.
 
 ## 5. The documents and the law
 

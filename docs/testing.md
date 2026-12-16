@@ -27,13 +27,33 @@ Every push to GitHub runs the checks in `.github/workflows/ci.yml`:
 | 4.5 Cancellations, no-shows | `cancellations` (worker and business cancellations, holds after no-shows)                                                                                                            |
 | 4.6 On the day              | `on-the-day` (clocking in and out on site, without signal, safety reports, arrivals), `timesheets` (approving, changing, queries, auto-approval, missed clock-outs, each worker's pay at each rate with overtime, the meal allowance for overtime past the booked finish)                  |
 | 4.7 Ratings and reliability | `ratings` (rating each other, favourites, blocks), `worker-profiles` (what a business sees of a worker, and who can see it)                                                                                                                                    |
-| 4.8 Pay and billing         | `pay-runs` (the weekly run, payroll file, invoices with a row per rate, the job and PO numbers and the award, overdue reminders, credit notes, the sales and GST report), `admin-rates` (rate cards with their award rules, allowances and the rate types priced without super, bill rules, public holidays), `admin-rate-calculator` (splitting a shift, award overtime on a long weekday)                                                                                          |
+| 4.8 Pay and billing         | `pay-runs` (the weekly run, issuing only the lines an admin checked, payroll file, invoices with a row per rate, the job and PO numbers and the award, overdue reminders, credit notes, the sales and GST report), `admin-rates` (rate cards with their award rules, allowances and the rate types priced without super, bill rules, public holidays), `admin-rate-calculator` (splitting a shift, award overtime on a long weekday)                                                                                          |
 | 4.9 Compliance              | `compliance` (ticket warnings and expiry, bookings at risk, VEVO re-checks), `admin-agreements-licences`, `admin-reports` (audit log)                                                |
 | 5 Notifications             | `notifications` (push instead of emails, in a browser and on the phone app, preferences, quiet hours, editing templates), `outbox`                                                                                       |
 | 6 Admin console             | `admin-lists` (workers, businesses, shift board), `admin-queues`, `admin-reports` (reports, dashboard), `admin-catalogues`, `admin-settings`                                         |
 | 7 Public pages (home and industry pages) | `public`, `a11y`                                                                                                                                                                 |
 | The app stores' reviewers (owner 14/11/2026) | `app-review` (the fixed code only while switched on, no emailed code, an unchecked worker, ten wrong codes switch it off) |
 | Deleting an account (store apps, owner 14/11/2026) | `delete-account` (a worker and a business user delete theirs and can't sign in again, booked shifts cancelled first, the only owner warned the business closes, the website's page on how) |
+
+## Pay across a worker's shifts (Codex's second check, 15/12/2026)
+
+Most of the money rules are tested below the browser, where every minute and
+cent can be checked:
+
+- `src/domain/pay.test.ts`: a worker's day and week carried from shift to
+  shift (ordinary hours, overtime and its later rate, Saturday's later rate),
+  once-a-day allowances by name, and a part minute paid as a whole one.
+- `src/domain/overtime.test.ts`: which earlier shifts count (booked before,
+  in booking order, the same week), earlier shifts on another rate card read
+  both ways, Codex's examples worked through to the cent, and the overtime
+  notes.
+- `src/domain/timesheets.test.ts`: costing with the higher reading, minutes
+  worked, and hours typed for a night shift read nearest the rostered start.
+- `supabase/tests/database/39_worker_hours.test.sql`: rejected hours count
+  as none, each booking keeps its own daily limit, and the pay run holds
+  hours that wait on the worker's earlier-booked ones.
+- `supabase/tests/database/40_whole_minutes.test.sql`: timesheets kept in
+  whole minutes, rounded in the worker's favour.
 
 ## The Phase 1 acceptance run
 
