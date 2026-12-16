@@ -3997,6 +3997,49 @@ export type Database = {
         Args: { p_assignment_id: string; p_at?: string };
         Returns: undefined;
       };
+      create_business: {
+        Args: { p_business: Json; p_owner: string };
+        Returns: {
+          abn: string;
+          abn_status: string;
+          abn_status_from: string | null;
+          abr_checked_at: string;
+          abr_postcode: string | null;
+          abr_state: string | null;
+          account_terms_approved: boolean;
+          accounts_email: string | null;
+          acn: string | null;
+          approved_at: string | null;
+          approved_by: string | null;
+          archived_at: string | null;
+          billing_contact_name: string | null;
+          billing_contact_phone: string | null;
+          created_at: string;
+          created_by: string | null;
+          entity_type: string | null;
+          entity_type_code: string | null;
+          gst_registered: boolean;
+          gst_registered_from: string | null;
+          id: string;
+          legal_name: string;
+          onboarding_steps: string[];
+          payment_terms_days: number | null;
+          rating_avg: number | null;
+          rating_count: number;
+          status: Database["public"]["Enums"]["business_status"];
+          status_reason: string | null;
+          stripe_customer_id: string | null;
+          submitted_at: string | null;
+          trading_name: string | null;
+          updated_at: string;
+        };
+        SetofOptions: {
+          from: "*";
+          to: "businesses";
+          isOneToOne: true;
+          isSetofReturn: false;
+        };
+      };
       dev_auth_email: {
         Args: {
           p_action: string;

@@ -28,12 +28,13 @@ async function ownerOnly() {
   return mine;
 }
 
+/** Emails an invite; false if it didn't go. */
 async function sendInvite(
   email: string,
   role: keyof typeof ROLE_WORDS,
   inviter: string,
   business: string,
-) {
+): Promise<boolean> {
   try {
     await emailTemplate(
       "team_invite",
@@ -41,10 +42,16 @@ async function sendInvite(
       { inviter, business, role: ROLE_WORDS[role], email },
       { url: "/login?as=business" },
     );
+    return true;
   } catch (error) {
     console.error("Couldn't send an invite", error);
+    return false;
   }
 }
+
+/** The invite is saved either way: signing in with the email joins. */
+const notEmailed = (email: string) =>
+  `We couldn't email ${email} just now. The invite is saved: press "Send invite again" in a few minutes, or ask them to sign in with this email to join.`;
 
 export async function inviteTeamMember(
   _prev: ActionState,
@@ -78,14 +85,14 @@ export async function inviteTeamMember(
     }
     return saveFailed(error);
   }
-  await sendInvite(
+  const sent = await sendInvite(
     email,
     role,
     mine.user.fullName ?? "Your colleague",
     businessName(mine.business),
   );
   revalidatePath("/business", "layout");
-  return success(`Invite sent to ${email}`);
+  return sent ? success(`Invite sent to ${email}`) : failure(notEmailed(email));
 }
 
 export async function resendInvite(memberId: string): Promise<ActionState> {
@@ -100,13 +107,15 @@ export async function resendInvite(memberId: string): Promise<ActionState> {
   if (!invite?.invite_email || invite.profile_id) {
     return failure("That invite has already been accepted.");
   }
-  await sendInvite(
+  const sent = await sendInvite(
     invite.invite_email,
     invite.role,
     mine.user.fullName ?? "Your colleague",
     businessName(mine.business),
   );
-  return success(`Invite sent again to ${invite.invite_email}`);
+  return sent
+    ? success(`Invite sent again to ${invite.invite_email}`)
+    : failure(notEmailed(invite.invite_email));
 }
 
 export async function updateTeamMember(

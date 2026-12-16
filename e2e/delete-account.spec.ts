@@ -69,6 +69,31 @@ async function uncheckedIdPhoto(email: string) {
   return worker!.id as string;
 }
 
+/** An email held for later, as in quiet hours. */
+async function heldMessage(email: string, title: string) {
+  const service = serviceClient();
+  const { data: profile } = await service
+    .from("profiles")
+    .select("id")
+    .eq("email", email)
+    .single();
+  const { data, error } = await service
+    .from("notifications")
+    .insert({
+      profile_id: profile!.id,
+      template: "booked",
+      title,
+      body: "Held overnight.",
+      message: "Held overnight.",
+      channels: ["email"],
+      send_after: new Date(Date.now() + 3_600_000).toISOString(),
+    })
+    .select("id")
+    .single();
+  expect(error).toBeNull();
+  return data!.id as string;
+}
+
 test("a new worker deletes their account, and can't sign in to it again", async ({
   page,
 }) => {
@@ -86,6 +111,8 @@ test("a new worker deletes their account, and can't sign in to it again", async 
   await expectAccessible(page);
 
   const folder = await uncheckedIdPhoto(email);
+  const title = `Held for ${email}`;
+  const held = await heldMessage(email, title);
   await deleteAccount(page);
   await expectAccessible(page);
   const { profile, bannedUntil } = await closedProfile(email);
@@ -93,10 +120,30 @@ test("a new worker deletes their account, and can't sign in to it again", async 
   expect(profile.archived_at).not.toBeNull();
   expect(bannedUntil).not.toBeNull();
   // ID we hadn't checked yet goes with the account.
-  const { data: idFiles } = await serviceClient()
-    .storage.from("identity")
-    .list(folder);
+  const service = serviceClient();
+  const { data: idFiles } = await service.storage.from("identity").list(folder);
   expect(idFiles).toEqual([]);
+
+  // A message held before they left isn't sent once its time comes.
+  await service
+    .from("notifications")
+    .update({ send_after: new Date().toISOString() })
+    .eq("id", held);
+  const job = await page.request.get("/api/cron/notifications", {
+    headers: { Authorization: `Bearer ${process.env.CRON_SECRET}` },
+  });
+  expect(job.status()).toBe(200);
+  const { data: message } = await service
+    .from("notifications")
+    .select("sent_at")
+    .eq("id", held)
+    .single();
+  expect(message!.sent_at).not.toBeNull();
+  const { data: emailed } = await service
+    .from("dev_outbox")
+    .select("id")
+    .eq("subject", title);
+  expect(emailed).toEqual([]);
 
   // A new code still goes out, but it doesn't open the account.
   await page.goto("/login?as=worker");

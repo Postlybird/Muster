@@ -13,6 +13,7 @@ import { missingBusinessSteps } from "@/domain/business-onboarding";
 import { failure, formBoolean, type ActionState } from "@/lib/forms";
 import { normaliseAuPhone } from "@/lib/phone";
 import { createAdminClient } from "@/lib/supabase/admin";
+import type { Database } from "@/lib/supabase/database.types";
 import { createClient } from "@/lib/supabase/server";
 import { currentAgreement, recordAcceptances } from "@/server/agreements";
 import {
@@ -137,33 +138,28 @@ export async function setUpBusiness(
     const result = await getAbnLookup().lookup(check.abn);
     if (!result.found) return failure("Please try again.");
     const d = result.details;
-    const { data: created, error } = await admin
-      .from("businesses")
-      .insert({
-        abn: d.abn,
-        ...registerColumns(d),
-        trading_name: d.businessNames[0] ?? null,
-        billing_contact_name: contactName,
-        billing_contact_phone: contactPhone,
-        accounts_email: user.email,
-        onboarding_steps: ["abn", "details"],
-        created_by: user.id,
-      })
-      .select("*")
-      .single();
+    const newBusiness: Database["public"]["Tables"]["businesses"]["Insert"] = {
+      abn: d.abn,
+      ...registerColumns(d),
+      trading_name: d.businessNames[0] ?? null,
+      billing_contact_name: contactName,
+      billing_contact_phone: contactPhone,
+      accounts_email: user.email,
+      onboarding_steps: ["abn", "details"],
+      created_by: user.id,
+    };
+    // The business and its owner are saved together, so a failure can't
+    // leave a business nobody belongs to (Audit 04).
+    const { data: created, error } = await admin.rpc("create_business", {
+      p_owner: user.id,
+      p_business: newBusiness,
+    });
     if (error || !created) {
       if (error?.code === "23505") {
         return failure("This business already has an account.");
       }
       return saveFailed(error ?? { message: "No business created" });
     }
-    const { error: memberError } = await admin.from("business_users").insert({
-      business_id: created.id,
-      profile_id: user.id,
-      role: "owner",
-      accepted_at: new Date().toISOString(),
-    });
-    if (memberError) return saveFailed(memberError);
     business = created;
   } else if (!business.billing_contact_name || !business.accounts_email) {
     // Set up before sign-up got shorter: fill in what's missing.

@@ -103,6 +103,40 @@ test("an owner invites a supervisor, who sees only their site", async ({
   ).toHaveCount(0);
 });
 
+test("an invite whose email doesn't go says so, and is kept", async ({
+  page,
+}) => {
+  await signInAsDemo(page, "Mark Davies");
+  await page.goto("/business/team");
+  // The demo email service can't deliver to a .invalid address.
+  const email = randomEmail("unreachable").replace(/\.test$/, ".invalid");
+  await page.getByLabel("Email address").fill(email);
+  await page.getByRole("button", { name: "Send invite", exact: true }).click();
+  await expect(
+    page.getByText(`We couldn't email ${email} just now`),
+  ).toBeVisible();
+  await expect(page.getByText(`Invite sent to ${email}`)).toHaveCount(0);
+  const row = page.getByRole("listitem").filter({ hasText: email });
+  await expect(row.getByText("Invited")).toBeVisible();
+
+  // Sending it again doesn't claim it went either.
+  await page.reload();
+  await expect(row.getByText("Invited")).toBeVisible();
+  await row.getByRole("button", { name: "Send invite again" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Send" }).click();
+  await expect(
+    page.getByText(`We couldn't email ${email} just now`),
+  ).toBeVisible();
+  await expect(page.getByText(`Invite sent again to ${email}`)).toHaveCount(0);
+
+  await row.getByRole("button", { name: "Remove" }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Remove" })
+    .click();
+  await expect(row).toHaveCount(0);
+});
+
 test("managers run sites but not the team; supervisors only see", async ({
   page,
 }) => {

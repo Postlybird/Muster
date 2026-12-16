@@ -21,7 +21,7 @@ Every push to GitHub runs the checks in `.github/workflows/ci.yml`:
 | Signing in and registering  | `auth` (registering from the home page, emailed codes only, the email link, wrong codes, who can open what), `public` (the phone menu's Sign in and Register), `demo`, `admin-mfa` |
 | Before we open for shifts   | `launch-notice` (the notice on every page and the sign-up pages, what workers hear straight after signing up and businesses on their dashboard, and the email to everyone once we're open) |
 | 4.1 Worker onboarding       | `worker-onboarding` (registering, the quick sign-up, shifts near them before they're checked, getting ready to work through to submitted, the emailed Fair Work statements, rejected checks, profile and availability), `admin-verification` (checks, activation, rejections, VEVO) |
-| 4.2 Business onboarding     | `business-onboarding` (registering to submitted on one screen, the alert to our team, the first shift and site while we check them, ABNs we can't use), `admin-businesses` (approval, account terms, cancelled ABNs), `business-account` (sites, team and roles, agreement) |
+| 4.2 Business onboarding     | `business-onboarding` (registering to submitted on one screen, the alert to our team, the first shift and site while we check them, ABNs we can't use), `admin-businesses` (approval, account terms, cancelled ABNs), `business-account` (sites, team and roles, an invite that can't be emailed, agreement) |
 | 4.3 Posting work            | `post-work` (cost before posting, posting again from the dashboard, templates, favourites' head start, urgent call-outs, who can post), `callouts` (making open work a call-out, accepting from the text, the 20-minute alert), `state-tickets` (each state's own working with children check for workers and for work)                                               |
 | 4.4 Filling work            | `find-shifts` (what workers see, without the address), `bookings` (picking applicants, notes with applications, first in), `reminders`, `overtime` (overtime from a worker's other shifts: shown before picking, held back from first-in shifts unless allowed, and charged to the later booking; 10 hours between shifts: a business can't book a worker closer and is told why, and a shift that ran late raises a matter for our team), `admin-queues` (a worker whose visa limits their hours is booked, and admins are asked to check)                                                                        |
 | 4.5 Cancellations, no-shows | `cancellations` (worker and business cancellations, holds after no-shows)                                                                                                            |
@@ -33,7 +33,7 @@ Every push to GitHub runs the checks in `.github/workflows/ci.yml`:
 | 6 Admin console             | `admin-lists` (workers, businesses, shift board), `admin-queues`, `admin-reports` (reports, dashboard), `admin-catalogues`, `admin-settings`                                         |
 | 7 Public pages (home and industry pages) | `public`, `a11y`                                                                                                                                                                 |
 | The app stores' reviewers (owner 14/11/2026) | `app-review` (the fixed code only while switched on, no emailed code, an unchecked worker, ten wrong codes switch it off) |
-| Deleting an account (store apps, owner 14/11/2026) | `delete-account` (a worker and a business user delete theirs and can't sign in again, booked shifts cancelled first, the only owner warned the business closes, the website's page on how) |
+| Deleting an account (store apps, owner 14/11/2026) | `delete-account` (a worker and a business user delete theirs and can't sign in again, booked shifts cancelled first, the only owner warned the business closes, a message held for later not sent after, the website's page on how) |
 
 ## Pay across a worker's shifts (Codex's second check, 15/12/2026)
 
@@ -96,6 +96,18 @@ the key that stops an invoice being emailed twice
   the other details) can't change while the code is sent, a double tap
   sends one request, and a new code goes to the same address; a different
   email starts again.
+
+## Everything else (Codex's fourth check, 16/12/2026)
+
+- `supabase/tests/database/42_create_business.test.sql`: a business and its
+  owner are saved together, neither when the owner can't be, and only the
+  server can do it.
+- `src/server/notifications.test.ts` and `e2e/delete-account.spec.ts`: a
+  message held for quiet hours isn't sent to someone who has deleted their
+  account since.
+- `e2e/business-account.spec.ts`: an invite whose email doesn't go (the
+  demo email service can't deliver to a `.invalid` address) says so, and is
+  kept; sending it again says so too.
 
 ## The Phase 1 acceptance run
 

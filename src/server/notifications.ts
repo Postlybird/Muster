@@ -220,11 +220,14 @@ async function deliver(admin: Admin, id: string): Promise<void> {
     .eq("id", id)
     .is("sent_at", null)
     .select(
-      "id, profile_id, template, title, body, message, url, channels, urgent, profiles(email, phone)",
+      "id, profile_id, template, title, body, message, url, channels, urgent, profiles(email, phone, archived_at)",
     );
   const row = claimed?.[0];
   if (!row) return;
   const person = row.profiles;
+  // Someone who has closed their account (or been archived) since this was
+  // made gets nothing more: "we stop messaging you" (Audit 04).
+  if (person?.archived_at) return;
   const failed: Channel[] = [];
   const recipient = person?.email ?? person?.phone ?? row.profile_id;
   const text = async () => {
