@@ -2,7 +2,11 @@ import { readFileSync } from "node:fs";
 
 import { expect, test } from "@playwright/test";
 
-import { addDays, lastFullWeek } from "../src/domain/pay-runs";
+import {
+  addDays,
+  lastFullWeek,
+  UNFINISHED_INVOICES,
+} from "../src/domain/pay-runs";
 import { salesPeriodOf } from "../src/domain/sales";
 import {
   formatCalendarDate,
@@ -402,6 +406,89 @@ test("site supervisors don't see invoices", async ({ page }) => {
   await expect(
     page.getByText("Your owner or managers look after invoices."),
   ).toBeVisible();
+});
+
+test("an invoice that couldn't be emailed is never called done, and goes the next morning (Audit 05)", async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(180_000);
+  await hoursLastWeek("Fatima Al-Sayed");
+  const service = serviceClient();
+  const { data: westside } = await service
+    .from("businesses")
+    .select("id, accounts_email")
+    .eq("trading_name", "Westside Cleaning")
+    .single();
+  // The email service turns Westside's address away when the week is run.
+  await service
+    .from("businesses")
+    .update({ accounts_email: "accounts@westside.invalid" })
+    .eq("id", westside!.id);
+  let number: string;
+  try {
+    await signInAsDemo(page, "Alex Morgan");
+    await page.goto("/admin/pay-runs");
+    await page
+      .getByRole("button", { name: "Issue invoices and payroll file" })
+      .click();
+    await page.getByRole("button", { name: "Issue them" }).click();
+    await expect(page.getByText(/^The week is saved\./)).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(page.getByText(/^Done\./)).toHaveCount(0);
+    await expect(
+      page.getByText(
+        "1 invoice hasn't been made or emailed yet. We try again each morning, or you can now.",
+      ),
+    ).toBeVisible();
+    const run = new URL(page.url()).pathname;
+    number = await page
+      .getByRole("row")
+      .filter({ hasText: "Westside Cleaning" })
+      .getByRole("link")
+      .innerText();
+
+    // The dashboard counts it, and opens the run.
+    const { count } = await service
+      .from("invoices")
+      .select("id", { count: "exact", head: true })
+      .or(UNFINISHED_INVOICES);
+    await page.goto("/admin");
+    const card = page.getByRole("link", {
+      name: /Invoices not made or emailed/,
+    });
+    await expect(card).toContainText(String(count));
+    await card.click();
+    await expect(page).toHaveURL(run);
+  } finally {
+    await service
+      .from("businesses")
+      .update({ accounts_email: westside!.accounts_email })
+      .eq("id", westside!.id);
+  }
+
+  // With the address put right, the morning job sends it.
+  const since = new Date().toISOString();
+  const response = await request.get("/api/cron/invoice-reminders", {
+    headers: { Authorization: `Bearer ${process.env.CRON_SECRET}` },
+  });
+  expect(response.status()).toBe(200);
+  const { data: emails } = await service
+    .from("dev_outbox")
+    .select("meta")
+    .eq("channel", "email")
+    .eq("recipient", westside!.accounts_email!)
+    .eq("subject", `Tax invoice ${number} from Shifta`)
+    .gte("created_at", since);
+  expect(emails).toHaveLength(1);
+  expect(emails![0]!.meta).toMatchObject({ attachments: [`${number}.pdf`] });
+  await page.reload();
+  await expect(page.getByRole("row").filter({ hasText: number })).toContainText(
+    westside!.accounts_email!,
+  );
+  await expect(page.getByText(/made or emailed yet/)).toHaveCount(0);
+  await expectAccessible(page);
 });
 
 test("a business with an overdue invoice is reminded, once a day, with the invoice attached", async ({

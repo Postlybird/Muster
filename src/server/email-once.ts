@@ -40,13 +40,20 @@ export async function emailOnce(
     await admin.from(table).update({ email_claimed_at: null }).eq("id", id);
     throw problem;
   }
-  const { error: sentError } = await admin
-    .from(table)
-    .update({ emailed_to: to, emailed_at: new Date().toISOString() })
-    .eq("id", id);
-  // It's gone: the claim stays, so it isn't sent again for a while.
-  if (sentError) {
-    console.error(`Emailed ${table} ${id} but couldn't record it`, sentError);
+  // It's gone, so recording it is asked again if the database doesn't
+  // answer (Audit 05). If it never does, the claim stays, so it isn't sent
+  // again for a while; the morning job sends it again within the email
+  // service's 24 hours, which drops the copy and lets it be recorded.
+  for (let attempt = 1; ; attempt++) {
+    const { error: sentError } = await admin
+      .from(table)
+      .update({ emailed_to: to, emailed_at: new Date().toISOString() })
+      .eq("id", id);
+    if (!sentError) return true;
+    if (attempt === 3) {
+      console.error(`Emailed ${table} ${id} but couldn't record it`, sentError);
+      return true;
+    }
+    await new Promise((resolve) => setTimeout(resolve, attempt * 500));
   }
-  return true;
 }

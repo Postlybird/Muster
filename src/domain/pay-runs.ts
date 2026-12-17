@@ -183,6 +183,25 @@ export function isOverdue(
   return invoice.status === "issued" && invoice.due_on < today;
 }
 
+/**
+ * An invoice still to finish (Audit 05): its PDF isn't made, or it's
+ * unpaid and hasn't been emailed. A paid or credited one isn't emailed
+ * late, as the email asks for payment. UNFINISHED_INVOICES is the same
+ * rule as a database filter.
+ */
+export function invoiceUnfinished(invoice: {
+  status: string;
+  pdf_path: string | null;
+  emailed_at: string | null;
+}): boolean {
+  return (
+    !invoice.pdf_path || (invoice.status === "issued" && !invoice.emailed_at)
+  );
+}
+
+export const UNFINISHED_INVOICES =
+  "pdf_path.is.null,and(status.eq.issued,emailed_at.is.null)";
+
 /** Overdue reminders an invoice gets at most. */
 export const MAX_INVOICE_REMINDERS = 4;
 

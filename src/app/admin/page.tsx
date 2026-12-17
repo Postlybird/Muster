@@ -5,7 +5,12 @@ import { PageHeader } from "@/components/page-header";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { UNSENT_DAYS } from "@/domain/notifications";
-import { addDays, lastFullWeek, runDayReached } from "@/domain/pay-runs";
+import {
+  addDays,
+  lastFullWeek,
+  runDayReached,
+  UNFINISHED_INVOICES,
+} from "@/domain/pay-runs";
 import { payrollTaxWarning } from "@/domain/payroll-tax";
 import { needsAttention } from "@/domain/shift-board";
 import { requireAdmin } from "@/lib/auth";
@@ -73,6 +78,7 @@ export default async function AdminDashboardPage() {
     { count: queries },
     { count: businesses },
     { count: overdue },
+    unfinishedInvoices,
     { count: unsent },
     verification,
     idFiles,
@@ -119,6 +125,13 @@ export default async function AdminDashboardPage() {
       .select("id", count)
       .eq("status", "issued")
       .lt("due_on", sydneyDateKey(now)),
+    // The first is linked: its run's page makes and sends them.
+    supabase
+      .from("invoices")
+      .select("pay_run_id", { count: "exact" })
+      .or(UNFINISHED_INVOICES)
+      .order("number")
+      .limit(1),
     supabase
       .from("notifications")
       .select("id", count)
@@ -204,6 +217,14 @@ export default async function AdminDashboardPage() {
       count: overdue ?? 0,
       description: "Past their due date and not marked paid.",
       href: "/admin/invoices",
+    },
+    {
+      title: "Invoices not made or emailed",
+      count: unfinishedInvoices.count ?? 0,
+      description: "We try again each morning, or you can from the pay run.",
+      href: unfinishedInvoices.data?.[0]
+        ? `/admin/pay-runs/${unfinishedInvoices.data[0].pay_run_id}`
+        : "/admin/pay-runs",
     },
   ];
   // Payroll tax isn't in prices until wages near NSW's threshold (owner,

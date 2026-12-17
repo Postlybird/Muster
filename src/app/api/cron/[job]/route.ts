@@ -7,7 +7,11 @@ import { checkCallouts } from "@/server/callouts";
 import { runCompliance } from "@/server/compliance";
 import { finishCreditNotes } from "@/server/credit-notes";
 import { sendDueNotifications } from "@/server/notifications";
-import { scheduledPayRun, sendInvoiceReminders } from "@/server/pay-runs";
+import {
+  finishInvoices,
+  scheduledPayRun,
+  sendInvoiceReminders,
+} from "@/server/pay-runs";
 import { finishShifts } from "@/server/reliability";
 import { sendReminders } from "@/server/reminders";
 import { runTimesheets } from "@/server/timesheets";
@@ -22,8 +26,10 @@ const JOBS: Record<string, () => Promise<unknown>> = {
   attendance: () => checkAttendance(),
   timesheets: () => runTimesheets(),
   "pay-run": () => scheduledPayRun(),
-  // Each morning: overdue reminders, and any credit note not yet sent.
+  // Each morning: any invoice not yet made or emailed (Audit 05), overdue
+  // reminders, and any credit note not yet sent.
   "invoice-reminders": async () => ({
+    invoices: await finishInvoices(),
     reminders: await sendInvoiceReminders(),
     creditNotes: await finishCreditNotes(),
   }),

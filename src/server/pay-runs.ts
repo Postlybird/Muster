@@ -6,6 +6,7 @@ import {
   lastFullWeek,
   MAX_INVOICE_REMINDERS,
   reminderDue,
+  UNFINISHED_INVOICES,
   type Week,
 } from "@/domain/pay-runs";
 import { formatCalendarDate, formatCents, sydneyDateKey } from "@/lib/format";
@@ -164,8 +165,8 @@ async function tellHeldPay(week: Week, plan: PayRunPlan) {
  * The scheduled run (cron job "pay-run"): on the run day (a setting), tells
  * our team the last full week is ready to check and issue (owner,
  * 14/11/2026), or runs it straight away if `pay_run_automatic` is on, and
- * says when hours can't be paid yet (tellHeldPay()); and finishes any
- * invoice an earlier attempt couldn't make or send.
+ * says when hours can't be paid yet (tellHeldPay()). The morning job
+ * finishes any invoice an attempt couldn't make or send (finishInvoices()).
  */
 export async function scheduledPayRun() {
   const settings = await getAllSettings();
@@ -173,12 +174,7 @@ export async function scheduledPayRun() {
     return { skipped: "Not the run day" };
   }
   const preview = await previewPayRun();
-  if (preview.run) {
-    return {
-      skipped: "Already run",
-      ...(await finishInvoices(preview.run.id)),
-    };
-  }
+  if (preview.run) return { skipped: "Already run" };
   if (preview.missingDetails.length > 0) {
     return { skipped: `Missing ${preview.missingDetails.join(", ")}` };
   }
@@ -369,22 +365,25 @@ function invoiceValues(data: InvoicePdfData) {
 }
 
 /**
- * Makes and emails each of a run's invoices that hasn't been yet (an
- * earlier attempt may have stopped part way). Safe to run again, and at
- * the same time: each email goes once (emailOnce()).
+ * Makes and emails each invoice that hasn't been yet, as an attempt may
+ * have stopped part way: a run's, or every run's for the morning job
+ * (Audit 05). Only unpaid ones are emailed, as the email asks for payment.
+ * Safe to run again, and at the same time: each email goes once
+ * (emailOnce()).
  */
-export async function finishInvoices(runId: string) {
+export async function finishInvoices(runId?: string) {
   const admin = createAdminClient();
-  const settings = await getAllSettings();
-  const invoices = await allRows("invoices", (from, to) =>
-    admin
+  const invoices = await allRows("invoices", (from, to) => {
+    const query = admin
       .from("invoices")
-      .select("id, pdf_path, emailed_at, businesses(accounts_email)")
-      .eq("pay_run_id", runId)
-      .or("pdf_path.is.null,emailed_at.is.null")
+      .select("id, status, pdf_path, emailed_at, businesses(accounts_email)")
+      .or(UNFINISHED_INVOICES)
       .order("number")
-      .range(from, to),
-  );
+      .range(from, to);
+    return runId ? query.eq("pay_run_id", runId) : query;
+  });
+  if (invoices.length === 0) return { made: 0, emailed: 0, failed: 0 };
+  const settings = await getAllSettings();
   let made = 0;
   let emailed = 0;
   let failed = 0;
@@ -396,7 +395,7 @@ export async function finishInvoices(runId: string) {
         made++;
       }
       const to = invoice.businesses?.accounts_email;
-      if (invoice.emailed_at || !to) continue;
+      if (invoice.emailed_at || invoice.status !== "issued" || !to) continue;
       const sent = await emailOnce(
         admin,
         "invoices",

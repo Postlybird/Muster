@@ -5,6 +5,7 @@ import type { CostRules, HoursRules } from "./pay";
 import {
   costCancellation,
   invoicesFor,
+  invoiceUnfinished,
   isOverdue,
   isRunDay,
   lastFullWeek,
@@ -186,6 +187,26 @@ describe("invoices", () => {
     expect(isOverdue({ status: "issued", due_on: today }, today)).toBe(false);
     expect(isOverdue({ status: "paid", due_on: "2026-10-01" }, today)).toBe(
       false,
+    );
+  });
+});
+
+describe("invoices still to finish", () => {
+  const made = { status: "issued", pdf_path: "b1/INV-1.pdf", emailed_at: null };
+
+  it("are those without a PDF, or unpaid and not emailed (Audit 05)", () => {
+    expect(invoiceUnfinished({ ...made, pdf_path: null })).toBe(true);
+    expect(invoiceUnfinished(made)).toBe(true);
+    expect(invoiceUnfinished({ ...made, emailed_at: "2026-12-16" })).toBe(
+      false,
+    );
+  });
+
+  it("aren't emailed once paid or credited, as the email asks for payment", () => {
+    expect(invoiceUnfinished({ ...made, status: "paid" })).toBe(false);
+    expect(invoiceUnfinished({ ...made, status: "credited" })).toBe(false);
+    expect(invoiceUnfinished({ ...made, status: "paid", pdf_path: null })).toBe(
+      true,
     );
   });
 });

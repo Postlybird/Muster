@@ -16,6 +16,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { invoiceUnfinished } from "@/domain/pay-runs";
 import { requireAdmin } from "@/lib/auth";
 import {
   formatCalendarDate,
@@ -68,7 +69,7 @@ export default async function PayRunPage({
       supabase
         .from("invoices")
         .select(
-          "id, number, status, due_on, total_cents, pdf_path, emailed_to, emailed_at, businesses(legal_name, trading_name, accounts_email)",
+          "id, number, status, due_on, total_cents, pdf_path, emailed_to, emailed_at, businesses(legal_name, trading_name)",
         )
         .eq("pay_run_id", id)
         .order("number")
@@ -88,9 +89,7 @@ export default async function PayRunPage({
   ]);
   const week = { start: run.period_start, end: run.period_end };
   const today = sydneyDateKey(new Date());
-  const unfinished = invoices.filter(
-    (i) => !i.pdf_path || (!i.emailed_at && i.businesses?.accounts_email),
-  ).length;
+  const unfinished = invoices.filter(invoiceUnfinished).length;
 
   return (
     <div className="space-y-8">
@@ -110,9 +109,12 @@ export default async function PayRunPage({
       {ran ? (
         <Alert variant="success">
           <AlertDescription>
-            Done. Each invoice has been emailed to the business&apos;s accounts
-            email. Download the payroll file for the payroll provider&apos;s
-            timesheet import.
+            {/* "Done" only once every invoice has gone (Audit 05). */}
+            {unfinished === 0
+              ? "Done. Each invoice has been emailed to the business's accounts email."
+              : "The week is saved."}{" "}
+            Download the payroll file for the payroll provider&apos;s timesheet
+            import.
           </AlertDescription>
         </Alert>
       ) : null}
@@ -123,7 +125,7 @@ export default async function PayRunPage({
               {unfinished === 1
                 ? "1 invoice hasn't"
                 : `${unfinished} invoices haven't`}{" "}
-              been made or emailed yet. The weekly run tries again, or you can
+              been made or emailed yet. We try again each morning, or you can
               now.
             </p>
             <ActionButton
