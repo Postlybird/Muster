@@ -198,10 +198,19 @@ jobs:
             *) echo "::warning::$site didn't run the job yet (${reply:-no reply}). Fine before the switch-over; after it, LIVE_CRON_SECRET must match CRON_SECRET in the live Vercel project." ;;
           esac
 
-      # The database is ready, so the live site can be built.
+      # The database is ready, so the live site can be built. The deploy hook
+      # builds main's latest, so first check it's still this commit (Audit
+      # 05): if a newer release came in meanwhile, its own run checks it and
+      # builds it, and the site before works with this run's changes.
       - name: Build the live site
         env:
+          GH_TOKEN: ${{ github.token }}
           LIVE_VERCEL_DEPLOY_HOOK: ${{ secrets.LIVE_VERCEL_DEPLOY_HOOK }}
         run: |
+          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [ "$head" != "$GITHUB_SHA" ]; then
+            echo "::error::main moved to $head while this ran, so this run doesn't build the site. The run for $head checks it and builds it."
+            exit 1
+          fi
           curl -fsS -X POST "$LIVE_VERCEL_DEPLOY_HOOK" > /dev/null
           echo "Vercel is building the live site; it goes live when the build passes its checks (next.config.ts)."
