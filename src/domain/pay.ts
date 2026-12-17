@@ -3,6 +3,7 @@ import {
   DEFAULT_SUPER_FREE_TYPES,
   hourlyPayCents,
   multiplierFor,
+  shortRestPayCents,
   type AllowanceTrigger,
   type AwardDayType,
   type CoreDayType,
@@ -587,6 +588,13 @@ export type ShiftFacts = {
    * the first shift booked that day that carries it (15/12/2026).
    */
   paidToday?: readonly string[];
+  /**
+   * The worker started it before they'd had the rest between shifts after
+   * their last one (owner, 16/12/2026): every hour is paid at least the
+   * card's short rest rate. Pay only: Shifta covers it, and the business is
+   * charged as usual.
+   */
+  afterShortRest?: boolean;
 };
 
 export type CostLine = {
@@ -610,7 +618,13 @@ export type ShiftCost = {
   urgentBillCents: number;
   /** The card's allowances this shift earned. Absent on costs saved before. */
   allowances?: CostAllowance[];
-  /** Hours plus allowances. */
+  /**
+   * After a short rest, the extra pay that brings the hours paid at a lower
+   * rate (`minutes`, worked or topping up to the minimum) up to the card's
+   * short rest rate. Pay only, never charged. Absent when there's none.
+   */
+  shortRest?: { minutes: number; payRateCents: number; payCents: number };
+  /** Hours plus the call-out loading, allowances and any short rest extra. */
   payCents: number;
   onCostCents: number;
   /** Excluding GST. */
@@ -831,13 +845,17 @@ export function costShift(
   );
   const allowancePay = allowances.reduce((sum, a) => sum + a.payCents, 0);
   const allowanceBill = allowances.reduce((sum, a) => sum + a.billCents, 0);
-  const payCents = hoursPay + urgentPayCents + allowancePay;
+  const shortRest = facts.afterShortRest ? shortRestPay(rules, lines) : null;
+  const payCents =
+    hoursPay + urgentPayCents + allowancePay + (shortRest?.payCents ?? 0);
   // Less super and any levy on the overtime hours and allowances (none for
-  // rates kept from before).
+  // rates kept from before), and on the extra for a short rest on them.
   const superFreePay =
     lines
       .filter((l) => onCostPctFor(rules, l.type) !== rules.onCostPct)
-      .reduce((sum, l) => sum + l.payCents, 0) + allowancePay;
+      .reduce((sum, l) => sum + l.payCents, 0) +
+    allowancePay +
+    (shortRest?.superFreePayCents ?? 0);
   const ordinaryOnly = ordinaryOnlyPct(rules);
   const onCostCents =
     percentOf(payCents, rules.onCostPct) -
@@ -851,6 +869,15 @@ export function costShift(
     urgentPayCents,
     urgentBillCents,
     allowances,
+    ...(shortRest
+      ? {
+          shortRest: {
+            minutes: shortRest.minutes,
+            payRateCents: shortRest.payRateCents,
+            payCents: shortRest.payCents,
+          },
+        }
+      : {}),
     payCents,
     onCostCents,
     billCents,
@@ -858,6 +885,31 @@ export function costShift(
     totalCents: billCents + gstCents,
     marginCents: billCents - payCents - onCostCents,
   };
+}
+
+/**
+ * The extra pay after a short rest: each line paid below the card's short
+ * rest rate, brought up to it, and how much of that is on hours left out
+ * of super. Null when the card pays none or no line is below it.
+ */
+function shortRestPay(rules: CostRules, lines: readonly CostLine[]) {
+  const payRateCents = shortRestPayCents(rules.card);
+  if (payRateCents === null) return null;
+  let minutes = 0;
+  let payCents = 0;
+  let superFreePayCents = 0;
+  for (const line of lines) {
+    if (line.payRateCents >= payRateCents) continue;
+    const extra = forMinutes(payRateCents, line.minutes) - line.payCents;
+    minutes += line.minutes;
+    payCents += extra;
+    if (onCostPctFor(rules, line.type) !== rules.onCostPct) {
+      superFreePayCents += extra;
+    }
+  }
+  return payCents > 0
+    ? { minutes, payRateCents, payCents, superFreePayCents }
+    : null;
 }
 
 export type CostTotals = Pick<

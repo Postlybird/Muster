@@ -2617,6 +2617,7 @@ export type Database = {
           saturday_after_multiplier: number | null;
           saturday_later_from: string | null;
           saturday_multiplier: number;
+          short_rest_multiplier: number | null;
           sunday_multiplier: number;
           super_free_types: string[];
           tier_hours: number;
@@ -2655,6 +2656,7 @@ export type Database = {
           saturday_after_multiplier?: number | null;
           saturday_later_from?: string | null;
           saturday_multiplier?: number;
+          short_rest_multiplier?: number | null;
           sunday_multiplier?: number;
           super_free_types?: string[];
           tier_hours?: number;
@@ -2692,6 +2694,7 @@ export type Database = {
           saturday_after_multiplier?: number | null;
           saturday_later_from?: string | null;
           saturday_multiplier?: number;
+          short_rest_multiplier?: number | null;
           sunday_multiplier?: number;
           super_free_types?: string[];
           tier_hours?: number;

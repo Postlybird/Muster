@@ -209,6 +209,52 @@ describe("allowances in the payroll file (owner, 03/11/2026)", () => {
   });
 });
 
+describe("pay for a short rest (owner, 16/12/2026)", () => {
+  // The same 8 hours, started without the rest between shifts: the worker
+  // is paid $61.83 an hour, the short rest rate, and Shifta covers it.
+  const short: ShiftCost = {
+    ...cost,
+    shortRest: { minutes: 480, payRateCents: 6183, payCents: 21_984 },
+    payCents: cost.payCents + 21_984,
+  };
+  const row = {
+    kind: "hours" as const,
+    work_date: "2026-11-03",
+    start_at: "2026-11-02T20:00:00Z",
+    finish_at: "2026-11-03T04:00:00Z",
+    break_minutes: 0,
+    hours: 8,
+    work_type: "Commercial cleaner, level 1",
+    site_name: "Blacktown office tower",
+    allowance_cents: 0,
+    pay_cents: short.payCents,
+    timesheets: { timesheet_costs: { cost: short } },
+    workers: null,
+    businesses: null,
+  };
+
+  it("goes in the payroll file as its own amount, saying why", () => {
+    const [line] = payrollLines([row]);
+    expect(line?.allowances).toEqual([
+      { name: "Fares and travel allowance", amountCents: 2241 },
+      { name: "Short rest top-up", amountCents: 21_984 },
+    ]);
+    expect(line?.notes).toBe(
+      "Started without the rest between shifts: the short rest top-up pays the whole shift at least $61.83 an hour",
+    );
+    const [minimum] = payrollLines([
+      { ...row, finish_at: "2026-11-02T23:00:00Z", hours: 4 },
+    ]);
+    expect(minimum?.notes).toBe(
+      "Minimum engagement: pay 4 h. Started without the rest between shifts: the short rest top-up pays the whole shift at least $61.83 an hour",
+    );
+  });
+
+  it("is never on the invoice", () => {
+    expect(invoiceParts(short)).toEqual(invoiceParts(cost));
+  });
+});
+
 describe("what an admin checked before issuing a week (Codex audit 02)", () => {
   const line = (assignment: string, payCents: number): PayRunLine => ({
     kind: "hours",

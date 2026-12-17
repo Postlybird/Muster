@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  awardRulesSummary,
   hourlyPayCents,
   hourlyPayTable,
   pickBillRule,
@@ -8,6 +9,7 @@ import {
   allowancesFrom,
   allowancesToRow,
   rateCardFromRow,
+  shortRestPayCents,
   type RateCard,
 } from "./rates";
 
@@ -126,6 +128,28 @@ describe("hourly pay", () => {
       earlyLate: { startsBefore: "06:00", finishesAfter: "18:00" },
       nightShiftFinishesBy: "08:00",
     });
+  });
+
+  it("reads the rate after a short rest, where the award pays one", () => {
+    const row = {
+      base_rate_cents: 2748,
+      ordinary_multiplier: 1.25,
+      saturday_multiplier: 1.75,
+      sunday_multiplier: 2.25,
+      public_holiday_multiplier: 2.75,
+      overtime_multiplier: 1.75,
+      night_multiplier: 1.25,
+    };
+    const cleaner = rateCardFromRow({ ...row, short_rest_multiplier: "2.250" });
+    expect(shortRestPayCents(cleaner)).toBe(6183);
+    expect(
+      awardRulesSummary(cleaner, (cents) => `$${(cents / 100).toFixed(2)}`),
+    ).toContain(
+      "Shift started without the rest between shifts: $61.83 an hour, the whole shift",
+    );
+    const none = rateCardFromRow({ ...row, short_rest_multiplier: null });
+    expect(shortRestPayCents(none)).toBeNull();
+    expect(JSON.stringify(none)).not.toContain("shortRest");
   });
 
   it("ignores a shift loading's times without its rate", () => {

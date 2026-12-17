@@ -115,6 +115,8 @@ const rateCardSchema = z
     early_late_finishes_after: optionalTime,
     night_shift_multiplier: optionalMultiplier,
     night_shift_finishes_by: optionalTime,
+    // A shift started without the rest between shifts (owner, 16/12/2026).
+    short_rest_multiplier: optionalMultiplier,
     // The rate types priced without super (owner, 03/11/2026).
     super_free_types: z.array(z.enum(SUPER_FREE_CHOICES)),
     effective_from: isoDate,
@@ -177,6 +179,7 @@ const AWARD_RULE_FIELDS = [
   "early_late_finishes_after",
   "night_shift_multiplier",
   "night_shift_finishes_by",
+  "short_rest_multiplier",
 ] as const;
 
 /**

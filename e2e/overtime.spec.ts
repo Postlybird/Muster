@@ -305,13 +305,14 @@ test("a business can't book a worker less than 10 hours from their other shift, 
   await expectAccessible(page);
 });
 
-test("hours that leave a worker less than 10 hours off go to our team", async ({
+test("hours that leave a worker less than 10 hours off go to our team, and the next shift is paid the short rest rate", async ({
   page,
 }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(150_000);
   const day = aWednesdayAgo();
-  const nextDay = new Date(`${day}T00:00:00Z`);
-  nextDay.setUTCDate(nextDay.getUTCDate() + 1);
+  const nextDate = new Date(`${day}T00:00:00Z`);
+  nextDate.setUTCDate(nextDate.getUTCDate() + 1);
+  const nextDay = nextDate.toISOString().slice(0, 10);
   // Rostered noon to 8 pm, then 6 am to 10 am the next day: 10 hours off.
   // Each moves to its day once booked.
   const service = serviceClient();
@@ -319,7 +320,7 @@ test("hours that leave a worker less than 10 hours off go to our team", async ({
   const assignments: string[] = [];
   for (const [date, from, to] of [
     [day, "12:00", "20:00"],
-    [nextDay.toISOString().slice(0, 10), "06:00", "10:00"],
+    [nextDay, "06:00", "10:00"],
   ] as const) {
     const job = await postTestJob({
       business: "Westside Cleaning",
@@ -339,28 +340,38 @@ test("hours that leave a worker less than 10 hours off go to our team", async ({
     assignments.push(booking!.id as string);
   }
 
-  // The first runs late, till 9:30 pm.
-  const { error } = await service.from("attendance_events").insert(
-    [
-      { kind: "clock_in", occurred_at: fromSydneyTime(day, "12:00") },
-      { kind: "clock_out", occurred_at: fromSydneyTime(day, "21:30") },
-    ].map((event) => ({
-      kind: event.kind,
-      occurred_at: event.occurred_at.toISOString(),
-      assignment_id: assignments[0]!,
-      inside_geofence: true,
-      distance_m: 0,
-    })),
-  );
-  expect(error).toBeNull();
-  const { data: sheet } = await service
-    .from("timesheets")
-    .select("id")
-    .eq("assignment_id", assignments[0]!)
-    .single();
+  /** Clocks the booking in and out on `date` and gives its timesheet. */
+  async function worked(
+    assignmentId: string,
+    date: string,
+    from: string,
+    to: string,
+  ) {
+    const { error } = await service.from("attendance_events").insert(
+      [
+        { kind: "clock_in", occurred_at: fromSydneyTime(date, from) },
+        { kind: "clock_out", occurred_at: fromSydneyTime(date, to) },
+      ].map((event) => ({
+        kind: event.kind,
+        occurred_at: event.occurred_at.toISOString(),
+        assignment_id: assignmentId,
+        inside_geofence: true,
+        distance_m: 0,
+      })),
+    );
+    expect(error).toBeNull();
+    const { data: sheet } = await service
+      .from("timesheets")
+      .select("id")
+      .eq("assignment_id", assignmentId)
+      .single();
+    return sheet!.id as string;
+  }
 
+  // The first runs late, till 9:30 pm.
+  const firstSheet = await worked(assignments[0]!, day, "12:00", "21:30");
   await signInAsDemo(page, "Sofia Rossi");
-  await page.goto(`/business/timesheets/${sheet!.id}`);
+  await page.goto(`/business/timesheets/${firstSheet}`);
   await page.getByRole("button", { name: "Approve these hours" }).click();
   await expect(page.getByText("Hours approved")).toBeVisible();
 
@@ -381,8 +392,58 @@ test("hours that leave a worker less than 10 hours off go to our team", async ({
   ).toBeVisible();
   await expect(
     page.getByText(
-      /^8\.5 hours off between Commercial cleaner with Westside Cleaning, \w{3} \d+ \w{3}, 12:00 pm – 9:30 pm and Commercial cleaner with Westside Cleaning, \w{3} \d+ \w{3}, 6:00 am – 10:00 am: less than the 10 hours between shifts/,
+      /^8\.5 hours off between Commercial cleaner with Westside Cleaning, \w{3} \d+ \w{3}, 12:00 pm – 9:30 pm and Commercial cleaner with Westside Cleaning, \w{3} \d+ \w{3}, 6:00 am – 10:00 am: less than the 10 hours between shifts\. If they start the later shift before 7:30 am, it's paid at least \$61\.83 an hour, the short rest rate, for the whole shift: Shifta covers the difference, and the business is charged as usual\.$/,
     ),
   ).toBeVisible();
   await expectAccessible(page);
+
+  // The next shift is worked as rostered: the whole of it is paid at least
+  // the cleaners' short rest rate, double time (owner, 16/12/2026).
+  const nextSheet = await worked(assignments[1]!, nextDay, "06:00", "10:00");
+  await page.context().clearCookies();
+  await signInAsDemo(page, "Sofia Rossi");
+  await page.goto(`/business/timesheets/${nextSheet}`);
+  await page.getByRole("button", { name: "Approve these hours" }).click();
+  await expect(page.getByText("Hours approved")).toBeVisible();
+
+  await page.context().clearCookies();
+  await signInAsDemo(page, "Hannah Schmidt");
+  await page.goto(`/worker/timesheets/${nextSheet}`);
+  const topUp = page
+    .getByRole("listitem")
+    .filter({ hasText: "Too little rest between shifts" });
+  await expect(topUp).toContainText("4 h topped up to $61.83 an hour");
+  await expectAccessible(page);
+
+  // Shifta covers it: the worker's pay has the top-up, the charge doesn't.
+  const { data: costed } = await service
+    .from("timesheet_costs")
+    .select("cost, pay_cents, bill_cents")
+    .eq("timesheet_id", nextSheet)
+    .single();
+  const cost = costed!.cost as {
+    lines: { payCents: number; billCents: number }[];
+    shortRest?: { minutes: number; payRateCents: number; payCents: number };
+    urgentPayCents?: number;
+    urgentBillCents?: number;
+    allowances?: { payCents: number; billCents: number }[];
+  };
+  const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
+  const hoursPay = sum(cost.lines.map((line) => line.payCents));
+  expect(cost.shortRest).toEqual({
+    minutes: 240,
+    payRateCents: 6183,
+    payCents: 4 * 6183 - hoursPay,
+  });
+  expect(costed!.pay_cents).toBe(
+    hoursPay +
+      cost.shortRest!.payCents +
+      (cost.urgentPayCents ?? 0) +
+      sum((cost.allowances ?? []).map((item) => item.payCents)),
+  );
+  expect(costed!.bill_cents).toBe(
+    sum(cost.lines.map((line) => line.billCents)) +
+      (cost.urgentBillCents ?? 0) +
+      sum((cost.allowances ?? []).map((item) => item.billCents)),
+  );
 });

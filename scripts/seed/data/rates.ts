@@ -70,6 +70,7 @@ type AwardColumns = {
   early_late_starts_before: string | null;
   early_late_finishes_after: string | null;
   night_shift_finishes_by: string | null;
+  short_rest_multiplier: number | null;
 };
 
 export type AwardRateCard = {
@@ -101,7 +102,9 @@ const CLEANING_MEAL_ALLOWANCE: Allowance = {
  * Each award's casual rates as multipliers (including casual loading). The
  * night multiplier equals ordinary, so the general night hours setting adds
  * nothing: the awards pay for a whole early, late or night shift instead, or
- * pay overtime outside ordinary hours.
+ * pay overtime outside ordinary hours. A shift started without the rest
+ * between shifts is paid at double time, for a casual 2.25 (owner,
+ * 16/12/2026), where the award pays for it.
  */
 const CLEANING_AWARD: AwardColumns = {
   ordinary_multiplier: 1.25,
@@ -122,6 +125,7 @@ const CLEANING_AWARD: AwardColumns = {
   early_late_starts_before: "06:00",
   early_late_finishes_after: "18:00",
   night_shift_finishes_by: "08:00",
+  short_rest_multiplier: 2.25,
 };
 
 const BUILDING_AWARD: AwardColumns = {
@@ -143,6 +147,7 @@ const BUILDING_AWARD: AwardColumns = {
   early_late_starts_before: null,
   early_late_finishes_after: null,
   night_shift_finishes_by: null,
+  short_rest_multiplier: 2.25,
 };
 
 const TRANSPORT_AWARD: AwardColumns = {
@@ -164,6 +169,8 @@ const TRANSPORT_AWARD: AwardColumns = {
   early_late_starts_before: null,
   early_late_finishes_after: null,
   night_shift_finishes_by: null,
+  // The award's rest after overtime doesn't cover casuals.
+  short_rest_multiplier: null,
 };
 
 /**
@@ -190,7 +197,7 @@ export const AWARD_RATE_CARDS: AwardRateCard[] = [
     allowances: [CLEANING_MEAL_ALLOWANCE],
     award: "Cleaning Services Award 2020, level 1",
     notes:
-      "Cleaning Services Award 2020 [MA000022], cleaning service employee level 1, casual: pay guide effective 01/07/2026, plus $0.50 an hour. Overtime after 7.6 hours a day: 1.75 for the first 2 hours, then 2.25. Early or late shift: Monday to Friday, starting before 6 am or finishing after 6 pm. Night shift: finishing after midnight and by 8 am. Meal allowance, $17.53: when a shift has more than 2 hours of overtime.",
+      "Cleaning Services Award 2020 [MA000022], cleaning service employee level 1, casual: pay guide effective 01/07/2026, plus $0.50 an hour. Overtime after 7.6 hours a day: 1.75 for the first 2 hours, then 2.25. Early or late shift: Monday to Friday, starting before 6 am or finishing after 6 pm. Night shift: finishing after midnight and by 8 am. Meal allowance, $17.53: when a shift has more than 2 hours of overtime. Started without the rest between shifts: the whole shift at 2.25 (owner, 16/12/2026).",
   },
   {
     codes: ["restoration_technician"],
@@ -218,7 +225,7 @@ export const AWARD_RATE_CARDS: AwardRateCard[] = [
       },
     ],
     notes:
-      "Building and Construction General On-site Award 2020 [MA000020], CW/ECW 1 (level a), general building and construction (not residential), casual, including the industry allowance: pay guide effective 01/07/2026, plus $0.50 an hour. Saturday: first 2 hours before noon at 1.75, then 2.25. Day work: hours outside 7 am to 6 pm on weekdays, or after 8 hours, are overtime (higher than the shift rates). Fares and travel allowance, $22.41 a day worked: paid once a day, with the first shift booked that day that carries it.",
+      "Building and Construction General On-site Award 2020 [MA000020], CW/ECW 1 (level a), general building and construction (not residential), casual, including the industry allowance: pay guide effective 01/07/2026, plus $0.50 an hour. Saturday: first 2 hours before noon at 1.75, then 2.25. Day work: hours outside 7 am to 6 pm on weekdays, or after 8 hours, are overtime (higher than the shift rates). Fares and travel allowance, $22.41 a day worked: paid once a day, with the first shift booked that day that carries it. Started without the rest between shifts: the whole shift at 2.25 (owner, 16/12/2026).",
   },
   {
     codes: ["removalist_offsider"],
@@ -237,7 +244,7 @@ export const AWARD_RATE_CARDS: AwardRateCard[] = [
       },
     ],
     notes:
-      "Road Transport and Distribution Award 2020 [MA000038], transport worker grade 1, casual: pay guide effective 01/07/2026, plus $0.50 an hour. Day work: hours outside 5:30 am to 6:30 pm on weekdays, or after 7.6 hours, are overtime (higher than the shift rates). Furniture carter allowance, $27.39 a week: a 38th of it, rounded up to $0.73, for each hour paid.",
+      "Road Transport and Distribution Award 2020 [MA000038], transport worker grade 1, casual: pay guide effective 01/07/2026, plus $0.50 an hour. Day work: hours outside 5:30 am to 6:30 pm on weekdays, or after 7.6 hours, are overtime (higher than the shift rates). Furniture carter allowance, $27.39 a week: a 38th of it, rounded up to $0.73, for each hour paid. No short rest rate: the award's rest after overtime doesn't cover casuals (owner, 16/12/2026).",
   },
 ];
 

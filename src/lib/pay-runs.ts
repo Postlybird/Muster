@@ -20,7 +20,7 @@ import {
 } from "@/domain/pay-runs";
 import { workedMinutes } from "@/domain/timesheets";
 
-import { TIME_ZONE, dateKeyIn, zoneOf } from "./format";
+import { TIME_ZONE, dateKeyIn, formatCents, zoneOf } from "./format";
 import {
   cancellationWhy,
   hoursWhen,
@@ -483,12 +483,21 @@ export function payrollLines(
       breakMinutes: row.break_minutes ?? 0,
     });
     const hours = Number(row.hours);
-    const notes =
+    const cost = row.timesheets?.timesheet_costs?.cost as ShiftCost | undefined;
+    const notes = [
       row.kind === "cancellation"
         ? "Cancelled late by the business: paid, not worked"
         : hours * 60 > minutes + 0.5
           ? `Minimum engagement: pay ${hours} h`
-          : "";
+          : "",
+      // The extra is paid as its own amount, on top of the award's rates
+      // for these times (owner, 16/12/2026).
+      cost?.shortRest
+        ? `Started without the rest between shifts: the short rest top-up pays the whole shift at least ${formatCents(cost.shortRest.payRateCents)} an hour`
+        : "",
+    ]
+      .filter(Boolean)
+      .join(". ");
     const business =
       row.businesses?.trading_name ?? row.businesses?.legal_name ?? "";
     return [
@@ -515,10 +524,18 @@ export function payrollLines(
                 },
               ]
             : []),
-          ...(
-            (row.timesheets?.timesheet_costs?.cost as ShiftCost | undefined)
-              ?.allowances ?? []
-          ).map((a) => ({ name: a.name, amountCents: a.payCents })),
+          ...(cost?.allowances ?? []).map((a) => ({
+            name: a.name,
+            amountCents: a.payCents,
+          })),
+          ...(cost?.shortRest
+            ? [
+                {
+                  name: "Short rest top-up",
+                  amountCents: cost.shortRest.payCents,
+                },
+              ]
+            : []),
         ],
         notes,
       },

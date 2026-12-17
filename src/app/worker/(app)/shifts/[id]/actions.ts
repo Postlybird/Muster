@@ -15,6 +15,7 @@ import {
   notifyAdminsSafety,
   notifyFirstApplicant,
   notifyIfFilled,
+  notifyShortRest,
   notifyWorkerCancelled,
 } from "@/server/booking-notices";
 import { saveFailed } from "@/server/errors";
@@ -242,9 +243,10 @@ export async function clockShift(
   refresh(jobId);
   if (input.kind === "clock_out") {
     // Clocking out makes the timesheet (brief §4.6), which counts towards
-    // reliability.
+    // reliability, and can leave too little rest before their next shift.
     revalidatePath("/worker/timesheets");
     await refreshReliability([worker.id]);
+    await notifyShortRest(assignmentId);
   }
   // The time at the site, which is where they are.
   const { data: job } = UUID.test(jobId)

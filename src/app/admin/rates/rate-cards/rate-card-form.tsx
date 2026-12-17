@@ -22,6 +22,7 @@ import {
   CORE_DAY_TYPES,
   dayTypeLabels,
   hourlyPayCents,
+  shortRestPayCents,
   SUPER_FREE_CHOICES,
   type CoreDayType,
   type DayType,
@@ -97,7 +98,11 @@ export function RateCardForm({
   const [award, setAward] = useState(values.award);
 
   const baseCents = Math.round(Number(base.replace(/[$,\s]/g, "")) * 100);
-  const card: { baseRateCents: number; multipliers: Multipliers } = {
+  const card: {
+    baseRateCents: number;
+    multipliers: Multipliers;
+    shortRestMultiplier?: number;
+  } = {
     baseRateCents: baseCents,
     multipliers: { ...multipliers },
   };
@@ -112,9 +117,13 @@ export function RateCardForm({
       card.multipliers[type] = value;
     }
   }
-  const preview = (day: DayType) =>
+  const shortRest = Number(award.short_rest_multiplier);
+  if (Number.isFinite(shortRest) && shortRest > 0) {
+    card.shortRestMultiplier = shortRest;
+  }
+  const preview = (day: DayType | "short_rest") =>
     Number.isFinite(baseCents) && baseCents > 0
-      ? `${formatCents(hourlyPayCents(card, day))} an hour`
+      ? `${formatCents(day === "short_rest" ? (shortRestPayCents(card) ?? 0) : hourlyPayCents(card, day))} an hour`
       : "—";
   const setRule = (field: keyof AwardRuleValues) => (value: string) =>
     setAward((current) => ({ ...current, [field]: value }));
@@ -422,6 +431,38 @@ export function RateCardForm({
               "night_shift_finishes_by",
               "Night: finishes after midnight and by",
             )}
+          </div>
+        </div>
+
+        <div className="space-y-3">
+          <h3 className="text-sm font-semibold">
+            Short rest (the whole shift)
+          </h3>
+          <p className="text-sm text-muted-foreground">
+            A shift the worker starts before they&apos;ve had the rest between
+            shifts after their last one. Paid to the worker only: the business
+            is charged as usual.
+          </p>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <FormField
+              id="short_rest_multiplier"
+              label="Short rest multiplier"
+              hint={
+                award.short_rest_multiplier
+                  ? preview("short_rest")
+                  : "Blank: the award pays none."
+              }
+              error={fieldErrors?.short_rest_multiplier}
+            >
+              {(props) => (
+                <MultiplierInput
+                  {...props}
+                  name="short_rest_multiplier"
+                  value={award.short_rest_multiplier}
+                  onChange={setRule("short_rest_multiplier")}
+                />
+              )}
+            </FormField>
           </div>
         </div>
       </fieldset>

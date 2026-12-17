@@ -86,13 +86,16 @@ export function timesheetTally(
  * topped up to the minimum engagement (brief §4.5: someone who came is
  * paid at least that). After the worker's earlier hours with us that day
  * and week (`earlier`), it's worked out both ways they're read and the
- * higher pay wins (owner, 15/12/2026); `before` is the reading used.
+ * higher pay wins (owner, 15/12/2026); `before` is the reading used. Hours
+ * started without the rest between shifts are paid at least the card's
+ * short rest rate (owner, 16/12/2026).
  */
 export function costTimesheet(
   hours: TimesheetHours,
   hoursRules: HoursRules,
   costRules: CostRules,
   earlier?: EarlierHours,
+  afterShortRest = false,
 ): {
   minutes: MinutesByType;
   cost: ShiftCost;
@@ -109,6 +112,7 @@ export function costTimesheet(
     const cost = costShift(minutes, costRules, {
       overtimeMinutes: after.dayOvertimeMinutes - before.dayOvertimeMinutes,
       paidToday: earlier?.paidToday,
+      afterShortRest,
     });
     return { minutes, cost, before, after };
   };

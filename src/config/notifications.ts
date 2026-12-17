@@ -147,6 +147,21 @@ export const TEMPLATES = {
     title: "You're booked",
     body: "You're booked: {{work}} for {{business}} in {{suburb}}, {{shifts}}. See the address and who to report to: {{link}}",
   }),
+  short_rest_worker: define({
+    audience: "worker",
+    category: "bookings",
+    label: "Too little rest before the next shift",
+    when: "The worker clocks out too late to have the rest between shifts before their next one.",
+    values: {
+      work: "General labourer",
+      business: "Westside Cleaning",
+      shift: "Thu 5 Nov, 7:00 am to 3:00 pm",
+      rest: "10 hours",
+      from: "9:40 am",
+    },
+    title: "Less than {{rest}} before your next shift",
+    body: "Your next shift, {{work}} for {{business}} on {{shift}}, starts less than {{rest}} after you clocked out. To have {{rest}} off, start it at {{from}} or later: we've let {{business}} know. {{link}}",
+  }),
   shifts_cancelled: define({
     audience: "worker",
     category: "bookings",
@@ -509,6 +524,21 @@ export const TEMPLATES = {
     },
     title: "{{worker}} can't make it: {{work}} at {{site}}",
     body: "{{worker}} has cancelled {{shifts}} at {{site}}. We've offered the shift to other workers who match.\n\nSee who's booked: {{link}}",
+  }),
+  short_rest_business: define({
+    audience: "business",
+    category: "bookings",
+    label: "Worker needs a later start",
+    when: "A worker booked with you clocks out of their last shift too late to have the rest between shifts before yours.",
+    values: {
+      worker: "Priya P.",
+      site: "Blacktown office tower",
+      shift: "Thu 5 Nov, 7:00 am to 3:00 pm",
+      rest: "10 hours",
+      from: "9:40 am",
+    },
+    title: "{{worker}} needs a later start at {{site}}",
+    body: "{{worker}} finished their last shift late, so they won't have had {{rest}} off before their shift at {{site}} on {{shift}}. If you can, start them at {{from}} or later.\n\nSee the booking: {{link}}",
   }),
   worker_removed: define({
     audience: "business",
@@ -880,9 +910,10 @@ export const TEMPLATES = {
         "Restoration technician with Harbour Restoration, Wed 4 Nov, 2:00 pm – 11:30 pm",
       later:
         "General labourer with Westside Cleaning, Thu 5 Nov, 8:00 am – 4:00 pm",
+      paid: "The later shift is paid at least $64.89 an hour, the short rest rate, for the whole shift: Shifta covers the difference, and the business is charged as usual.",
     },
     title: "Short rest: {{worker}} had {{off}} off between shifts",
-    body: "{{worker}} had {{off}} off between {{earlier}} and {{later}}: less than the {{rest}} between shifts. Pay the later shift at the higher rate until they'd had {{rest}} off, and record what you did: {{link}}",
+    body: "{{worker}} had {{off}} off between {{earlier}} and {{later}}: less than the {{rest}} between shifts. {{paid}} Check it, and record anything you did: {{link}}",
   }),
   vevo_recheck_due: define({
     audience: "admin",

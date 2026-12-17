@@ -1,7 +1,16 @@
 import "server-only";
 
+import type { CostRules, ShiftCost } from "@/domain/pay";
+import { shortRestPayCents } from "@/domain/rates";
 import type { BookedSpan } from "@/domain/rest";
-import { formatDateTime, formatDayShort, zoneNote, zoneOf } from "@/lib/format";
+import {
+  formatCents,
+  formatDateTime,
+  formatDayShort,
+  formatTime,
+  zoneNote,
+  zoneOf,
+} from "@/lib/format";
 import { shiftSummary } from "@/lib/job-format";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { WorkerShortRest } from "@/lib/timesheet-costing";
@@ -221,10 +230,10 @@ function hoursText(minutes: number): string {
 
 /**
  * Tells our team when hours worked left a worker less than the rest between
- * shifts (owner, 16/12/2026), say because a shift ran late: their later
- * shift is paid at the higher rate until they'd had it. A matter in the
- * queues once for each later booking, so costing the hours again doesn't
- * raise it twice.
+ * shifts (owner, 16/12/2026), say because a shift ran late, and what their
+ * later shift is paid: costing pays it at least the card's short rest rate,
+ * which Shifta covers. A matter in the queues once for each later booking,
+ * so costing the hours again doesn't raise it twice.
  */
 export async function flagShortRests(
   found: readonly WorkerShortRest[],
@@ -248,7 +257,7 @@ export async function flagShortRests(
   const { data: bookings, error: loadError } = await admin
     .from("assignments")
     .select(
-      "id, workers(preferred_name, legal_first_name, legal_last_name), shifts(jobs(business_id, categories(name), sites(state), businesses(trading_name, legal_name)))",
+      "id, workers(preferred_name, legal_first_name, legal_last_name), shifts(jobs(business_id, categories(name), sites(state), businesses(trading_name, legal_name))), assignment_rates(cost_rules), timesheets(pay_run_lines(id), timesheet_costs(cost))",
     )
     .in(
       "id",
@@ -281,14 +290,39 @@ export async function flagShortRests(
     return `${job?.categories?.name ?? "Work"}${business ? ` with ${business}` : ""}, ${times}${zoneNote(timeZone)}`;
   };
 
+  // What the later shift is paid for it, or was if it's been paid.
+  const paidFor = (rest: WorkerShortRest, worker: string) => {
+    const later = byId.get(rest.later.assignmentId);
+    const card = (later?.assignment_rates?.cost_rules as CostRules | undefined)
+      ?.card;
+    const rate = card ? shortRestPayCents(card) : null;
+    if (rate === null) {
+      return "The award for the later shift's work pays nothing extra for it.";
+    }
+    const atRate = `at least ${formatCents(rate)} an hour, the short rest rate, for the whole shift`;
+    const sheet = later?.timesheets;
+    if (!sheet) {
+      const from = new Date(rest.earlier.end.getTime() + restHours * 3_600_000);
+      const timeZone = zoneOf(later?.shifts?.jobs?.sites?.state);
+      return `If they start the later shift before ${formatTime(from, timeZone)}${zoneNote(timeZone)}, it's paid ${atRate}: Shifta covers the difference, and the business is charged as usual.`;
+    }
+    const cost = sheet.timesheet_costs?.cost as ShiftCost | undefined;
+    if (sheet.pay_run_lines && !cost?.shortRest) {
+      return `The later shift was paid before this was found: check it was paid ${atRate}, and pay ${worker} any difference.`;
+    }
+    return `The later shift is paid ${atRate}: Shifta covers the difference, and the business is charged as usual.`;
+  };
+
   for (const rest of fresh) {
     const later = byId.get(rest.later.assignmentId);
+    const worker = later?.workers ? workerName(later.workers) : "A worker";
     const values = {
-      worker: later?.workers ? workerName(later.workers) : "A worker",
+      worker,
       off: hoursText(rest.minutesOff),
       rest: hoursText(restHours * 60),
       earlier: describe(rest.earlier),
       later: describe(rest.later),
+      paid: paidFor(rest, worker),
     };
     const { data: flag, error: flagError } = await admin
       .from("admin_flags")
@@ -297,7 +331,7 @@ export async function flagShortRests(
         worker_id: rest.workerId,
         business_id: later?.shifts?.jobs?.business_id ?? null,
         assignment_id: rest.later.assignmentId,
-        summary: `${values.off} off between ${values.earlier} and ${values.later}: less than the ${values.rest} between shifts, so the later shift is owed the higher rate until they'd had ${values.rest} off.`,
+        summary: `${values.off} off between ${values.earlier} and ${values.later}: less than the ${values.rest} between shifts. ${values.paid}`,
       })
       .select("id")
       .single();

@@ -661,6 +661,63 @@ describe("super on overtime (owner, 03/11/2026)", () => {
   });
 });
 
+describe("a shift started without the rest between shifts (owner, 16/12/2026)", () => {
+  // The cleaner's card pays double time, for a casual 2.25: $61.83 an hour.
+  const priced: CostRules = {
+    ...costRules,
+    card: { ...cleaner, shortRestMultiplier: 2.25 },
+    superPct: 12,
+  };
+  const tenHours: MinutesByType = {
+    ...emptyMinutes(),
+    ordinary: 456,
+    overtime: 120,
+    overtime_after: 24,
+  };
+
+  it("pays every hour at least the short rest rate, and charges as usual", () => {
+    const usual = costShift(tenHours, priced);
+    const cost = costShift(tenHours, priced, { afterShortRest: true });
+    // Ordinary hours at $34.35 and overtime at $48.09 come up to $61.83;
+    // the later overtime is paid that already.
+    expect(cost.shortRest).toEqual({
+      minutes: 576,
+      payRateCents: 6183,
+      payCents: 46991 - 26106 + (12366 - 9618),
+    });
+    expect(cost.payCents).toBe(usual.payCents + cost.shortRest!.payCents);
+    expect(cost.lines).toEqual(usual.lines);
+    expect(cost.billCents).toBe(usual.billCents);
+    expect(cost.totalCents).toBe(usual.totalCents);
+    // Super on the extra for the ordinary hours, not for the overtime.
+    const overtimePay = cost.lines
+      .filter((line) => line.type.startsWith("overtime"))
+      .reduce((sum, line) => sum + line.payCents, 0);
+    expect(cost.onCostCents).toBe(
+      percentOf(cost.payCents, 23.45) - percentOf(overtimePay + 2748, 12),
+    );
+    expect(cost.marginCents).toBeLessThan(usual.marginCents);
+  });
+
+  it("tops up the minimum shift too, but not hours already paid more", () => {
+    const short = costShift(minutes({ ordinary: 180 }), priced, {
+      afterShortRest: true,
+    });
+    expect(short.shortRest).toMatchObject({ minutes: 240 });
+    const holiday = minutes({ public_holiday: 480 });
+    expect(
+      costShift(holiday, priced, { afterShortRest: true }).shortRest,
+    ).toBeUndefined();
+  });
+
+  it("pays nothing extra where the award pays none", () => {
+    const none: CostRules = { ...priced, card: cleaner };
+    expect(costShift(tenHours, none, { afterShortRest: true })).toEqual(
+      costShift(tenHours, none),
+    );
+  });
+});
+
 describe("allowances (owner, 03/11/2026)", () => {
   const fares = {
     name: "Fares and travel allowance",

@@ -65,7 +65,8 @@ export type WorkerShortRest = ShortRest & { workerId: string };
  * the server (src/server/timesheets.ts) and the seed script pass on only the
  * result. With no ids, costs whatever is waiting. With the rest between
  * shifts set, it also says where the hours leave a worker less than that
- * from another of their bookings (owner, 16/12/2026), for our team.
+ * from another of their bookings (owner, 16/12/2026), for our team, and pays
+ * the later booking's hours at least the card's short rest rate.
  */
 export async function costTimesheetsWith(
   client: Client,
@@ -99,20 +100,55 @@ export async function costTimesheetsWith(
     dayOf.set(row.assignment_id, row.day);
   }
 
-  // The workers' other approved hours in the same weeks.
+  // Where hours leave a worker less than the rest between shifts from
+  // another of their bookings (owner, 16/12/2026), once for each later one.
+  const restMinutes = Math.round(
+    (settings.rest_between_shifts_hours ?? 0) * 60,
+  );
+  const span = (assignmentId: string, start: string, end: string) => ({
+    assignmentId,
+    start: new Date(start),
+    end: new Date(end),
+  });
+  const restsAfter = (these: readonly Row[]) =>
+    workerIds.flatMap((workerId) =>
+      shortRests(
+        these
+          .filter((row) => row.worker_id === workerId)
+          .map((row) => span(row.assignment_id, row.start_at, row.finish_at)),
+        (bookedRows.get(workerId) ?? []).map((row) =>
+          span(row.assignment_id, row.start_at, row.finish_at),
+        ),
+        restMinutes,
+      ).map((rest) => ({ ...rest, workerId })),
+    );
+
+  // The workers' other approved hours in the same weeks, and a shift
+  // started too soon after these hours, even in the next week, as it's
+  // owed the short rest rate.
   const weeks = new Set(
     first.flatMap((row) => {
       const day = dayOf.get(row.assignment_id);
       return day ? [`${row.worker_id}:${weekStart(day)}`] : [];
     }),
   );
+  const tooSoon = new Set(
+    restsAfter(first).map((rest) => rest.later.assignmentId),
+  );
   const peers = [...dayOf.entries()]
-    .filter(([, day]) => [...weeks].some((key) => key.endsWith(weekStart(day))))
+    .filter(
+      ([assignmentId, day]) =>
+        tooSoon.has(assignmentId) ||
+        [...weeks].some((key) => key.endsWith(weekStart(day))),
+    )
     .map(([assignmentId]) => assignmentId);
   const loaded = new Map<string, Row>(first.map((row) => [row.id, row]));
   for (const row of await loadPayable(client, "assignment_id", peers)) {
     const day = dayOf.get(row.assignment_id);
-    if (day && weeks.has(`${row.worker_id}:${weekStart(day)}`)) {
+    if (
+      tooSoon.has(row.assignment_id) ||
+      (day && weeks.has(`${row.worker_id}:${weekStart(day)}`))
+    ) {
       loaded.set(row.id, row);
     }
   }
@@ -122,6 +158,8 @@ export async function costTimesheetsWith(
       ? row.pay_run_lines.length === 0
       : !row.pay_run_lines,
   );
+  const found = restsAfter(rows);
+  const afterShortRest = new Set(found.map((rest) => rest.later.assignmentId));
 
   const rulesFor = await loadHoursRules(
     client,
@@ -169,6 +207,7 @@ export async function costTimesheetsWith(
       hoursRules,
       rules,
       earlier,
+      afterShortRest.has(row.assignment_id),
     );
     return [
       {
@@ -194,24 +233,5 @@ export async function costTimesheetsWith(
     if (saveError) throw new Error(`Couldn't save costs: ${saveError.message}`);
   }
 
-  const restMinutes = Math.round(
-    (settings.rest_between_shifts_hours ?? 0) * 60,
-  );
-  const span = (assignmentId: string, start: string, end: string) => ({
-    assignmentId,
-    start: new Date(start),
-    end: new Date(end),
-  });
-  const found = workerIds.flatMap((workerId) =>
-    shortRests(
-      rows
-        .filter((row) => row.worker_id === workerId)
-        .map((row) => span(row.assignment_id, row.start_at, row.finish_at)),
-      (bookedRows.get(workerId) ?? []).map((row) =>
-        span(row.assignment_id, row.start_at, row.finish_at),
-      ),
-      restMinutes,
-    ).map((rest) => ({ ...rest, workerId })),
-  );
   return { costed: costs.length, shortRests: found };
 }

@@ -337,6 +337,7 @@ const STANDS_WHILE: Partial<Record<TemplateKey, "booked" | "open">> = {
   booked: "booked",
   reminder_day_before: "booked",
   reminder_soon: "booked",
+  short_rest_worker: "booked",
   urgent_offer: "open",
 };
 

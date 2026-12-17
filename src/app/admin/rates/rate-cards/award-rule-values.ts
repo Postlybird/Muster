@@ -19,6 +19,7 @@ export type AwardRuleValues = {
   early_late_finishes_after: string;
   night_shift_multiplier: string;
   night_shift_finishes_by: string;
+  short_rest_multiplier: string;
 };
 
 export const emptyAwardRules: AwardRuleValues = {
@@ -34,6 +35,7 @@ export const emptyAwardRules: AwardRuleValues = {
   early_late_finishes_after: "",
   night_shift_multiplier: "",
   night_shift_finishes_by: "",
+  short_rest_multiplier: "",
 };
 
 /** A number from the database as typed ("7.60" → "7.6"), or blank. */
@@ -62,6 +64,7 @@ export function awardRuleValuesFromRow(
     | "early_late_finishes_after"
     | "night_shift_multiplier"
     | "night_shift_finishes_by"
+    | "short_rest_multiplier"
   >,
 ): AwardRuleValues {
   return {
@@ -77,6 +80,7 @@ export function awardRuleValuesFromRow(
     early_late_finishes_after: timeText(row.early_late_finishes_after),
     night_shift_multiplier: numberText(row.night_shift_multiplier),
     night_shift_finishes_by: timeText(row.night_shift_finishes_by),
+    short_rest_multiplier: numberText(row.short_rest_multiplier),
   };
 }
 

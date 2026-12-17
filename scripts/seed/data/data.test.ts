@@ -312,6 +312,19 @@ describe("launch award rate cards", () => {
     }
   });
 
+  it("pay a shift started without the rest at double time, bar removalists", () => {
+    // Owner, 16/12/2026: for a casual, double time is 2.25.
+    const rates = AWARD_RATE_CARDS.flatMap((card) =>
+      card.codes.map((code) => [code, card.columns.short_rest_multiplier]),
+    );
+    for (const [code, rate] of rates) {
+      expect([code, rate]).toEqual([
+        code,
+        code === "removalist_offsider" ? null : 2.25,
+      ]);
+    }
+  });
+
   it("give every rule the settings it needs", () => {
     for (const { columns } of AWARD_RATE_CARDS) {
       expect(columns.ordinary_from === null).toBe(columns.ordinary_to === null);

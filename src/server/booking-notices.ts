@@ -1,11 +1,18 @@
 import "server-only";
 
-import { formatDayShort, formatTime, zoneNote, zoneOf } from "@/lib/format";
+import {
+  dateKeyIn,
+  formatDayShort,
+  formatTime,
+  zoneNote,
+  zoneOf,
+} from "@/lib/format";
 import { shiftSummary } from "@/lib/job-format";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { workerName } from "@/lib/timesheet-format";
 
 import { notify, notifyAdmins } from "./notifications";
+import { getAllSettings } from "./settings";
 
 /**
  * Messages about bookings (src/config/notifications.ts has their words).
@@ -236,6 +243,87 @@ export async function notifyWorkerCancelled(
     },
     { url: `/business/jobs/${jobId}`, urgent: soon(shifts) },
   );
+}
+
+/**
+ * At a clock-out that leaves a worker less than the rest between shifts
+ * before their next booked shift (owner, 16/12/2026), tells them and whoever
+ * posted that shift what start gives them their rest. If they start sooner,
+ * costing pays that shift at the card's short rest rate. The clock-out is
+ * saved by then, so a failed lookup is only logged.
+ */
+export async function notifyShortRest(assignmentId: string) {
+  const { rest_between_shifts_hours: restHours } = await getAllSettings();
+  if (!(restHours > 0)) return;
+  const admin = createAdminClient();
+  const { data: sheet, error } = await admin
+    .from("timesheets")
+    .select(
+      "finish_at, worker_id, workers(profile_id, preferred_name, legal_first_name, legal_last_name)",
+    )
+    .eq("assignment_id", assignmentId)
+    .maybeSingle();
+  if (error) console.error(`Couldn't check the rest: ${error.message}`);
+  if (!sheet?.workers) return;
+  const rested = new Date(Date.parse(sheet.finish_at) + restHours * 3_600_000);
+  const { data: next, error: nextError } = await admin
+    .from("assignments")
+    .select(
+      "id, shift_id, shifts!inner(starts_at, ends_at, job_id, jobs(posted_by, categories(name), sites(name, state), businesses(trading_name, legal_name)))",
+    )
+    .eq("worker_id", sheet.worker_id)
+    .eq("status", "confirmed")
+    .gt("shifts.starts_at", sheet.finish_at)
+    .lt("shifts.starts_at", rested.toISOString());
+  if (nextError) console.error(`Couldn't check the rest: ${nextError.message}`);
+  const booking = (next ?? []).sort((a, b) =>
+    a.shifts.starts_at.localeCompare(b.shifts.starts_at),
+  )[0];
+  const job = booking?.shifts.jobs;
+  if (!booking || !job) return;
+  const shift = booking.shifts;
+  const timeZone = zoneOf(job.sites?.state);
+  const from =
+    dateKeyIn(rested, timeZone) === dateKeyIn(shift.starts_at, timeZone)
+      ? formatTime(rested, timeZone)
+      : `${formatDayShort(rested, timeZone)}, ${formatTime(rested, timeZone)}`;
+  const common = {
+    shift: shiftSummary([shift], timeZone),
+    rest: `${restHours} hours`,
+    from,
+  };
+  await notify(
+    "short_rest_worker",
+    sheet.workers.profile_id,
+    {
+      ...common,
+      work: job.categories?.name ?? "Work",
+      business:
+        job.businesses?.trading_name ?? job.businesses?.legal_name ?? "",
+    },
+    {
+      url: `/worker/shifts/${shift.job_id}`,
+      urgent: true,
+      shiftIds: [booking.shift_id],
+      dedupeKey: `short_rest_worker:${booking.id}`,
+    },
+  );
+  if (job.posted_by) {
+    await notify(
+      "short_rest_business",
+      job.posted_by,
+      {
+        ...common,
+        worker: shortName(sheet.workers),
+        site: job.sites?.name ?? "your site",
+      },
+      {
+        url: `/business/jobs/${shift.job_id}`,
+        urgent: true,
+        dedupeKey: `short_rest_business:${booking.id}`,
+      },
+    );
+  }
 }
 
 /** Tells booked workers the business cancelled their shifts. */

@@ -4,7 +4,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 
-select plan(10);
+select plan(14);
 
 insert into public.jurisdictions (code, name) values ('NSW', 'New South Wales')
 on conflict (code) do nothing;
@@ -135,6 +135,42 @@ select is(
   (select pay_cents from public.my_timesheets('71111111-0000-0000-0000-000000000001')),
   'Still adding up to the pay on the timesheet'
 );
+
+-- A shift started without the rest between shifts (owner, 16/12/2026): the
+-- extra that brings its hours up to the short rest rate comes after them.
+reset role;
+update public.timesheet_costs
+set cost = cost || '{"shortRest": {"minutes": 600, "payRateCents": 6183, "payCents": 23900}}'::jsonb,
+  pay_cents = pay_cents + 23900
+where timesheet_id = '71111111-0000-0000-0000-000000000001';
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub": "11111111-1111-1111-1111-111111111111", "role": "authenticated"}', true);
+select results_eq(
+  $$ select rate_type, kind, minutes, rate_cents, pay_cents
+     from public.my_timesheet_pay('71111111-0000-0000-0000-000000000001')
+     where kind <> 'worked' $$,
+  $$ values ('short_rest', 'short_rest', 600, 6183, 23900),
+            ('callout', 'loading', null::integer, null::integer, 7639),
+            ('Meal allowance', 'allowance', null::integer, null::integer, 1753) $$,
+  'After a short rest, the top-up to its rate comes after the hours'
+);
+select is(
+  (select sum(pay_cents)::integer from public.my_timesheet_pay('71111111-0000-0000-0000-000000000001')),
+  (select pay_cents from public.my_timesheets('71111111-0000-0000-0000-000000000001')),
+  'And the lines still add up to the pay on the timesheet'
+);
+
+reset role;
+select col_type_is('public', 'rate_cards', 'short_rest_multiplier', 'numeric(5,3)',
+  'Each rate card can say the rate after a short rest');
+select throws_ok(
+  $$ insert into public.rate_cards (category_id, effective_from, base_rate_cents, short_rest_multiplier)
+     values ('e1111111-0000-0000-0000-000000000001', date '2026-11-01', 2748, 0) $$,
+  '23514', null,
+  'A short rest rate of nothing is refused'
+);
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub": "11111111-1111-1111-1111-111111111111", "role": "authenticated"}', true);
 
 select set_config('request.jwt.claims', '{"sub": "22222222-2222-2222-2222-222222222222", "role": "authenticated"}', true);
 select is_empty(

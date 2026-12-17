@@ -5,8 +5,9 @@ import { formatCents, formatHours } from "@/lib/format";
 export type PayLine = {
   rate_type: string;
   /**
-   * "worked", "minimum" (the top-up to the minimum shift), "loading" (the
-   * call-out loading) or "allowance" (named in rate_type).
+   * "worked", "minimum" (the top-up to the minimum shift), "short_rest"
+   * (the extra for starting without the rest between shifts), "loading"
+   * (the call-out loading) or "allowance" (named in rate_type).
    */
   kind: string;
   minutes: number | null;
@@ -21,6 +22,7 @@ const WORKER_NAMES: Partial<Record<DayType, string>> = {
 };
 
 function lineName(line: PayLine): string {
+  if (line.kind === "short_rest") return "Too little rest between shifts";
   if (line.kind === "loading") return "Call-out loading";
   if (line.kind === "allowance") return line.rate_type;
   if (line.kind === "minimum") return "Top-up to the minimum shift";
@@ -33,7 +35,8 @@ function lineName(line: PayLine): string {
 
 /**
  * How a worker's pay for a shift adds up (owner, 01/11/2026): the hours at
- * each rate, overtime included, then any call-out loading and allowances.
+ * each rate, overtime included, then any extra for a short rest, call-out
+ * loading and allowances.
  */
 export function PayBreakdown({ lines }: { lines: PayLine[] }) {
   return (
@@ -49,8 +52,9 @@ export function PayBreakdown({ lines }: { lines: PayLine[] }) {
               <span className="font-medium">{lineName(line)}</span>
               {line.minutes !== null && line.rate_cents !== null ? (
                 <span className="block text-muted-foreground">
-                  {formatHours(line.minutes)} at {formatCents(line.rate_cents)}{" "}
-                  an hour
+                  {formatHours(line.minutes)}{" "}
+                  {line.kind === "short_rest" ? "topped up to" : "at"}{" "}
+                  {formatCents(line.rate_cents)} an hour
                 </span>
               ) : null}
             </span>

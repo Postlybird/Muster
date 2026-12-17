@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { formatDayShort, formatTime, sydneyDateKey } from "../src/lib/format";
 import {
   bookTestWorker,
   expectAccessible,
@@ -119,6 +120,101 @@ async function assignmentOf(shiftId: string, workerId: string) {
     .single();
   return data?.id as string | undefined;
 }
+
+// The rest between shifts (owner, 16/12/2026): a worker who finishes late is
+// told what start gives them 10 hours off, and so is the next business.
+test("a worker who clocks out late hears when to start their next shift, and so does its business", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const hour = 3_600_000;
+  const service = serviceClient();
+  const shift = await shiftOnNow("Hannah Schmidt");
+  // Their next shift, booked first and moved once booked.
+  const next = await postTestJob({
+    business: "Westside Cleaning",
+    site: "Blacktown office tower",
+    category: "Commercial cleaner",
+    fillMode: "auto",
+  });
+  posted.push(next.jobId);
+  await bookTestWorker(next.shiftId, "Hannah Schmidt");
+
+  // Rostered from 5 hours ago till an hour ago, with the next shift 10 hours
+  // after that, and clocked in at the start.
+  const now = Date.now();
+  const rosteredEnd = now - hour;
+  const nextStart = rosteredEnd + 10 * hour;
+  for (const [shiftId, from, to] of [
+    [shift.shiftId, now - 5 * hour, rosteredEnd],
+    [next.shiftId, nextStart, nextStart + 4 * hour],
+  ] as const) {
+    const { error } = await service
+      .from("shifts")
+      .update({
+        starts_at: new Date(from).toISOString(),
+        ends_at: new Date(to).toISOString(),
+      })
+      .eq("id", shiftId);
+    expect(error).toBeNull();
+  }
+  const assignmentId = (await assignmentOf(shift.shiftId, shift.workerId))!;
+  const { error } = await service.from("attendance_events").insert({
+    assignment_id: assignmentId,
+    kind: "clock_in",
+    occurred_at: new Date(now - 5 * hour).toISOString(),
+    inside_geofence: true,
+    distance_m: 0,
+  });
+  expect(error).toBeNull();
+
+  // They clock out an hour late.
+  await standAt(page, shift.site);
+  await signInAsDemo(page, "Hannah Schmidt");
+  await page.goto(`/worker/shifts/${shift.jobId}`);
+  await page.getByRole("button", { name: "Clock out" }).click();
+  await expect(
+    page.getByText(/Your hours go to the business to approve\./),
+  ).toBeVisible();
+
+  const { data: sheet } = await service
+    .from("timesheets")
+    .select("finish_at")
+    .eq("assignment_id", assignmentId)
+    .single();
+  const rested = new Date(Date.parse(sheet!.finish_at as string) + 10 * hour);
+  const from =
+    sydneyDateKey(rested) === sydneyDateKey(new Date(nextStart))
+      ? formatTime(rested)
+      : `${formatDayShort(rested)}, ${formatTime(rested)}`;
+
+  // One message each for this booking, the worker's newest in their inbox.
+  const nextBooking = await assignmentOf(next.shiftId, shift.workerId);
+  const { data: messages } = await service
+    .from("notifications")
+    .select("template, title, body")
+    .in("dedupe_key", [
+      `short_rest_worker:${nextBooking}`,
+      `short_rest_business:${nextBooking}`,
+    ])
+    .order("template");
+  expect(messages!.map((message) => message.title)).toEqual([
+    "Hannah S. needs a later start at Blacktown office tower",
+    "Less than 10 hours before your next shift",
+  ]);
+  expect(messages![0]!.body).toContain(
+    `If you can, start them at ${from} or later.`,
+  );
+  await page.goto("/worker/notifications");
+  const told = page
+    .getByRole("main")
+    .getByRole("listitem")
+    .filter({ hasText: "Less than 10 hours before your next shift" })
+    .first();
+  await expect(told).toContainText(
+    `To have 10 hours off, start it at ${from} or later: we've let Westside Cleaning know.`,
+  );
+});
 
 test("a worker reports a safety issue and admins hear straight away", async ({
   page,

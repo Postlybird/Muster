@@ -189,6 +189,13 @@ export type RateCard = {
   superFreeTypes?: SuperFreeType[];
   /** The award's allowances (owner, 03/11/2026). */
   allowances?: Allowance[];
+  /**
+   * The rate for a whole shift a worker starts before they've had the rest
+   * between shifts after their last one, as a multiplier of the base rate
+   * (owner, 16/12/2026). Absent where the award pays none (road transport's
+   * casuals), and on rates kept with bookings made before.
+   */
+  shortRestMultiplier?: number;
 };
 
 /** A saved list of rate types, keeping only the ones super can be left off. */
@@ -219,6 +226,14 @@ function roundCents(value: number): number {
 export function hourlyPayCents(card: RateCard, dayType: DayType): number {
   return roundCents(
     (card.baseRateCents * thousandths(multiplierFor(card, dayType))) / 1000,
+  );
+}
+
+/** Hourly pay after a short rest, or null where the card pays none. */
+export function shortRestPayCents(card: RateCard): number | null {
+  if (card.shortRestMultiplier === undefined) return null;
+  return roundCents(
+    (card.baseRateCents * thousandths(card.shortRestMultiplier)) / 1000,
   );
 }
 
@@ -297,6 +312,12 @@ export function awardRulesSummary(
       `Shift finishing after midnight and by ${clockText(award.nightShiftFinishesBy)}, Monday to Friday: ${money(hourlyPayCents(card, "night_shift"))} an hour`,
     );
   }
+  const shortRest = shortRestPayCents(card);
+  if (shortRest !== null) {
+    lines.push(
+      `Shift started without the rest between shifts: ${money(shortRest)} an hour, the whole shift`,
+    );
+  }
   return lines;
 }
 
@@ -332,6 +353,7 @@ export function rateCardFromRow(row: {
   night_shift_finishes_by?: string | null;
   super_free_types?: string[] | null;
   allowances?: unknown;
+  short_rest_multiplier?: number | string | null;
 }): RateCard {
   const multipliers: Multipliers = {
     ordinary: Number(row.ordinary_multiplier),
@@ -383,6 +405,7 @@ export function rateCardFromRow(row: {
         ? [...DEFAULT_SUPER_FREE_TYPES]
         : superFreeTypesFrom(row.super_free_types),
     allowances: allowancesFrom(row.allowances),
+    shortRestMultiplier: optionalNumber(row.short_rest_multiplier),
   };
 }
 
