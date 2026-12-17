@@ -170,6 +170,27 @@ the key that stops an invoice being emailed twice
   scrolls sideways, and at the end of each page the bottom tabs cover
   nothing.
 
+## ChatGPT's re-check of the four checks (17/12/2026)
+
+- `supabase/tests/database/45_id_file_deletion.test.sql`: which ID files
+  are due: a checked worker's, ones replaced or never saved after a day, a
+  deleted account's at once, and an unfinished sign-up's 90 days after
+  upload; a file a check is waiting for stays, as do photos and other
+  tickets. Once they're deleted, each record says so, an unfinished sign-up
+  has the step to do again, and their police certificate comes off their
+  tickets. Only the server can list them, and only our team sees how many
+  are waiting.
+- `src/server/id-files.test.ts`: deleting in batches; a file Storage
+  doesn't delete is counted as still waiting; a list that fails deletes
+  nothing.
+- `src/app/admin/workers/[id]/actions.test.ts`: our team's decision is
+  saved before the files are deleted, nothing is deleted if it isn't saved,
+  and the message says when a file couldn't be deleted yet.
+- `e2e/id-files.spec.ts`: an unfinished sign-up whose ID photos were
+  deleted is told why and asked for them again.
+- `e2e/delete-account.spec.ts`: a deleted account's files left behind go
+  with the hourly job, and our team's dashboard shows them until then.
+
 ## The Phase 1 acceptance run
 
 Brief §11: Phase 1 is done when "an admin can onboard 10 workers and 3
