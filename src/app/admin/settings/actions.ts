@@ -50,6 +50,7 @@ function readValue(key: SettingKey, formData: FormData): unknown {
         input.fields.map((f) => [f.key, number(`${key}.${f.key}`)]),
       );
     case "text":
+    case "date":
       return text(key);
     case "text_fields":
       return Object.fromEntries(

@@ -1,10 +1,11 @@
 -- Jobs: managers build drafts and post them; supervisors see jobs at their
 -- sites; posting checks approval, account terms, licences, dates and the
--- hazard section; posted jobs can't be changed by the business.
+-- hazard section, and that our rates are in for the shifts' dates; posted
+-- jobs can't be changed by the business.
 begin;
 create extension if not exists pgtap with schema extensions;
 
-select plan(25);
+select plan(26);
 
 -- Catalogue and compliance rows (demo data loads the real ones; CI tests run before it).
 -- Both states open for work, so QLD is blocked only by the missing licence.
@@ -13,6 +14,9 @@ on conflict (code) do update set open_for_work = true;
 insert into public.jurisdictions (code, name, licence_required, open_for_work) values ('QLD', 'Queensland', true, true)
 on conflict (code) do update set licence_required = true, open_for_work = true;
 update public.licences set archived_at = now() where jurisdiction = 'QLD';
+-- Rates are in for the shifts below, whatever today's date.
+insert into public.settings (key, value) values ('rates_checked_until', '"2099-12-31"')
+on conflict (key) do update set value = excluded.value;
 
 insert into public.categories (id, code, name, default_level) values
   ('e1111111-0000-0000-0000-000000000001', 'pgtap_cleaner', 'PGTAP cleaner', 2);
@@ -175,6 +179,23 @@ select throws_ok(
 
 update public.shifts set starts_at = now() + interval '1 day', ends_at = now() + interval '1 day 4 hours'
 where job_id = 'f2222222-0000-0000-0000-000000000002';
+
+-- Our rates are in only up to today: tomorrow's shift waits (Audit 05).
+reset role;
+update public.settings
+set value = to_jsonb(to_char((now() at time zone 'Australia/Sydney')::date, 'YYYY-MM-DD'))
+where key = 'rates_checked_until';
+set local role authenticated;
+
+select throws_like(
+  $$ select public.post_job('f2222222-0000-0000-0000-000000000002') $$,
+  'Shifts after % can''t be posted yet: the award''s new pay rates aren''t in our prices yet.%',
+  'a shift after the date our rates are in for can''t be posted'
+);
+
+reset role;
+update public.settings set value = '"2099-12-31"' where key = 'rates_checked_until';
+set local role authenticated;
 update public.jobs set site_id = 'd3333333-0000-0000-0000-000000000003'
 where id = 'f2222222-0000-0000-0000-000000000002';
 

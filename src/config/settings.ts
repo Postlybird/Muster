@@ -25,6 +25,7 @@ export type SettingInput =
   | { kind: "number_list"; unit?: string }
   | { kind: "percent_fields"; fields: { key: string; label: string }[] }
   | { kind: "text"; maxLength: number }
+  | { kind: "date" }
   | {
       kind: "text_fields";
       fields: {
@@ -330,6 +331,17 @@ export const SETTINGS = {
     // The owner checks each week's invoices before they go (14/11/2026).
     defaultValue: false,
     input: { kind: "boolean" },
+    isPublic: false,
+  }),
+  rates_checked_until: define({
+    label: "Rates are in for shifts up to",
+    help: "Shifts after this date can't be posted, so none is priced before the award's new rates are in. Each June, once Admin → Rates has the rates from 1 July, move it to the next 30 June.",
+    group: "money",
+    schema: z.iso.date({ error: "Choose a date" }),
+    // The rates from 1 July 2027 come with that year's wage review (Audit
+    // 05, owner, 16/12/2026). post_job() falls back to the same date.
+    defaultValue: "2027-06-30",
+    input: { kind: "date" },
     isPublic: false,
   }),
   gst_pct: define({

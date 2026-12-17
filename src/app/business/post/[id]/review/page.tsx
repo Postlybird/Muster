@@ -17,7 +17,13 @@ import { launchWords } from "@/domain/launch";
 import { hourlyBillCents, onCostPctFor, type StateCode } from "@/domain/pay";
 import { estimateLines } from "@/domain/pricing";
 import { dayTypeLabels } from "@/domain/rates";
-import { formatCents, formatHours } from "@/lib/format";
+import {
+  dateKeyIn,
+  formatCalendarDate,
+  formatCents,
+  formatHours,
+  zoneOf,
+} from "@/lib/format";
 import { workersLabel } from "@/lib/job-format";
 import {
   draftMissingSteps,
@@ -39,16 +45,23 @@ export default async function ReviewStepPage({
 }: PageProps<"/business/post/[id]/review">) {
   const { id } = await params;
   const { job, business, supabase } = await loadDraft(id);
-  const [details, missing, problem, launchWhen] = await Promise.all([
+  const [details, missing, problem, launchWhen, settings] = await Promise.all([
     loadJobDetails(job),
     draftMissingSteps(job),
     postingProblem(business),
     launchNotice(),
+    getAllSettings(),
   ]);
   const state = details.site?.state as StateCode | undefined;
   const { data: blocked } = state
     ? await supabase.rpc("state_blocked", { p_state: state })
     : { data: false };
+  // Nothing is posted beyond the date our rates are in for (Audit 05), each
+  // shift's date read at its site, as post_job() does.
+  const ratesUntil = settings.rates_checked_until;
+  const beyondRates = details.shifts.some(
+    (shift) => dateKeyIn(shift.starts_at, zoneOf(state)) > ratesUntil,
+  );
 
   const estimate =
     state && job.category_id && details.shifts.length > 0
@@ -76,26 +89,28 @@ export default async function ReviewStepPage({
       )
     : null;
   const canPost =
-    !problem && missing.length === 0 && !blocked && !!estimate?.ok;
+    !problem &&
+    missing.length === 0 &&
+    !blocked &&
+    !beyondRates &&
+    !!estimate?.ok;
   // What overtime from a worker's other shifts would cost (owner,
   // 02/11/2026), for the choice about first-in shifts.
   const firstQuote = estimate?.ok ? estimate.quotes[0] : undefined;
-  const settings = firstQuote ? await getAllSettings() : null;
-  const overtime =
-    firstQuote && settings
-      ? {
-          rateCents: hourlyBillCents(
-            firstQuote.rules.card,
-            firstQuote.rules.billRule,
-            onCostPctFor(firstQuote.rules, "overtime"),
-            "overtime",
-          ),
-          dailyHours:
-            (firstQuote.rules.card.award?.overtimeAfterMinutes ??
-              Math.round(settings.daily_overtime_after_hours * 60)) / 60,
-          weeklyHours: settings.weekly_overtime_after_hours,
-        }
-      : null;
+  const overtime = firstQuote
+    ? {
+        rateCents: hourlyBillCents(
+          firstQuote.rules.card,
+          firstQuote.rules.billRule,
+          onCostPctFor(firstQuote.rules, "overtime"),
+          "overtime",
+        ),
+        dailyHours:
+          (firstQuote.rules.card.award?.overtimeAfterMinutes ??
+            Math.round(settings.daily_overtime_after_hours * 60)) / 60,
+        weeklyHours: settings.weekly_overtime_after_hours,
+      }
+    : null;
 
   return (
     <PostStepFrame
@@ -145,6 +160,16 @@ export default async function ReviewStepPage({
                   know as soon as we open in {state}.
                 </>
               )}
+            </AlertDescription>
+          </Alert>
+        ) : null}
+        {beyondRates ? (
+          <Alert variant="warning" className="max-w-2xl">
+            <AlertDescription className="text-foreground">
+              Shifts after {formatCalendarDate(ratesUntil)} can&apos;t be posted
+              yet: the award&apos;s new pay rates aren&apos;t in our prices yet.
+              Choose dates up to {formatCalendarDate(ratesUntil)}, or keep this
+              draft and post it once they are.
             </AlertDescription>
           </Alert>
         ) : null}

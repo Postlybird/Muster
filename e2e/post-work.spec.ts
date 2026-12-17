@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 
+import { formatCalendarDate, fromSydneyTime } from "../src/lib/format";
 import {
   acceptCurrentAgreement,
   createPendingBusiness,
@@ -119,6 +120,83 @@ test("a manager posts a shift and sees the cost first", async ({ page }) => {
   ).toBeVisible();
   await expect(page.getByText("0 of 2 booked")).toBeVisible();
   await expectAccessible(page);
+});
+
+test("work after the date our rates are in for waits until they are (Audit 05)", async ({
+  page,
+}) => {
+  await acceptCurrentAgreement("Harbour Restoration");
+  const service = serviceClient();
+  const [{ data: site }, { data: category }, { data: setting }] =
+    await Promise.all([
+      service
+        .from("sites")
+        .select("id, business_id")
+        .eq("name", "Parramatta depot")
+        .single(),
+      service
+        .from("categories")
+        .select("id")
+        .eq("name", "Restoration technician")
+        .single(),
+      service
+        .from("settings")
+        .select("value")
+        .eq("key", "rates_checked_until")
+        .single(),
+    ]);
+  // A draft ready to post: a Wednesday morning, four hours.
+  const day = upcoming(3, 7);
+  const { data: job } = await service
+    .from("jobs")
+    .insert({
+      business_id: site!.business_id,
+      site_id: site!.id,
+      category_id: category!.id,
+      no_known_hazards: true,
+      instructions: "Browser test job.",
+      steps: ["what", "when", "needs", "safety"],
+    })
+    .select("id")
+    .single();
+  const { error } = await service.from("shifts").insert({
+    job_id: job!.id,
+    starts_at: fromSydneyTime(day, "08:00").toISOString(),
+    ends_at: fromSydneyTime(day, "12:00").toISOString(),
+    headcount: 1,
+  });
+  expect(error).toBeNull();
+  const ratesIn = (date: string) =>
+    service
+      .from("settings")
+      .update({ value: date })
+      .eq("key", "rates_checked_until");
+  try {
+    // Our rates are in up to the day before the shift.
+    await ratesIn(plusDays(day, -1));
+    await signInAsDemo(page, "Lisa Nguyen");
+    await page.goto(`/business/post/${job!.id}/review`);
+    const before = formatCalendarDate(plusDays(day, -1));
+    await expect(
+      page.getByText(
+        `Shifts after ${before} can't be posted yet: the award's new pay rates aren't in our prices yet. Choose dates up to ${before}, or keep this draft and post it once they are.`,
+      ),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Post work" }),
+    ).toBeDisabled();
+    await expectAccessible(page);
+
+    // Once they're in for the shift's day, it posts.
+    await ratesIn(day);
+    await page.reload();
+    await expect(page.getByText(/can't be posted yet/)).toHaveCount(0);
+    await page.getByRole("button", { name: "Post work" }).click();
+    await expect(page).toHaveURL(/\/business\/jobs\/[0-9a-f-]+\?posted=1$/);
+  } finally {
+    await ratesIn(setting!.value as string);
+    await releaseTestJob(job!.id);
+  }
 });
 
 test("a business posts a past job again from its dashboard", async ({

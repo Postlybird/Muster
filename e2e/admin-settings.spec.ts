@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { expectAccessible, signInAsDemo } from "./helpers";
+import { expectAccessible, serviceClient, signInAsDemo } from "./helpers";
 
 test.describe("admin settings", () => {
   test.beforeEach(async ({ page }) => {
@@ -46,5 +46,34 @@ test.describe("admin settings", () => {
     });
     await expect(reloaded.getByLabel("Clock-in distance")).toHaveValue("250");
     await expect(reloaded.getByText("Placeholder")).toHaveCount(0);
+  });
+
+  test("moves the date our rates are in for, as each June (Audit 05)", async ({
+    page,
+  }) => {
+    const service = serviceClient();
+    const { data: before } = await service
+      .from("settings")
+      .select("value")
+      .eq("key", "rates_checked_until")
+      .single();
+    try {
+      const form = page.getByRole("form", { name: "Pay and billing" });
+      await form.getByLabel("Rates are in for shifts up to").fill("2028-06-30");
+      await form.getByRole("button", { name: /^Save/ }).click();
+      await expect(page.getByText("Settings saved")).toBeVisible();
+
+      await page.reload();
+      await expect(
+        page
+          .getByRole("form", { name: "Pay and billing" })
+          .getByLabel("Rates are in for shifts up to"),
+      ).toHaveValue("2028-06-30");
+    } finally {
+      await service
+        .from("settings")
+        .update({ value: before!.value })
+        .eq("key", "rates_checked_until");
+    }
   });
 });

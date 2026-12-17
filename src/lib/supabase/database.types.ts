@@ -4544,6 +4544,10 @@ export type Database = {
         Args: { p_default: boolean; p_key: string };
         Returns: boolean;
       };
+      setting_date: {
+        Args: { p_default: string; p_key: string };
+        Returns: string;
+      };
       setting_numeric: {
         Args: { p_default: number; p_key: string };
         Returns: number;

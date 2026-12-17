@@ -159,6 +159,17 @@ function SettingInputControl({
           {...aria}
         />
       );
+    case "date":
+      return (
+        <Input
+          id={key}
+          name={key}
+          type="date"
+          defaultValue={value as string}
+          className="w-44"
+          {...aria}
+        />
+      );
     case "text_fields": {
       const values = value as Record<string, string>;
       return (
