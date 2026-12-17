@@ -11,7 +11,8 @@ import {
 
 // ID files (audit 03): what the form shows is what it saves, and once our
 // team has checked them, every file of that kind goes, including ones
-// replaced or never saved.
+// replaced or never saved. An unfinished sign-up's go after 90 days (owner,
+// 16/12/2026), and they're asked for them again.
 
 const ASSETS = "scripts/seed/assets";
 const KEPT =
@@ -205,4 +206,42 @@ test("a citizen's earlier document stays when a new one doesn't upload", async (
     .eq("worker_id", workerId)
     .single();
   expect(await idFolder(workerId)).toEqual([rights!.evidence_path]);
+});
+
+test("an unfinished sign-up whose ID photos were deleted is asked for them again", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const workerId = await newWorker(page);
+  await openForUploads(page, "/worker/onboarding/identity");
+  await page.getByLabel("Driver licence").check();
+  await chooseFile(page, "document", "photo-id.png");
+  await expect(field(page, "document").getByText(/^Uploaded/)).toBeVisible();
+  await chooseFile(page, "selfie", "photo-3.png");
+  await expect(field(page, "selfie").getByText(/^Uploaded/)).toBeVisible();
+  await page.getByRole("button", { name: "Save and continue" }).click();
+  await expect(page).toHaveURL(/\/right-to-work$/);
+
+  // 90 days on and still not sent for checking, the hourly job deletes them
+  // (which files are due is in the database tests) and records it.
+  const { error } = await serviceClient()
+    .storage.from("identity")
+    .remove(await idFolder(workerId));
+  expect(error).toBeNull();
+  const job = await page.request.get("/api/cron/compliance", {
+    headers: { Authorization: `Bearer ${process.env.CRON_SECRET}` },
+  });
+  expect(job.status()).toBe(200);
+
+  await page.goto("/worker/onboarding/identity");
+  await expect(
+    page.getByText(
+      "We deleted your ID photos, as you hadn't finished signing up within 90 days of uploading them.",
+    ),
+  ).toBeVisible();
+  await expect(field(page, "document").getByText(/^Uploaded/)).toHaveCount(0);
+  await page.goto("/worker/onboarding/submit");
+  await expect(
+    page.getByRole("link", { name: "Finish Photo ID" }),
+  ).toBeVisible();
 });

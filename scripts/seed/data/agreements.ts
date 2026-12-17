@@ -202,8 +202,9 @@ We also email you this link, so you keep a copy.
     // programs, from 10/12/2026). 1.0: 0.2 as the owner approved it
     // (14/11/2026), without the draft label. 1.1 (owner, 15/11/2026): names
     // the company, with its ACN. 1.2 (owner, 15/12/2026): our one email
-    // address, hello@shifta.com.au.
-    version: "1.2",
+    // address, hello@shifta.com.au. 1.3 (owner, 16/12/2026): an unfinished
+    // sign-up's ID photos and documents go 90 days after upload.
+    version: "1.3",
     title: "Privacy collection notice",
     body: `${legalEntity()} is the labour hire business that employs you. Contact us about your information at ${brand.supportEmail}.
 
@@ -213,6 +214,8 @@ We also email you this link, so you keep a copy.
 - Photo ID and a selfie, which our team checks to confirm who you are. We delete the images once they're checked.
 - Your tickets and licences, and police check results only with your consent and where the work needs it. We delete police certificates once they're checked.
 - Your availability, the shifts you take, your hours, ratings and reliability, safety reports, and where your phone is when you clock in and out.
+
+If you don't finish signing up, we delete your ID photos and documents 90 days after you upload them.
 
 We also get information about you from others: visa details from Home Affairs, police check results, and ratings and reports from businesses you work for.
 

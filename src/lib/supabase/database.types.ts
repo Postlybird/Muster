@@ -3759,6 +3759,13 @@ export type Database = {
           worker_id: string;
         }[];
       };
+      admin_id_files_waiting: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          files: number;
+          oldest: string;
+        }[];
+      };
       admin_report_breakdown: {
         Args: { p_from: string; p_to: string };
         Returns: {
@@ -4130,6 +4137,10 @@ export type Database = {
         Returns: number;
       };
       duplicate_job: { Args: { p_job_id: string }; Returns: string };
+      finish_id_file_deletions: {
+        Args: { p_worker_id?: string };
+        Returns: undefined;
+      };
       finish_shifts: {
         Args: Record<PropertyKey, never>;
         Returns: {
@@ -4155,6 +4166,14 @@ export type Database = {
       hook_send_email: { Args: { event: Json }; Returns: Json };
       hook_send_sms: { Args: { event: Json }; Returns: Json };
       hours_approved: { Args: { p_assignment_id: string }; Returns: boolean };
+      id_files_to_delete: {
+        Args: { p_kinds?: string[]; p_worker_id?: string };
+        Returns: {
+          bucket: string;
+          due_at: string;
+          path: string;
+        }[];
+      };
       in_worker_folder: {
         Args: { p_path: string; p_worker_id: string };
         Returns: boolean;

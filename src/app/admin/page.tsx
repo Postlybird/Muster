@@ -9,7 +9,12 @@ import { addDays, lastFullWeek, runDayReached } from "@/domain/pay-runs";
 import { payrollTaxWarning } from "@/domain/payroll-tax";
 import { needsAttention } from "@/domain/shift-board";
 import { requireAdmin } from "@/lib/auth";
-import { formatDollars, fromSydneyTime, sydneyDateKey } from "@/lib/format";
+import {
+  formatDate,
+  formatDollars,
+  fromSydneyTime,
+  sydneyDateKey,
+} from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
 import { cn } from "@/lib/utils";
 import { getAllSettings } from "@/server/settings";
@@ -70,6 +75,7 @@ export default async function AdminDashboardPage() {
     { count: overdue },
     { count: unsent },
     verification,
+    idFiles,
   ] = await Promise.all([
     getAllSettings(),
     supabase
@@ -121,6 +127,7 @@ export default async function AdminDashboardPage() {
         new Date(now.getTime() - UNSENT_DAYS * 86_400_000).toISOString(),
       ),
     loadVerificationQueue(),
+    supabase.rpc("admin_id_files_waiting").single(),
   ]);
   const unfilled = (board.data ?? []).filter((shift) =>
     needsAttention({ ...shift, startsAt: new Date(shift.starts_at) }, now),
@@ -213,7 +220,14 @@ export default async function AdminDashboardPage() {
     thresholdCents: settings.payroll_tax_threshold * 100,
     superPct: settings.on_costs_pct.super,
   });
-  const nothing = items.every((item) => item.count === 0) && !payrollTax;
+  // ID files that should have gone more than an hour ago (Audit 05).
+  const filesWaiting = idFiles.error
+    ? "We couldn't check for ID files waiting to be deleted. Refresh to try again."
+    : idFiles.data.files > 0
+      ? `${idFiles.data.files === 1 ? "1 ID file or photo is" : `${idFiles.data.files} ID files or photos are`} waiting to be deleted, the first since ${formatDate(idFiles.data.oldest)}. We try again every hour; if this stays, file storage needs looking at.`
+      : null;
+  const nothing =
+    items.every((item) => item.count === 0) && !payrollTax && !filesWaiting;
 
   return (
     <div className="space-y-6">
@@ -223,6 +237,11 @@ export default async function AdminDashboardPage() {
           <AlertDescription>
             {`Wages, with super, ${payrollTax.over ? "have passed" : "are nearing"} NSW's payroll tax threshold of ${formatDollars(settings.payroll_tax_threshold * 100)} a year (${formatDollars(payrollTax.monthThresholdCents)} for 30 days): ${formatDollars(payrollTax.yearCents)} in the last 12 months, and ${formatDollars(payrollTax.monthCents)} in the last 30 days. ${payrollTax.over ? "Register" : "Before you pass it, register"} with Revenue NSW, and add payroll tax to the on-costs in Settings → Pay and billing.`}
           </AlertDescription>
+        </Alert>
+      ) : null}
+      {filesWaiting ? (
+        <Alert variant="warning">
+          <AlertDescription>{filesWaiting}</AlertDescription>
         </Alert>
       ) : null}
       {nothing ? (

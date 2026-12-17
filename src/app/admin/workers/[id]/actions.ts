@@ -9,6 +9,7 @@ import { requireAdmin } from "@/lib/auth";
 import { sydneyDateKey } from "@/lib/format";
 import { failure, formBoolean, success, type ActionState } from "@/lib/forms";
 import { createClient } from "@/lib/supabase/server";
+import { deleteDueIdFiles, type IdFileKind } from "@/server/id-files";
 import { getAllSettings } from "@/server/settings";
 import { refreshWorkerMatches } from "@/server/matching";
 import { notify } from "@/server/notifications";
@@ -54,51 +55,28 @@ async function loadWorker(workerId: string) {
   return { supabase, worker };
 }
 
-type Supabase = Awaited<ReturnType<typeof createClient>>;
-
-/** Deletes files once they've been checked (brief §4.9). */
-async function deleteFiles(
-  supabase: Supabase,
-  bucket: "identity" | "worker-docs" | "worker-photos",
-  paths: (string | null)[],
+/**
+ * Once a check is saved, every file of its kinds in the worker's ID folder
+ * goes (brief §4.9): the one it was about, and any it replaced or that was
+ * never saved (audit 03), unless another check is waiting for it. What
+ * can't be deleted now is tried again every hour (Audit 05), so the
+ * decision stands either way. True when they've all gone.
+ */
+async function checkedFilesDeleted(
+  workerId: string,
+  kinds: IdFileKind[],
 ): Promise<boolean> {
-  const files = paths.filter((p): p is string => !!p);
-  if (files.length === 0) return true;
-  const { error } = await supabase.storage.from(bucket).remove(files);
-  if (error) console.error("Couldn't delete checked files", error);
-  return !error;
+  const { left } = await deleteDueIdFiles({ workerId, kinds });
+  return left === 0;
 }
 
-/**
- * Deletes every file of these kinds in the worker's ID folder once they're
- * checked: the one the check was about, and any it replaced or that was
- * never saved (audit 03). Files in `keep` are still waiting for a check.
- */
-async function deleteIdFiles(
-  supabase: Supabase,
-  workerId: string,
-  prefixes: string[],
-  keep: (string | null)[] = [],
-): Promise<boolean> {
-  const { data, error } = await supabase.storage
-    .from("identity")
-    .list(workerId, { limit: 1000 });
-  if (error) {
-    console.error("Couldn't list checked files", error);
-    return false;
-  }
-  return deleteFiles(
-    supabase,
-    "identity",
-    data
-      .map((file) => `${workerId}/${file.name}`)
-      .filter(
-        (path) =>
-          prefixes.some((prefix) =>
-            path.startsWith(`${workerId}/${prefix}-`),
-          ) && !keep.includes(path),
-      ),
-  );
+const TRY_AGAIN = "we'll try again every hour";
+
+/** A decision's message, saying so when its files couldn't go yet. */
+function notDeletedYet(message: string, deleted: boolean, files: string) {
+  return deleted
+    ? message
+    : `${message}. We couldn't delete ${files} yet; ${TRY_AGAIN}.`;
 }
 
 function done(workerId: string, message: string): ActionState {
@@ -154,7 +132,7 @@ export async function reviewIdentity(
   if (!worker) return failure("That worker no longer exists.");
   const { data: check } = await supabase
     .from("identity_checks")
-    .select("id, status, document_path, selfie_path")
+    .select("id, status")
     .eq("worker_id", workerId)
     .maybeSingle();
   if (!check || check.status === "verified") {
@@ -172,13 +150,6 @@ export async function reviewIdentity(
     });
   }
 
-  // The images go either way: checked ID is kept only as an outcome, and a
-  // rejected worker uploads new ones.
-  if (!(await deleteIdFiles(supabase, workerId, ["id-document", "selfie"]))) {
-    return failure(
-      "Couldn't delete the ID images. Nothing was saved; try again.",
-    );
-  }
   const user = await requireAdmin();
   const { error } = await supabase
     .from("identity_checks")
@@ -188,12 +159,15 @@ export async function reviewIdentity(
       document_reference: decision.approve ? reference : null,
       reviewed_by: user.id,
       reviewed_at: new Date().toISOString(),
-      document_path: null,
-      selfie_path: null,
-      images_deleted_at: new Date().toISOString(),
     })
     .eq("id", check.id);
   if (error) return saveFailed(error);
+  // Then the images go either way: checked ID is kept only as an outcome,
+  // and a rejected worker uploads new ones.
+  const deleted = await checkedFilesDeleted(workerId, [
+    "id-document",
+    "selfie",
+  ]);
   if (!decision.approve) {
     await notify("id_rejected", worker.profile_id, {
       reason: decision.reason,
@@ -201,9 +175,11 @@ export async function reviewIdentity(
   }
   return done(
     workerId,
-    decision.approve
-      ? "ID verified. The images have been deleted."
-      : "ID rejected. The images have been deleted.",
+    `ID ${decision.approve ? "verified" : "rejected"}. ${
+      deleted
+        ? "The images have been deleted."
+        : `We couldn't delete the images yet; ${TRY_AGAIN}.`
+    }`,
   );
 }
 
@@ -247,50 +223,45 @@ export async function reviewRightToWork(
   if ("error" in decision) return decision.error;
   const user = await requireAdmin();
 
-  // Citizenship evidence goes once checked, whatever the outcome.
-  const evidenceDeleted = () =>
-    deleteIdFiles(supabase, workerId, ["citizenship"]);
-  const notDeleted = failure(
-    "Couldn't delete the document. Nothing was saved; try again.",
-  );
+  // Citizenship evidence goes once checked, whatever the outcome; for a visa
+  // holder, any from when they said they were a citizen.
+  const evidenceDeleted = () => checkedFilesDeleted(workerId, ["citizenship"]);
 
   if (!decision.approve) {
-    if (!(await evidenceDeleted())) return notDeleted;
     const { error } = await supabase
       .from("work_rights")
       .update({
         status: "rejected",
         rejection_reason: decision.reason,
         checked_by: user.id,
-        evidence_path: null,
-        evidence_deleted_at: rights.evidence_path
-          ? new Date().toISOString()
-          : null,
       })
       .eq("id", rights.id);
     if (error) return saveFailed(error);
+    const deleted = await evidenceDeleted();
     await notify("rights_rejected", worker.profile_id, {
       reason: decision.reason,
     });
-    return doneAndRematch(worker, "Right to work rejected");
+    return doneAndRematch(
+      worker,
+      notDeletedYet("Right to work rejected", deleted, "the document"),
+    );
   }
 
   if (rights.basis === "citizen") {
-    if (!(await evidenceDeleted())) return notDeleted;
     const { error } = await supabase
       .from("work_rights")
       .update({
         status: "verified",
         rejection_reason: null,
         checked_by: user.id,
-        evidence_path: null,
-        evidence_deleted_at: new Date().toISOString(),
       })
       .eq("id", rights.id);
     if (error) return saveFailed(error);
     return doneAndRematch(
       worker,
-      "Citizenship confirmed. The document has been deleted.",
+      (await evidenceDeleted())
+        ? "Citizenship confirmed. The document has been deleted."
+        : `Citizenship confirmed. We couldn't delete the document yet; ${TRY_AGAIN}.`,
     );
   }
 
@@ -309,8 +280,6 @@ export async function reviewRightToWork(
     );
   }
   const v = parsed.data;
-  // Evidence from when they said they were a citizen, if they did.
-  if (!(await evidenceDeleted())) return notDeleted;
   const settings = await getAllSettings();
   const subclass = v.visa_subclass || rights.visa_subclass;
   const { error } = await supabase
@@ -343,9 +312,13 @@ export async function reviewRightToWork(
   if (error) return saveFailed(error);
   return doneAndRematch(
     worker,
-    rights.status === "verified"
-      ? "VEVO re-check recorded"
-      : "Right to work verified",
+    notDeletedYet(
+      rights.status === "verified"
+        ? "VEVO re-check recorded"
+        : "Right to work verified",
+      await evidenceDeleted(),
+      "their earlier citizenship document",
+    ),
   );
 }
 
@@ -359,7 +332,7 @@ export async function reviewTicket(
   if (!worker) return failure("That worker no longer exists.");
   const { data: ticket } = await supabase
     .from("worker_credentials")
-    .select("id, worker_id, document_path, credential_types(name, kind)")
+    .select("id, worker_id, credential_types(name, kind)")
     .eq("id", credentialId)
     .maybeSingle();
   if (!ticket || ticket.worker_id !== workerId) {
@@ -381,33 +354,11 @@ export async function reviewTicket(
     return saveFailed(error);
   }
 
-  // Police certificates are deleted once checked, with any it replaced; the
-  // outcome is kept. One still waiting for a check stays.
-  if (kind === "police_check") {
-    const { data: waiting } = await supabase
-      .from("worker_credentials")
-      .select("document_path")
-      .eq("worker_id", workerId)
-      .eq("status", "pending");
-    if (
-      waiting &&
-      (await deleteIdFiles(
-        supabase,
-        workerId,
-        ["ticket"],
-        waiting.map((row) => row.document_path),
-      )) &&
-      ticket.document_path
-    ) {
-      await supabase
-        .from("worker_credentials")
-        .update({
-          document_path: null,
-          document_deleted_at: new Date().toISOString(),
-        })
-        .eq("id", credentialId);
-    }
-  }
+  // Police certificates are deleted once checked, whatever the outcome, with
+  // any it replaced; the outcome is kept. One still waiting for a check stays.
+  const deleted =
+    kind !== "police_check" ||
+    (await checkedFilesDeleted(workerId, ["ticket"]));
 
   if (!decision.approve) {
     await notify("ticket_rejected", worker.profile_id, {
@@ -419,7 +370,11 @@ export async function reviewTicket(
   }
   return doneAndRematch(
     worker,
-    decision.approve ? `${name} verified` : `${name} rejected`,
+    notDeletedYet(
+      decision.approve ? `${name} verified` : `${name} rejected`,
+      deleted,
+      "the certificate",
+    ),
   );
 }
 

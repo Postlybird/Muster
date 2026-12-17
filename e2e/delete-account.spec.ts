@@ -155,6 +155,42 @@ test("a new worker deletes their account, and can't sign in to it again", async 
   await expect(page).toHaveURL(/\/login/);
 });
 
+test("a closed account's files that couldn't be deleted go with the hourly job, and our team sees them until then", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const email = await signInAsNewWorker(page);
+  await page.goto("/worker/settings/delete-account", {
+    waitUntil: "networkidle",
+  });
+  await deleteAccount(page);
+  // One the deletion missed, as if Storage was down two hours ago.
+  const folder = await uncheckedIdPhoto(email);
+  const service = serviceClient();
+  await service
+    .from("profiles")
+    .update({ closed_at: new Date(Date.now() - 2 * 3_600_000).toISOString() })
+    .eq("email", email);
+
+  await page.context().clearCookies();
+  await signInAsDemo(page, "Alex Morgan");
+  await page.goto("/admin");
+  await expect(page.getByText(/waiting to be deleted/)).toBeVisible();
+  await expectAccessible(page);
+
+  const job = await page.request.get("/api/cron/compliance", {
+    headers: { Authorization: `Bearer ${process.env.CRON_SECRET}` },
+  });
+  expect(job.status()).toBe(200);
+  const { data: idFiles } = await service.storage.from("identity").list(folder);
+  expect(idFiles).toEqual([]);
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Dashboard" }),
+  ).toBeVisible();
+  await expect(page.getByText(/waiting to be deleted/)).toHaveCount(0);
+});
+
 test("a worker with a shift booked cancels it first", async ({ page }) => {
   const job = await postTestJob({
     business: "Harbour Restoration",

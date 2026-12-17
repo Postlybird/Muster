@@ -18,7 +18,7 @@ export default async function IdentityPage() {
   const { data: check } = await supabase
     .from("identity_checks")
     .select(
-      "document_type, document_path, selfie_path, status, rejection_reason, reviewed_at, updated_at",
+      "document_type, document_path, selfie_path, status, rejection_reason, reviewed_at, images_deleted_at, updated_at",
     )
     .eq("worker_id", worker.id)
     .maybeSingle();
@@ -48,6 +48,15 @@ export default async function IdentityPage() {
                 We couldn&apos;t check your ID:{" "}
                 {check.rejection_reason ?? "please upload clearer photos."}{" "}
                 Upload new photos below.
+              </AlertDescription>
+            </Alert>
+          ) : null}
+          {check?.status === "pending" && check.images_deleted_at ? (
+            <Alert variant="warning" className="max-w-xl">
+              <AlertDescription className="text-foreground">
+                We deleted your ID photos, as you hadn&apos;t finished signing
+                up within 90 days of uploading them. Add them again below to
+                carry on.
               </AlertDescription>
             </Alert>
           ) : null}

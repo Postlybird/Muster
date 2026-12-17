@@ -89,14 +89,19 @@ async function onboardingSnapshot(
   const supabase = await createClient();
   const [rights, identity, categories, availability, unaccepted] =
     await Promise.all([
+      // Done unless an unfinished sign-up's files were deleted (90 days).
       supabase
         .from("work_rights")
         .select("id", { count: "exact", head: true })
-        .eq("worker_id", worker.id),
+        .eq("worker_id", worker.id)
+        .or("status.eq.verified,basis.neq.citizen,evidence_path.not.is.null"),
       supabase
         .from("identity_checks")
         .select("id", { count: "exact", head: true })
-        .eq("worker_id", worker.id),
+        .eq("worker_id", worker.id)
+        .or(
+          "status.eq.verified,and(document_path.not.is.null,selfie_path.not.is.null)",
+        ),
       // Only work types still offered: archived ones can't be read.
       supabase
         .from("worker_categories")

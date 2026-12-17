@@ -304,8 +304,9 @@ async function seedTicket(
   const verifiedAt = daysAgo(
     Math.max(1, Math.min(ticket.issuedDaysAgo ?? 30, 30)),
   );
-  // Police certificates are deleted once checked; other ticket copies are kept.
-  const deleteDocument = isPoliceCheck && wasVerified;
+  // Police certificates are deleted once checked, whatever the outcome;
+  // other ticket copies are kept.
+  const deleteDocument = isPoliceCheck && ticket.status !== "pending";
 
   check(
     await ctx.client.from("worker_credentials").insert({

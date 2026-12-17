@@ -22,6 +22,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { allRows } from "@/lib/supabase/all-rows";
 import { workerName } from "@/lib/timesheet-format";
 
+import { deleteDueIdFiles } from "./id-files";
 import { refreshWorkerMatches } from "./matching";
 import { emailTemplate, notify, notifyAdmins } from "./notifications";
 import { getAllSettings } from "./settings";
@@ -32,9 +33,10 @@ import { getAllSettings } from "./settings";
  * and visas expire, marks them expired when they do (which takes them off
  * work that needs them), tells admins about VEVO re-checks coming due,
  * alerts the worker and admins about any booked shift that no longer
- * passes the rules, and emails casuals the Casual Employment Information
- * Statement again when it's due. Each message goes once. Reads workers'
- * papers, so it uses the service-role key.
+ * passes the rules, emails casuals the Casual Employment Information
+ * Statement again when it's due, and deletes the ID files due to go
+ * (`deleteDueIdFiles()`). Each message goes once. Reads workers' papers, so
+ * it uses the service-role key.
  */
 
 type Admin = ReturnType<typeof createAdminClient>;
@@ -63,6 +65,9 @@ function describe(
 }
 
 export async function runCompliance(now = new Date()) {
+  // First, ID files due to go, including any a check or a closed account
+  // couldn't delete at the time (Audit 05), whatever happens after.
+  const idFiles = await deleteDueIdFiles();
   const admin = createAdminClient();
   const settings = await getAllSettings();
   const today = sydneyDateKey(now);
@@ -92,6 +97,8 @@ export async function runCompliance(now = new Date()) {
     vevoRechecksDue: rechecks,
     bookingsAtRisk: atRisk,
     casualStatements,
+    idFilesDeleted: idFiles.deleted,
+    idFilesLeft: idFiles.left,
   };
 }
 

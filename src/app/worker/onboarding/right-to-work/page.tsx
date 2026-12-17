@@ -19,7 +19,7 @@ export default async function RightToWorkPage() {
   const { data: rights } = await supabase
     .from("work_rights")
     .select(
-      "basis, citizenship_evidence, evidence_path, passport_number, passport_country, visa_grant_number, visa_subclass, status, rejection_reason, vevo_checked_at, updated_at",
+      "basis, citizenship_evidence, evidence_path, evidence_deleted_at, passport_number, passport_country, visa_grant_number, visa_subclass, status, rejection_reason, vevo_checked_at, updated_at",
     )
     .eq("worker_id", worker.id)
     .maybeSingle();
@@ -52,13 +52,27 @@ export default async function RightToWorkPage() {
               </AlertDescription>
             </Alert>
           ) : null}
+          {rights?.status === "pending" &&
+          rights.basis === "citizen" &&
+          rights.evidence_deleted_at ? (
+            <Alert variant="warning" className="max-w-xl">
+              <AlertDescription className="text-foreground">
+                We deleted your document, as you hadn&apos;t finished signing up
+                within 90 days of uploading it. Add it again below to carry on.
+              </AlertDescription>
+            </Alert>
+          ) : null}
           <RightToWorkForm
             mode={mode}
             workerId={worker.id}
             values={{
               basis: rights?.basis ?? null,
               evidence: rights?.citizenship_evidence ?? null,
-              evidencePath: rights?.evidence_path ?? null,
+              // A checked document is deleted, whatever the outcome.
+              evidencePath:
+                rights?.status === "rejected"
+                  ? null
+                  : (rights?.evidence_path ?? null),
               passportNumber: rights?.passport_number ?? "",
               passportCountry: rights?.passport_country ?? "",
               visaGrantNumber: rights?.visa_grant_number ?? "",

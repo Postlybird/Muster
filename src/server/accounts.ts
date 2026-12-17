@@ -9,13 +9,16 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import type { Database } from "@/lib/supabase/database.types";
 import { createClient } from "@/lib/supabase/server";
 
+import { deleteDueIdFiles } from "./id-files";
+
 /**
  * Delete my account (owner, 14/11/2026; both app stores require it).
  * `close_my_account()` archives the person and removes what the law doesn't
  * need, refusing while they have shifts booked. Then, with the service role,
- * this deletes their photo files and any ID files not yet checked, and blocks
- * sign-in for good, after signing them out everywhere. Hours, pay and
- * invoices stay for 7 years.
+ * this deletes their photo files and any ID files not yet checked (any it
+ * can't go with the hourly compliance job), and blocks sign-in for good,
+ * after signing them out everywhere. Hours, pay and invoices stay for 7
+ * years.
  */
 export type CloseAccountResult = { ok: true } | { ok: false; error: string };
 
@@ -55,16 +58,18 @@ export async function closeMyAccount(): Promise<CloseAccountResult> {
     };
   }
 
-  const admin = createAdminClient();
   const workerId = workerIdOf(data);
   if (workerId) {
-    await removeFolder(admin, "worker-photos", workerId);
-    // ID photos, citizenship evidence and police certificates not yet
-    // checked (checked ones are deleted already).
-    await removeFolder(admin, "identity", workerId);
+    // Their photos, and ID photos, citizenship evidence and police
+    // certificates not yet checked (checked ones are deleted already). What
+    // can't be deleted now goes with the hourly compliance job.
+    const { left } = await deleteDueIdFiles({ workerId });
+    if (left !== 0) {
+      console.error("A closed account's files are waiting to be deleted");
+    }
   }
   await supabase.auth.signOut({ scope: "global" });
-  await blockSignIn(admin, user);
+  await blockSignIn(createAdminClient(), user);
   return { ok: true };
 }
 
@@ -74,29 +79,6 @@ function workerIdOf(data: unknown): string | null {
     return typeof id === "string" ? id : null;
   }
   return null;
-}
-
-/** Every file in a worker's folder, like old photos as well as the current one. */
-async function removeFolder(
-  admin: SupabaseClient<Database>,
-  bucket: string,
-  folder: string,
-): Promise<void> {
-  const { data: files, error } = await admin.storage
-    .from(bucket)
-    .list(folder, { limit: 1000 });
-  if (error) {
-    console.error(`Couldn't list ${bucket}/${folder}: ${error.message}`);
-    return;
-  }
-  const paths = (files ?? []).map((file) => `${folder}/${file.name}`);
-  if (paths.length === 0) return;
-  const { error: removeError } = await admin.storage.from(bucket).remove(paths);
-  if (removeError) {
-    console.error(
-      `Couldn't remove ${bucket}/${folder}: ${removeError.message}`,
-    );
-  }
 }
 
 /**
