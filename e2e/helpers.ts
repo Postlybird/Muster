@@ -6,7 +6,7 @@ import { expect, test, type Browser, type Page } from "@playwright/test";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 import { loadMatchingSettings } from "../scripts/seed/steps/matches";
-import { fromSydneyTime } from "../src/lib/format";
+import { fromSydneyTime, sydneyDateKey } from "../src/lib/format";
 import { matchJob } from "../src/lib/matching";
 import type { Database } from "../src/lib/supabase/database.types";
 
@@ -677,6 +677,19 @@ export async function bookTestWorker(shiftId: string, name: string) {
     phone: profile.phone,
     email: profile.email,
   };
+}
+
+/**
+ * A start the day-before reminder is due for: within the next 24 hours, on
+ * tomorrow's date in Sydney (one later today has only the two-hour
+ * reminder).
+ */
+export function startTomorrow(): number {
+  const now = Date.now();
+  const soon = now + 23.75 * 3_600_000;
+  return sydneyDateKey(new Date(soon)) === sydneyDateKey(new Date(now))
+    ? now + 24 * 3_600_000
+    : soon;
 }
 
 /** Moves a shift to start `hours` from now (negative: already started). */

@@ -101,9 +101,12 @@ test("admins need an authenticator app as well as their email", async ({
     .from("audit_log")
     .select("action, context")
     .eq("subject_profile_id", data.user!.id)
-    .like("action", "reset_authenticator%");
+    .like("action", "reset_authenticator%")
+    .order("created_at");
+  // "Reset started", then "Reset finished" (Audit 05).
   expect(entries).toEqual([
     { action: "reset_authenticator", context: { factors: 1 } },
+    { action: "reset_authenticator_finished", context: { factors: 1 } },
   ]);
 
   // Their next sign-in asks them to set up the app again.

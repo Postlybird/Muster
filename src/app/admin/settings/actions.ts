@@ -18,7 +18,7 @@ import { prepareReviewAccount, reviewAccount } from "@/server/app-review";
 import { logAccess } from "@/server/audit";
 import {
   announceLaunch,
-  LAUNCH_BATCH,
+  announcedText,
   launchProgress,
   launchProgressText,
 } from "@/server/launch";
@@ -177,14 +177,14 @@ export async function emailEveryoneWereOpen(): Promise<ActionState> {
       "We couldn't record this in the audit log, so nobody was emailed. Try again in a moment.",
     );
   }
-  const { told, left } = await announceLaunch();
-  // What really went, not just what was tried (Audit 04).
+  const announced = await announceLaunch();
+  // What really went, not just what was tried (Audits 04 and 05).
   const sofar = launchProgressText(await launchProgress(supabase));
   revalidatePath("/admin/settings");
-  if (told === 0) return success(`Everyone has already been told. ${sofar}`);
-  return success(
-    left > 0
-      ? `This time, ${told} more people. ${sofar} ${left} still to tell: press it again for the next ${LAUNCH_BATCH}, tomorrow on the free email plan (it sends 100 emails a day).`
-      : `This time, ${told} more people. ${sofar}`,
-  );
+  if (announced.told === 0 && announced.notSaved > 0) {
+    return failure(
+      `Nobody could be added to the queue just now, so nobody was told. Try again in a moment. ${sofar}`,
+    );
+  }
+  return success(announcedText(announced, sofar));
 }

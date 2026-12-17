@@ -47,8 +47,10 @@ const ACTION_LABELS: Readonly<Record<string, string>> = {
   view_documents: "Viewed documents",
   view_safety_photos: "Viewed safety photos",
   export_payroll: "Downloaded payroll file",
-  // Written before an admin's app is removed, then again if it didn't finish.
-  reset_authenticator: "Reset",
+  // Written before an admin's app is removed, then once it has finished or
+  // if it didn't (Audit 05).
+  reset_authenticator: "Reset started",
+  reset_authenticator_finished: "Reset finished",
   reset_authenticator_failed: "Reset didn't finish",
 };
 

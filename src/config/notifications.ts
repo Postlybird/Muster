@@ -197,7 +197,7 @@ export const TEMPLATES = {
     audience: "worker",
     category: "reminders",
     label: "Reminder the day before",
-    when: "About 24 hours before a booked shift.",
+    when: "About 24 hours before a booked shift, unless it's booked for later the same day.",
     values: {
       work: "Commercial cleaner",
       business: "Westside Cleaning",
@@ -205,7 +205,7 @@ export const TEMPLATES = {
       address: "12 Main St, Blacktown",
       report_to: "Report to Sam Lee on 0491 570 006.",
     },
-    title: "Shift tomorrow",
+    title: "Upcoming shift",
     body: "Reminder: {{work}} for {{business}} {{when}} at {{address}}. {{report_to}} Details: {{link}}",
   }),
   reminder_soon: define({

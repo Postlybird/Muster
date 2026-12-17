@@ -96,7 +96,39 @@ The workflows also refuse to run from any branch but `main`.
 7. Run-through with the owner's own email and mobile: sign-in code by email (the bot check first: it couldn't be tried from the build environment, where Cloudflare is blocked), the mobile saved at sign-up (no code while texts are off), a site address search, a test shift booked (open NSW for it, then close it again), and its messages. Then archive the test records.
 8. **The owner's company signs up as the first business** (owner, 18/11/2026), with an email other than the admin's, as each login has one role (like hello+business@shifta.com.au, which arrives in the same inbox). An admin approves it in Admin → Businesses.
 9. **No shifts before workers' compensation** (owner, 16/11/2026): the live site starts with every state closed, so businesses can sign up and set up shifts but can't post them. Workers can sign up and send their documents, but approve none until the cover starts, as approving a worker starts their employment. The launch notice is on from the start (owner, 20/11/2026), so every page says "Shifts start in early 2027" and that we'll email people when we open.
-10. **Opening for shifts**, once icare's cover is in place: in Admin → Settings, switch off the launch notice; open NSW in Admin → Licences; then, back in Settings, press "Email everyone that we're open". It tells each worker and business user once, 80 a press; on Resend's free plan (100 emails a day), press again the next day for the rest.
+10. **One whole example payroll before the first worker starts** (owner, 16/12/2026). Once the payroll provider is picked (section 3 of `docs/launch-questions.md`), I make an example week with the app, as the acceptance run does. It has each kind of pay:
+    - ordinary hours and overtime, past the day's limit and the week's 38 hours;
+    - a Saturday, a Sunday and a public holiday;
+    - a night shift past midnight and a call-out;
+    - each allowance, a short rest top-up and a late cancellation.
+
+    I send you its payroll file, its invoices and each worker's pay. You load the file into the provider's trial and check each worker's pay there against Shifta's, to the cent: hours, each rate, allowances, super and the total. Work out a few workers' pay by hand from the pay guides as well (or ask your accountant), so it's checked against the awards and not only against Shifta. Then practise fixing an underpayment in the trial (below) and look at the payslip and the super. Don't open for shifts until every worker matches; if one doesn't, send me the worker and both amounts.
+11. **The pilot** (owner, 16/12/2026), once icare's cover is in place and the example payroll matches: open NSW in Admin → Licences, but leave the launch notice on, so people who sign up meanwhile still wait for us and nobody is promised a quick check. Then follow "The first four weeks" below.
+12. **Opening for everyone**, after the pilot: in Admin → Settings, switch off the launch notice, then press "Email everyone that we're open". It tells each worker and business user once, 80 a press; on Resend's free plan (100 emails a day), press again the next day for the rest. Check the businesses and workers who've been waiting, as usual.
+
+## The first four weeks
+
+The first four weekly pay runs are a pilot (owner, 16/12/2026, after ChatGPT's re-check):
+
+- **Who:** two or three businesses you trust, and 10 to 20 workers you've checked. Agree with the businesses which few work types they'll post: ones you know well. Approve only those businesses and workers (Admin → Businesses, Admin → Verification); everyone else who signs up waits.
+- **What the pilot sees:** while the launch notice is on, the pilot businesses' dashboards still say we'll email them when they can post, so tell them they can post already. The bar at the top of the app says when shifts start. To keep it true for the pilot, change "When shifts start" in Admin → Settings to something like "for everyone on 15 February".
+- **Every pay run checked by hand:** leave "Issue the weekly pay run automatically" off (Admin → Settings → Pay and billing). Check each invoice's lines on Admin → Pay runs before issuing the run. Then load the payroll file into the provider, and before anyone is paid, check each worker's pay there against Shifta's: hours, rates, allowances and super. Hours held back (Pay runs says how many) go in a catch-up once they're settled.
+- **Every call-out watched:** ask the pilot businesses to tell you when they post one. Follow it on Admin → Shift board (marked Urgent) until someone's booked, and check how many workers it reached. If nobody takes it, you're emailed after the "Call-out not taken after" time: ring the business.
+- **Every invoice confirmed:** after each run, check its page on Admin → Pay runs says Done, then confirm with each business that the invoice arrived, and that it's paid by its due date.
+- **Anything wrong:** tell me before the next pay run. A worker paid too little is put right as below.
+
+After four weeks without a problem, open for everyone (step 12).
+
+## Fixing an underpayment
+
+Paid hours are locked in Shifta, and an invoice that's gone out never changes. So pay that was too low is put right through the payroll provider:
+
+1. **Work out what's owed:** the worker, the shifts, the amount and why. I can work it out from Shifta's records.
+2. **Pay it as soon as you can:** as back pay in the next pay, or in a pay of its own straight away if it's large. Pay super on it as you would on the pay it makes up (none on overtime), with that pay. The provider reports it through Single Touch Payroll.
+3. **Tell the worker** in writing what was wrong, how much they're owed, and when it'll be paid.
+4. **Keep the record:** the payslip shows the amount. Note the cause and the shifts in the provider, and on the matter in Admin → Queues if it came from one.
+5. **Fix the cause:** for a rate card or setting, tell me and I'll check it; for a mistake in the app, I'll fix it with a test.
+6. **If the business should have paid more too** (say, hours approved short), it's your call: absorb it, or agree it with the business and charge it on a separate invoice. Shifta can't add to an invoice that's gone out; its credit notes only lower what's owed.
 
 ## Releasing after that
 

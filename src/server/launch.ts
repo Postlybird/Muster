@@ -30,15 +30,23 @@ export const launchNotice = cache(async (): Promise<string | null> => {
  */
 export const LAUNCH_BATCH = 80;
 
+/** What one press of "Email everyone" did. */
+export type Announced = {
+  /** People whose message was saved, so it goes. */
+  told: number;
+  /** People in this batch whose message couldn't be saved: still to tell. */
+  notSaved: number;
+  /** Everyone still to tell, those included. */
+  left: number;
+};
+
 /**
  * Tells everyone who has signed up, workers and business users, that we're
- * open for shifts: once each (its dedupe key), a batch at a time. Returns
- * how many it told now and how many are still to tell.
+ * open for shifts: once each (its dedupe key), a batch at a time. Only a
+ * saved message counts as telling them (Audit 05): anyone whose message
+ * couldn't be saved is still to tell, and first in line next time.
  */
-export async function announceLaunch(): Promise<{
-  told: number;
-  left: number;
-}> {
+export async function announceLaunch(): Promise<Announced> {
   const admin = createAdminClient();
   const [people, alreadyTold] = await Promise.all([
     allRows("people", (from, to) =>
@@ -63,8 +71,9 @@ export async function announceLaunch(): Promise<{
   const waiting = people.filter((person) => !told.has(person.id));
   const batch = waiting.slice(0, LAUNCH_BATCH);
   // A few at a time, so a batch doesn't take minutes.
+  let saved = 0;
   for (let i = 0; i < batch.length; i += 5) {
-    await Promise.all(
+    const results = await Promise.all(
       batch.slice(i, i + 5).map((person) => {
         const options = { dedupeKey: `launch_open:${person.id}` };
         return person.role === "worker"
@@ -88,8 +97,32 @@ export async function announceLaunch(): Promise<{
             );
       }),
     );
+    saved += results.filter(Boolean).length;
   }
-  return { told: batch.length, left: waiting.length - batch.length };
+  return {
+    told: saved,
+    notSaved: batch.length - saved,
+    left: waiting.length - saved,
+  };
+}
+
+/** What the admin is told after a press, with what's really gone so far. */
+export function announcedText(
+  { told, notSaved, left }: Announced,
+  sofar: string,
+): string {
+  if (told === 0 && left === 0) {
+    return `Everyone has already been told. ${sofar}`;
+  }
+  const missed =
+    notSaved > 0
+      ? ` ${notSaved} couldn't be added to the queue, so they haven't been told yet.`
+      : "";
+  const rest =
+    left > 0
+      ? ` ${left} still to tell: press it again for the next ${LAUNCH_BATCH}, tomorrow on the free email plan (it sends 100 emails a day).`
+      : "";
+  return `This time, ${told} more people.${missed} ${sofar}${rest}`;
 }
 
 /**

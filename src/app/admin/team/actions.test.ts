@@ -48,22 +48,47 @@ describe("resetting another admin's authenticator app", () => {
       });
   });
 
-  it("records it first, then removes the app", async () => {
-    await expect(resetAuthenticator("admin-other")).resolves.toMatchObject({
+  it("records that it started, removes the app, then records that it finished", async () => {
+    await expect(resetAuthenticator("admin-other")).resolves.toEqual({
       status: "success",
+      message: "Reset. They'll set up their app again next time they sign in.",
     });
     expect(steps).toEqual([
       "reset_authenticator",
       "remove factor-1",
       "remove factor-2",
+      "reset_authenticator_finished",
     ]);
-    expect(logAccess).toHaveBeenCalledWith(
+    for (const action of [
       "reset_authenticator",
-      "auth.mfa_factors",
-      "admin-other",
-      "admin-other",
-      { factors: 2 },
-    );
+      "reset_authenticator_finished",
+    ]) {
+      expect(logAccess).toHaveBeenCalledWith(
+        action,
+        "auth.mfa_factors",
+        "admin-other",
+        "admin-other",
+        { factors: 2 },
+      );
+    }
+  });
+
+  it("says so when it can't record that it finished (Audit 05)", async () => {
+    logAccess.mockImplementation(async (action: string) => {
+      steps.push(action);
+      return action === "reset_authenticator";
+    });
+    await expect(resetAuthenticator("admin-other")).resolves.toEqual({
+      status: "success",
+      message:
+        "Reset. They'll set up their app again next time they sign in. We couldn't record that it finished, so the history only says it started.",
+    });
+    expect(steps).toEqual([
+      "reset_authenticator",
+      "remove factor-1",
+      "remove factor-2",
+      "reset_authenticator_finished",
+    ]);
   });
 
   it("changes nothing when the record can't be written", async () => {

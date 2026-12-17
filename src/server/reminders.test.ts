@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { TEMPLATES } from "@/config/notifications";
+
 import { sendReminders } from "./reminders";
 
 // A stand-in for the database: each query answers with what the test set
@@ -50,8 +52,20 @@ vi.mock("./notifications", () => ({ notify }));
 
 /** A booking at a Sydney site, due its two-hour reminder. */
 function dueSoon(startsAt: string) {
-  answers.set("assignments.select", { data: [{ id: "a1" }] });
-  answers.set("assignments.update.soon", {
+  due("soon", startsAt);
+}
+
+/** A booking at a Sydney site, found and claimed for a reminder. */
+function due(kind: "soon" | "day_before", startsAt: string) {
+  answers.set("assignments.select", {
+    data: [
+      {
+        id: "a1",
+        shifts: { starts_at: startsAt, jobs: { sites: { state: "NSW" } } },
+      },
+    ],
+  });
+  answers.set(`assignments.update.${kind}`, {
     data: [
       {
         id: "a1",
@@ -136,8 +150,32 @@ describe("a reminder that couldn't be saved (Audit 05)", () => {
     dueSoon("2026-12-16T02:00:00Z");
     expect(await sendReminders(now)).toEqual({ dayBefore: 0, soon: 1 });
     expect(updates.map((update) => update.values)).toEqual([
-      { reminded_day_before_at: now.toISOString() },
       { reminded_soon_at: now.toISOString() },
     ]);
+  });
+});
+
+describe("the day-before reminder (Audit 05)", () => {
+  const now = new Date("2026-12-16T00:00:00Z"); // 11:00 am Wednesday in Sydney
+
+  it("names the shift's day, under a heading that doesn't, as it may wait for morning", async () => {
+    due("day_before", "2026-12-16T22:00:00Z"); // 9:00 am Thursday
+    expect(await sendReminders(now)).toEqual({ dayBefore: 1, soon: 0 });
+    expect(notify).toHaveBeenCalledWith(
+      "reminder_day_before",
+      "p1",
+      expect.objectContaining({ when: "on Thu 17 Dec from 9:00 am" }),
+      { ...sent, dedupeKey: "reminder_day_before:a1" },
+    );
+    expect(TEMPLATES.reminder_day_before.title).toBe("Upcoming shift");
+  });
+
+  it("isn't sent for a shift booked for later the same day", async () => {
+    due("day_before", "2026-12-16T08:00:00Z"); // 7:00 pm Wednesday
+    expect(await sendReminders(now)).toEqual({ dayBefore: 0, soon: 0 });
+    expect(notify).not.toHaveBeenCalled();
+    expect(updates.map((update) => update.values)).not.toContainEqual({
+      reminded_day_before_at: now.toISOString(),
+    });
   });
 });

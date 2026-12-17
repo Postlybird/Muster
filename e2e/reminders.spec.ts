@@ -1,6 +1,11 @@
 import { expect, test } from "@playwright/test";
 
-import { postTestJob, releaseTestJob, serviceClient } from "./helpers";
+import {
+  postTestJob,
+  releaseTestJob,
+  serviceClient,
+  startTomorrow,
+} from "./helpers";
 
 test("booked workers are reminded the day before, once", async ({
   request,
@@ -31,8 +36,8 @@ test("booked workers are reminded the day before, once", async ({
     p_check_visible: false,
   });
   expect(result).toBe("booked");
-  // The shift moves to tomorrow morning.
-  const start = Date.now() + 20 * 3_600_000;
+  // The shift moves to tomorrow.
+  const start = startTomorrow();
   await service
     .from("shifts")
     .update({

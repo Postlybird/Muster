@@ -9,6 +9,7 @@ import {
   serviceClient,
   signInAsDemo,
   signInAsNewWorker,
+  startTomorrow,
 } from "./helpers";
 
 // Jobs, devices, preferences and settings these tests change, put back
@@ -55,7 +56,7 @@ async function personCalled(name: string) {
   return profile;
 }
 
-/** A Westside shift tomorrow morning, booked for the worker. */
+/** A Westside shift tomorrow, booked for the worker. */
 async function shiftTomorrow(name: string) {
   const job = await postTestJob({
     business: "Westside Cleaning",
@@ -65,7 +66,7 @@ async function shiftTomorrow(name: string) {
   });
   posted.push(job.jobId);
   const { email } = await bookTestWorker(job.shiftId, name);
-  const start = Date.now() + 20 * 3_600_000;
+  const start = startTomorrow();
   await serviceClient()
     .from("shifts")
     .update({
@@ -123,14 +124,14 @@ test("a worker who turns notifications on gets them in the app instead of emails
   const { jobId } = await shiftTomorrow(name);
   await runJob(request, "reminders");
   expect(await sent("push", email, jobId)).toEqual([
-    expect.objectContaining({ subject: "Shift tomorrow" }),
+    expect.objectContaining({ subject: "Upcoming shift" }),
   ]);
   expect(await sent("email", email, jobId)).toEqual([]);
 
   await page.goto("/worker/notifications");
   const reminder = page
     .getByRole("listitem")
-    .filter({ hasText: "Shift tomorrow" })
+    .filter({ hasText: "Upcoming shift" })
     .first();
   await expect(reminder.getByText("New")).toBeVisible();
   await expect(
@@ -163,7 +164,7 @@ test("a worker with the phone app gets reminders there instead of emails", async
     .like("meta->>url", `%/worker/shifts/${jobId}`);
   expect(pushed).toEqual([
     {
-      subject: "Shift tomorrow",
+      subject: "Upcoming shift",
       meta: expect.objectContaining({ app: "android" }),
     },
   ]);
@@ -198,7 +199,7 @@ test("a worker can turn reminders off, and still sees them in the app", async ({
   await runJob(request, "reminders");
   expect(await sent("email", email, jobId)).toEqual([]);
   await page.goto("/worker/notifications");
-  await expect(page.getByText("Shift tomorrow").first()).toBeVisible();
+  await expect(page.getByText("Upcoming shift").first()).toBeVisible();
 });
 
 /** Quiet hours from an hour ago to an hour from now, Sydney time. */

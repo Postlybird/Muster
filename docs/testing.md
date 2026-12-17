@@ -224,6 +224,14 @@ the key that stops an invoice being emailed twice
   run day's email still say so after the run; once they can be paid, the
   dashboard asks for a catch-up, which is issued with its own invoice and
   payroll file holding only them.
+- `src/server/launch.test.ts`: "Email everyone that we're open" counts as
+  told only people whose message was saved; anyone else is still to tell,
+  and the press says how many.
+- `src/server/reminders.test.ts`: the day-before reminder, headed "Upcoming
+  shift", goes for tomorrow's shift but not for one later the same day.
+- `src/app/admin/team/actions.test.ts` and `e2e/admin-mfa.spec.ts`: an
+  authenticator reset logs "Reset started", then "Reset finished"; if that
+  can't be logged, the admin is told.
 
 ## The Phase 1 acceptance run
 

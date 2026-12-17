@@ -17,6 +17,8 @@ describe("the audit log in plain words", () => {
     expect(actionLabel("export_payroll")).toBe("Downloaded payroll file");
     expect(actionLabel("announce_launch")).toBe("Announce launch");
     expect(recordLabel("auth.mfa_factors")).toBe("Authenticator app");
+    expect(actionLabel("reset_authenticator")).toBe("Reset started");
+    expect(actionLabel("reset_authenticator_finished")).toBe("Reset finished");
     expect(actionLabel("reset_authenticator_failed")).toBe(
       "Reset didn't finish",
     );

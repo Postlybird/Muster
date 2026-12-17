@@ -10,8 +10,9 @@ import { logAccess } from "@/server/audit";
 /**
  * Removes another admin's authenticator app so they can set it up again.
  * Only our record says which admin did it (the app lives in Supabase's
- * sign-in system), so it's written first, and if it can't be, nothing
- * changes (audit 03).
+ * sign-in system), so "Reset started" is written first, and if it can't
+ * be, nothing changes (audit 03); then "Reset finished" or "Reset didn't
+ * finish" (Audit 05).
  */
 export async function resetAuthenticator(
   profileId: string,
@@ -63,8 +64,17 @@ export async function resetAuthenticator(
       return failure("Couldn't reset it. Please try again.");
     }
   }
+  const finished = await logAccess(
+    "reset_authenticator_finished",
+    "auth.mfa_factors",
+    profileId,
+    profileId,
+    { factors },
+  );
   revalidatePath("/admin/team");
   return success(
-    "Reset. They'll set up their app again next time they sign in.",
+    finished
+      ? "Reset. They'll set up their app again next time they sign in."
+      : "Reset. They'll set up their app again next time they sign in. We couldn't record that it finished, so the history only says it started.",
   );
 }

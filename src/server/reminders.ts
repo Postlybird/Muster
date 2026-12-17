@@ -12,8 +12,9 @@ type Kind = "day_before" | "soon";
 
 /**
  * Reminds booked workers about their shifts (brief §4.4): the day before,
- * and two hours before. Each booking is claimed before it's sent, so two
- * runs at once never send the same reminder twice. A reminder that
+ * and two hours before. A shift booked for later the same day has only the
+ * two-hour reminder (Audit 05). Each booking is claimed before it's sent,
+ * so two runs at once never send the same reminder twice. A reminder that
  * couldn't be saved gives its claim back, so the next run (every 10
  * minutes) tries again, and its key stops a second copy (Audit 05).
  */
@@ -30,15 +31,24 @@ async function remind(kind: Kind, now: Date): Promise<number> {
     kind === "day_before" ? "reminded_day_before_at" : "reminded_soon_at";
   const from = kind === "day_before" ? new Date(now.getTime() + 2 * HOUR) : now;
   const to = new Date(now.getTime() + (kind === "day_before" ? 24 : 2) * HOUR);
-  const { data: due, error } = await admin
+  const { data: found, error } = await admin
     .from("assignments")
-    .select("id, shifts!inner(starts_at)")
+    .select("id, shifts!inner(starts_at, jobs(sites(state)))")
     .eq("status", "confirmed")
     .is(column, null)
     .gt("shifts.starts_at", from.toISOString())
     .lte("shifts.starts_at", to.toISOString());
   if (error) throw new Error(`Couldn't find reminders: ${error.message}`);
-  if (!due?.length) return 0;
+  // The day before is a day before: not for a shift later today, at its
+  // site, which has only the two-hour reminder.
+  const due = (found ?? []).filter((row) => {
+    if (kind === "soon") return true;
+    const timeZone = zoneOf(row.shifts.jobs?.sites?.state);
+    return (
+      dateKeyIn(row.shifts.starts_at, timeZone) !== dateKeyIn(now, timeZone)
+    );
+  });
+  if (!due.length) return 0;
 
   const { data: claimed } = await admin
     .from("assignments")
