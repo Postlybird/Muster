@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import type { ActionState } from "@/lib/forms";
 import { nativePlatform } from "@/lib/native-app";
+import { APP_PUSH_TOKEN_KEY } from "@/lib/this-device";
 
 /** The parts of the Firebase messaging plugin this uses (docs/apps.md). */
 type Messaging = {
@@ -21,12 +22,9 @@ async function messaging(): Promise<Messaging> {
   return registerPlugin<Messaging>("FirebaseMessaging");
 }
 
-/** This phone's token, once notifications are on. */
-const TOKEN_KEY = "app-push-token";
-
 function savedToken(): string | null {
   try {
-    return window.localStorage.getItem(TOKEN_KEY);
+    return window.localStorage.getItem(APP_PUSH_TOKEN_KEY);
   } catch {
     return null;
   }
@@ -34,8 +32,8 @@ function savedToken(): string | null {
 
 function saveToken(token: string | null) {
   try {
-    if (token) window.localStorage.setItem(TOKEN_KEY, token);
-    else window.localStorage.removeItem(TOKEN_KEY);
+    if (token) window.localStorage.setItem(APP_PUSH_TOKEN_KEY, token);
+    else window.localStorage.removeItem(APP_PUSH_TOKEN_KEY);
   } catch {
     // Without storage, the switch just shows "off" next time.
   }

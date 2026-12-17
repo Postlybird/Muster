@@ -12,6 +12,7 @@ import {
 import { readPrefs } from "@/domain/notifications";
 import { failure, success, type ActionState } from "@/lib/forms";
 import { createClient } from "@/lib/supabase/server";
+import { devicesIn, type ThisDevice } from "@/lib/this-device";
 
 import { saveFailed } from "./errors";
 
@@ -139,9 +140,7 @@ export async function removeAppDevice(token: unknown): Promise<ActionState> {
  */
 const THIS_DEVICE = "notify-device";
 
-type Device = { web: string } | { app: string };
-
-async function rememberDevice(device: Device | null) {
+async function rememberDevice(device: ThisDevice | null) {
   const store = await cookies();
   if (!device) store.delete(THIS_DEVICE);
   else {
@@ -158,28 +157,37 @@ async function rememberDevice(device: Device | null) {
 /**
  * Signing out: this browser or phone stops getting the person's
  * notifications before the session ends, so whoever uses it next doesn't
- * see their messages.
+ * see their messages. The device is the cookie's and any the page sent
+ * (`turnOffThisDevice()`), and each removal is tried three times (Codex
+ * re-check). Only the signed-in person's own devices can be removed.
  */
-export async function takeThisDeviceOff(): Promise<void> {
+export async function takeThisDeviceOff(sent: string | null): Promise<void> {
   const store = await cookies();
   const saved = store.get(THIS_DEVICE)?.value;
-  if (!saved) return;
-  store.delete(THIS_DEVICE);
-  let device: unknown;
-  try {
-    device = JSON.parse(saved);
-  } catch {
-    return; // Not ours: nothing to take off.
-  }
-  const { app, web } = (device ?? {}) as Partial<
-    Record<"web" | "app", unknown>
-  >;
+  if (saved) store.delete(THIS_DEVICE);
+  const devices = new Map(
+    [...devicesIn(saved), ...devicesIn(sent)].map((device) => [
+      JSON.stringify(device),
+      device,
+    ]),
+  );
+  if (devices.size === 0) return;
   const supabase = await createClient();
-  const { error } =
-    typeof app === "string"
-      ? await supabase.rpc("remove_app_device", { p_token: app })
-      : typeof web === "string"
-        ? await supabase.rpc("remove_push_subscription", { p_endpoint: web })
-        : { error: null };
-  if (error) console.error("Couldn't take this device off the account", error);
+  for (const device of devices.values()) {
+    for (let attempt = 1; ; attempt++) {
+      const { error } =
+        "app" in device
+          ? await supabase.rpc("remove_app_device", { p_token: device.app })
+          : await supabase.rpc("remove_push_subscription", {
+              p_endpoint: device.web,
+            });
+      if (!error) break;
+      // Not allowed (signed out already) won't change by trying again.
+      if (attempt === 3 || error.code === "42501") {
+        console.error("Couldn't take this device off the account", error);
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, attempt * 300));
+    }
+  }
 }

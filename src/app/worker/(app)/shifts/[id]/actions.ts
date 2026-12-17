@@ -193,7 +193,7 @@ export type ClockInput = {
   lng: number | null;
   accuracy: number | null;
   reason: string;
-  /** Sent after the phone had no signal. */
+  /** Sent later from the phone (no signal, or a failure on our side). */
   offline: boolean;
 };
 

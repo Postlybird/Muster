@@ -2,6 +2,8 @@ import { WorkerShell } from "@/components/layout/worker-shell";
 import { requireRole } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 
+import { ClockSender } from "./clock-sender";
+
 /** The worker app with its bottom tabs. Onboarding has its own layout. */
 export default async function WorkerAppLayout({
   children,
@@ -18,6 +20,7 @@ export default async function WorkerAppLayout({
     .is("withdrawn_at", null);
   return (
     <WorkerShell user={user} unread={count ?? 0}>
+      <ClockSender userId={user.id} />
       {children}
     </WorkerShell>
   );

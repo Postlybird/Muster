@@ -154,7 +154,7 @@ test("signing out takes this device's notifications off the account", async ({
         .eq("profile_id", profileId)
     ).count;
   const first = await personCalled("Fatima Al-Sayed");
-  await personCalled("Hannah Schmidt");
+  const second = await personCalled("Hannah Schmidt");
   await signInAsDemo(page, "Fatima Al-Sayed");
   await page.goto("/worker/settings");
   await page.getByRole("button", { name: "Turn on notifications" }).click();
@@ -173,6 +173,21 @@ test("signing out takes this device's notifications off the account", async ({
   await expect(
     page.getByRole("button", { name: "Turn on notifications" }),
   ).toBeVisible();
+
+  // Codex re-check: without the cookie that says which device this is, the
+  // page says so itself.
+  await page.getByRole("button", { name: "Turn on notifications" }).click();
+  await expect(
+    page.getByRole("button", { name: "Turn off notifications" }),
+  ).toBeVisible();
+  expect(await devices(second.id)).toBe(1);
+  await page.context().clearCookies({ name: "notify-device" });
+  await page.getByRole("button", { name: "Sign out" }).first().click();
+  await page.waitForURL((url) => url.pathname === "/");
+  expect(await devices(second.id)).toBe(0);
+  expect(
+    await page.evaluate(() => localStorage.getItem("demo-push-endpoint")),
+  ).toBeNull();
 });
 
 test("a worker with the phone app gets reminders there instead of emails", async ({

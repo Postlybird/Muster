@@ -181,6 +181,217 @@ async function assignmentOf(shiftId: string, workerId: string) {
   return data?.id as string | undefined;
 }
 
+async function profileOf(workerId: string) {
+  const { data } = await serviceClient()
+    .from("workers")
+    .select("profile_id")
+    .eq("id", workerId)
+    .single();
+  return data!.profile_id as string;
+}
+
+async function eventsOf(assignmentId: string) {
+  const { data } = await serviceClient()
+    .from("attendance_events")
+    .select("kind, occurred_at, offline, reason")
+    .eq("assignment_id", assignmentId)
+    .order("occurred_at");
+  return (data ?? []).map((event) => ({
+    ...event,
+    occurred_at: Date.parse(event.occurred_at as string),
+  }));
+}
+
+/** A clock-in or clock-out saved on the phone earlier, as the app keeps it. */
+function savedClock(
+  shift: { jobId: string },
+  assignmentId: string,
+  userId: string,
+  kind: "clock_in" | "clock_out",
+  at: number,
+  reason: string,
+) {
+  return {
+    kind,
+    occurredAt: new Date(at).toISOString(),
+    lat: null,
+    lng: null,
+    accuracy: null,
+    reason,
+    offline: true,
+    jobId: shift.jobId,
+    assignmentId,
+    userId,
+  };
+}
+
+async function putOnPhone(page: Page, saved: object[]) {
+  await page.evaluate(
+    (items) => localStorage.setItem("clock-queue", JSON.stringify(items)),
+    saved,
+  );
+}
+
+const onPhone = (page: Page) =>
+  page.evaluate(() => localStorage.getItem("clock-queue"));
+
+// Codex re-check: on a shared phone, the next worker's pages sent the last
+// worker's saved clock-in, which the server refused, and it was lost.
+test("a clock-in saved on a shared phone waits for its own worker", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const shift = await shiftOnNow("Fatima Al-Sayed");
+  const assignmentId = (await assignmentOf(shift.shiftId, shift.workerId))!;
+  const at = Date.now() - 60_000;
+  const saved = [
+    savedClock(
+      shift,
+      assignmentId,
+      await profileOf(shift.workerId),
+      "clock_in",
+      at,
+      "No signal at the gate",
+    ),
+  ];
+
+  // Hannah uses the phone next, for her own shift on now: it's left alone.
+  const hers = await shiftOnNow("Hannah Schmidt");
+  await signInAsDemo(page, "Hannah Schmidt");
+  await putOnPhone(page, saved);
+  await page.goto(`/worker/shifts/${hers.jobId}`);
+  await expect(page.getByRole("button", { name: "Clock in" })).toBeVisible();
+  await page.waitForTimeout(3_000);
+  expect(await onPhone(page)).toBe(JSON.stringify(saved));
+  expect(await eventsOf(assignmentId)).toEqual([]);
+
+  // Back on it, Fatima's goes, with its time.
+  await page.context().clearCookies();
+  await signInAsDemo(page, "Fatima Al-Sayed");
+  await expect(page.getByText(/^Clocked in at/).first()).toBeVisible();
+  expect(await eventsOf(assignmentId)).toEqual([
+    {
+      kind: "clock_in",
+      occurred_at: at,
+      offline: true,
+      reason: "No signal at the gate",
+    },
+  ]);
+  expect(await onPhone(page)).toBe("[]");
+});
+
+// Codex re-check: one that couldn't go while the phone had signal waited
+// for the next tap or for the signal to drop and come back.
+test("a clock-in that couldn't go is tried again without another tap", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const shift = await shiftOnNow("Fatima Al-Sayed");
+  await standAt(page, shift.site);
+  await page.clock.install();
+  await signInAsDemo(page, "Fatima Al-Sayed");
+  await page.goto(`/worker/shifts/${shift.jobId}`);
+  await expect(page.getByRole("heading", { name: /^On now:/ })).toBeVisible();
+
+  // The tap's send and the one straight after don't reach us.
+  let lost = 0;
+  await page.route(`**/worker/shifts/${shift.jobId}`, (route) => {
+    if (route.request().method() === "POST" && lost < 2) {
+      lost += 1;
+      return route.abort("connectionreset");
+    }
+    return route.continue();
+  });
+  await page.getByRole("button", { name: "Clock in" }).click();
+  await expect(
+    page.getByText(
+      /^Clock-in at \d+:\d\d [ap]m saved on your phone\. We'll keep trying to send it\./,
+    ),
+  ).toBeVisible();
+  await expect.poll(() => lost).toBe(2);
+
+  // Half a minute later it goes.
+  await page.clock.fastForward("00:31");
+  await expect(page.getByText(/^Clocked in at/).first()).toBeVisible();
+  const assignmentId = (await assignmentOf(shift.shiftId, shift.workerId))!;
+  expect(
+    (await eventsOf(assignmentId)).map(({ kind, offline }) => ({
+      kind,
+      offline,
+    })),
+  ).toEqual([{ kind: "clock_in", offline: true }]);
+});
+
+// Codex re-check: one saved on the phone that the server wanted a reason
+// for could no longer be sent once the shift had been over 12 hours.
+test("a clock-out saved on the phone goes after the shift, asking why from any page", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const hour = 3_600_000;
+  const service = serviceClient();
+  const shift = await shiftOnNow("Hannah Schmidt");
+  // Rostered till twelve and a half hours ago, clocked in at the start.
+  const end = Date.now() - 12.5 * hour;
+  const { error } = await service
+    .from("shifts")
+    .update({
+      starts_at: new Date(end - 4 * hour).toISOString(),
+      ends_at: new Date(end).toISOString(),
+    })
+    .eq("id", shift.shiftId);
+  expect(error).toBeNull();
+  const assignmentId = (await assignmentOf(shift.shiftId, shift.workerId))!;
+  await service.from("attendance_events").insert({
+    assignment_id: assignmentId,
+    kind: "clock_in",
+    occurred_at: new Date(end - 4 * hour).toISOString(),
+    inside_geofence: true,
+    distance_m: 0,
+  });
+
+  // The clock-out at the finish, kept without signal or location.
+  await signInAsDemo(page, "Hannah Schmidt");
+  await putOnPhone(page, [
+    savedClock(
+      shift,
+      assignmentId,
+      await profileOf(shift.workerId),
+      "clock_out",
+      end,
+      "",
+    ),
+  ]);
+  await page.goto("/worker/timesheets");
+  await expect(
+    page.getByText(
+      /^Your clock-out is saved on your phone, but needs a reason before we can send it\./,
+    ),
+  ).toBeVisible();
+  await expectAccessible(page);
+  await page.getByRole("link", { name: "Open the shift" }).click();
+  await expect(
+    page.getByText(
+      /^Your clock-out at \d+:\d\d [ap]m on \w{3} \d+ \w{3} is saved on your phone\./,
+    ),
+  ).toBeVisible();
+  await page.getByLabel("Why?").fill("No signal in the car park");
+  await page.getByRole("button", { name: "Send clock-out" }).click();
+  await expect(page.getByText(/^Clocked out at/).first()).toBeVisible();
+  expect((await eventsOf(assignmentId)).at(-1)).toEqual({
+    kind: "clock_out",
+    occurred_at: end,
+    offline: true,
+    reason: "No signal in the car park",
+  });
+  const { data: sheet } = await service
+    .from("timesheets")
+    .select("status")
+    .eq("assignment_id", assignmentId)
+    .single();
+  expect(sheet?.status).toBe("submitted");
+});
+
 // The rest between shifts (owner, 16/12/2026): a worker who finishes late is
 // told what start gives them 10 hours off, and so is the next business.
 test("a worker who clocks out late hears when to start their next shift, and so does its business", async ({

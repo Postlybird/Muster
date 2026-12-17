@@ -86,8 +86,9 @@ export function TimesheetDetails({
       <Detail label="Rostered">{rostered}</Detail>
       <Detail label="Recorded">{recorded}</Detail>
       {audience !== "worker" && offline ? (
-        <Detail label="Without signal">
-          Sent from the phone once it was back online.
+        <Detail label="Sent later">
+          Kept on the phone with the time it happened, then sent once it could
+          be.
         </Detail>
       ) : null}
       {audience !== "worker" && awayReasons.length > 0 ? (

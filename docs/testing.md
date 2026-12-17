@@ -30,7 +30,7 @@ against a site that's already running instead.
 | 4.3 Posting work            | `post-work` (cost before posting, posting again from the dashboard, templates, favourites' head start, urgent call-outs, who can post, no shifts after the date our rates are in for), `callouts` (making open work a call-out, accepting from the text, counting only the workers it reached, the 20-minute alert), `state-tickets` (each state's own working with children check for workers and for work)                                               |
 | 4.4 Filling work            | `find-shifts` (what workers see, without the address), `bookings` (picking applicants, notes with applications, first in, workers the business has had before ranking higher), `reminders`, `overtime` (overtime from a worker's other shifts: shown before picking, held back from first-in shifts unless allowed, and charged to the later booking; 10 hours between shifts: a business can't book a worker closer and is told why, and a shift that ran late raises a matter for our team, then the next shift is paid the short rest rate, which the business isn't charged), `admin-queues` (a worker whose visa limits their hours is booked, and admins are asked to check)                                                                        |
 | 4.5 Cancellations, no-shows | `cancellations` (worker and business cancellations, holds after no-shows)                                                                                                            |
-| 4.6 On the day              | `on-the-day` (clocking in and out on site, without signal, with a reason once back online, a late clock-out telling the worker and the next business what start gives the rest, safety reports, arrivals), `timesheets` (approving, changing, queries, auto-approval, missed clock-outs, each worker's pay at each rate with overtime, the meal allowance for more than 2 hours of overtime)                  |
+| 4.6 On the day              | `on-the-day` (clocking in and out on site, without signal, with a reason once back online, on a shared phone, sent again without a tap, answered after the shift, a late clock-out telling the worker and the next business what start gives the rest, safety reports, arrivals), `timesheets` (approving, changing, queries, auto-approval, missed clock-outs, each worker's pay at each rate with overtime, the meal allowance for more than 2 hours of overtime)                  |
 | 4.7 Ratings and reliability | `ratings` (rating each other, favourites, blocks), `worker-profiles` (what a business sees of a worker, and who can see it)                                                                                                                                    |
 | 4.8 Pay and billing         | `pay-runs` (the weekly run, issuing only the lines an admin checked, pay held up and why, with the run day's email, catch-up runs, payroll file, hours dated by the day they started, invoices with a row per rate, the job and PO numbers and the award, an invoice that couldn't be emailed and the morning resend for what's left after a credit, overdue reminders, credit notes and a second press of one, the sales and GST report), `admin-rates` (rate cards with their award rules, allowances and the rate types priced without super, bill rules, public holidays), `admin-rate-calculator` (splitting a shift, award overtime on a long weekday)                                                                                          |
 | 4.9 Compliance              | `compliance` (ticket warnings and expiry, bookings at risk, VEVO re-checks), `admin-agreements-licences`, `admin-reports` (audit log)                                                |
@@ -272,6 +272,26 @@ the key that stops an invoice being emailed twice
   invoice's emails ask for what's left after its credit notes, with the GST
   left, and nothing once it's paid or credited in full; an email that
   shouldn't go after all lets its claim go and records nothing.
+- `src/lib/clock-queue.test.ts` (Codex re-check): only the signed-in
+  worker's saved clock-ins are sent, and ones saved before we noted whose;
+  a clock-out waits behind a clock-in that needs a reason or couldn't go;
+  one that couldn't go on our side is kept and tried again; without signal
+  everything stays; a run with nothing to do doesn't stop the next; any
+  more than a week old are dropped; one run at a time, going again for one
+  saved meanwhile; anything else stored there is left out; and one the
+  phone can't take off once it's gone isn't sent again.
+- `src/lib/this-device.test.ts`: a sign-out reads the cookie's device and
+  the page's list, at most three, and ignores anything else.
+- `e2e/on-the-day.spec.ts` (Codex re-check): a clock-in saved on a shared
+  phone is left alone while another worker uses their own shift on it, and
+  goes, with its time, once its worker signs in again; one whose sends
+  don't reach us is sent half a minute later without another tap; a
+  clock-out saved at the finish is sent from another page 12 and a half
+  hours later, the server asks why, the page says so, and the shift's page
+  takes the reason and sends it. Each fails against the earlier code.
+- `e2e/notifications.spec.ts`: signing out without the cookie that says
+  which device this is still takes it off the account, as the page sends
+  it (fails against the earlier code).
 
 ## The Phase 1 acceptance run
 

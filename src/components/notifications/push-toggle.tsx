@@ -6,11 +6,10 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import type { ActionState } from "@/lib/forms";
+import { DEMO_PUSH_KEY } from "@/lib/this-device";
 
 type State =
   "checking" | "on" | "off" | "blocked" | "install-first" | "unsupported";
-
-const DEMO_KEY = "demo-push-endpoint";
 
 function keyBytes(base64: string): Uint8Array<ArrayBuffer> {
   const padded = (base64 + "=".repeat((4 - (base64.length % 4)) % 4))
@@ -24,7 +23,7 @@ function keyBytes(base64: string): Uint8Array<ArrayBuffer> {
 
 function readDemo(): string | null {
   try {
-    return window.localStorage.getItem(DEMO_KEY);
+    return window.localStorage.getItem(DEMO_PUSH_KEY);
   } catch {
     return null;
   }
@@ -32,8 +31,8 @@ function readDemo(): string | null {
 
 function writeDemo(endpoint: string | null) {
   try {
-    if (endpoint) window.localStorage.setItem(DEMO_KEY, endpoint);
-    else window.localStorage.removeItem(DEMO_KEY);
+    if (endpoint) window.localStorage.setItem(DEMO_PUSH_KEY, endpoint);
+    else window.localStorage.removeItem(DEMO_PUSH_KEY);
   } catch {
     // Private browsing: the demo device just isn't remembered.
   }

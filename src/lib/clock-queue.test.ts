@@ -1,0 +1,230 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { ClockResult } from "@/app/worker/(app)/shifts/[id]/actions";
+
+import {
+  nextToSend,
+  outcomeOf,
+  queueSnapshot,
+  savedBy,
+  sendSaved,
+  type SavedClock,
+  type SendClock,
+} from "./clock-queue";
+
+const HOUR = 3_600_000;
+
+function item(
+  userId: string | undefined,
+  assignmentId: string,
+  kind: SavedClock["kind"],
+  extra: Partial<SavedClock> = {},
+): SavedClock {
+  return {
+    kind,
+    occurredAt: new Date(Date.now() - HOUR).toISOString(),
+    lat: null,
+    lng: null,
+    accuracy: null,
+    reason: "No signal",
+    offline: true,
+    jobId: "job",
+    assignmentId,
+    userId,
+    ...extra,
+  };
+}
+
+const done: ClockResult = { status: "success", message: "Clocked in." };
+const retry: ClockResult = {
+  status: "error",
+  message: "Couldn't save that.",
+  retry: true,
+};
+const why: ClockResult = {
+  status: "error",
+  message: "Say why you're not at the site.",
+  fieldErrors: { reason: ["Say why you're not at the site"] },
+};
+
+describe("which saved clock-in or clock-out goes next (Codex re-check)", () => {
+  it("sends only the signed-in worker's own, and ones saved before we noted whose", () => {
+    const fatima = item("fatima", "f1", "clock_in");
+    const hannah = item("hannah", "h1", "clock_in");
+    const before = item(undefined, "o1", "clock_in");
+    expect(nextToSend([fatima, hannah], "hannah", new Set())).toBe(hannah);
+    expect(nextToSend([fatima, hannah], "fatima", new Set())).toBe(fatima);
+    expect(nextToSend([fatima, before], "hannah", new Set())).toBe(before);
+    expect(nextToSend([fatima], "hannah", new Set())).toBeUndefined();
+  });
+
+  it("holds back a booking's clock-out behind a clock-in that needs a reason or waits", () => {
+    const asks = item("hannah", "h1", "clock_in", { needsReason: true });
+    const out = item("hannah", "h1", "clock_out");
+    const other = item("hannah", "h2", "clock_in");
+    expect(nextToSend([asks, out, other], "hannah", new Set())).toBe(other);
+    const first = item("hannah", "h1", "clock_in");
+    expect(nextToSend([first, out, other], "hannah", new Set(["h1"]))).toBe(
+      other,
+    );
+    expect(nextToSend([asks, out], "hannah", new Set())).toBeUndefined();
+  });
+
+  it("leaves out anything on the phone that isn't a saved clock-in or clock-out", () => {
+    const hannah = item("hannah", "h1", "clock_in");
+    const odd = [null, 5, "x", { kind: "clock_in" }];
+    const undated = { ...hannah, occurredAt: "soon" };
+    expect(
+      savedBy(JSON.stringify([...odd, undated, hannah]), "hannah"),
+    ).toEqual([hannah]);
+    expect(savedBy('{"kind":"clock_in"}', "hannah")).toEqual([]);
+  });
+
+  it("reads the server's answer", () => {
+    expect(outcomeOf(done)).toBe("done");
+    expect(outcomeOf(why)).toBe("reason");
+    expect(outcomeOf(retry)).toBe("retry");
+    expect(outcomeOf({ status: "error", message: "Too late." })).toBe("done");
+  });
+});
+
+describe("sending what's saved (Codex re-check)", () => {
+  let stored: Record<string, string>;
+  let online: boolean;
+
+  beforeEach(() => {
+    stored = {};
+    online = true;
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => stored[key] ?? null,
+      setItem: (key: string, value: string) => {
+        stored[key] = value;
+      },
+    });
+    vi.stubGlobal("navigator", {
+      get onLine() {
+        return online;
+      },
+    });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const save = (...items: SavedClock[]) => {
+    stored["clock-queue"] = JSON.stringify(items);
+  };
+  const saved = () => JSON.parse(queueSnapshot()) as SavedClock[];
+  const by = (answers: Record<string, ClockResult | "no signal">) => {
+    const sent: string[] = [];
+    const send: SendClock = async (_job, assignmentId, input) => {
+      const key = `${assignmentId} ${input.kind}`;
+      sent.push(key);
+      const answer = answers[key] ?? done;
+      if (answer === "no signal") throw new TypeError("Failed to fetch");
+      return answer;
+    };
+    return { send, sent };
+  };
+
+  it("leaves another worker's alone on a shared phone", async () => {
+    const fatima = item("fatima", "f1", "clock_in");
+    save(fatima, item("hannah", "h1", "clock_in"));
+    const { send, sent } = by({});
+    const report = vi.fn();
+    expect(await sendSaved("hannah", send, report)).toBe(true);
+    expect(sent).toEqual(["h1 clock_in"]);
+    expect(report).toHaveBeenCalledWith(done);
+    expect(saved()).toEqual([fatima]);
+  });
+
+  it("keeps one that couldn't go on our side, with its clock-out behind it", async () => {
+    const first = item("hannah", "h1", "clock_in");
+    const out = item("hannah", "h1", "clock_out");
+    save(first, out);
+    const { send, sent } = by({ "h1 clock_in": retry });
+    const report = vi.fn();
+    expect(await sendSaved("hannah", send, report)).toBe(false);
+    expect(sent).toEqual(["h1 clock_in"]);
+    expect(report).not.toHaveBeenCalled();
+    expect(saved()).toEqual([first, out]);
+
+    // The next try takes both, in order.
+    const next = by({});
+    expect(await sendSaved("hannah", next.send, report)).toBe(true);
+    expect(next.sent).toEqual(["h1 clock_in", "h1 clock_out"]);
+    expect(saved()).toEqual([]);
+  });
+
+  it("asks why, and keeps it, when the server wants a reason", async () => {
+    const first = item("hannah", "h1", "clock_in", { reason: "" });
+    save(first);
+    const { send } = by({ "h1 clock_in": why });
+    expect(await sendSaved("hannah", send, vi.fn())).toBe(false);
+    expect(saved()).toEqual([{ ...first, needsReason: true }]);
+  });
+
+  it("stops without signal, keeping everything", async () => {
+    const first = item("hannah", "h1", "clock_in");
+    save(first);
+    const { send } = by({ "h1 clock_in": "no signal" });
+    expect(await sendSaved("hannah", send, vi.fn())).toBe(false);
+    expect(saved()).toEqual([first]);
+    online = false;
+    const offline = by({});
+    expect(await sendSaved("hannah", offline.send, vi.fn())).toBe(false);
+    expect(offline.sent).toEqual([]);
+    // A run with nothing to do doesn't stop the next one.
+    online = true;
+    const back = by({});
+    expect(await sendSaved("hannah", back.send, vi.fn())).toBe(true);
+    expect(back.sent).toEqual(["h1 clock_in"]);
+  });
+
+  it("never sends one twice when the phone can't change what's saved", async () => {
+    save(item("hannah", "h1", "clock_in"));
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => stored[key] ?? null,
+      setItem: () => {
+        throw new DOMException("Full", "QuotaExceededError");
+      },
+    });
+    const { send, sent } = by({});
+    const report = vi.fn();
+    expect(await sendSaved("hannah", send, report)).toBe(true);
+    expect(sent).toEqual(["h1 clock_in"]);
+    expect(report).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops any more than a week old, unsent", async () => {
+    const old = item("fatima", "f1", "clock_in", {
+      occurredAt: new Date(Date.now() - 8 * 24 * HOUR).toISOString(),
+    });
+    const recent = item("fatima", "f2", "clock_in");
+    save(old, recent);
+    const { send, sent } = by({ "f2 clock_in": retry });
+    await sendSaved("hannah", send, vi.fn());
+    expect(sent).toEqual([]);
+    expect(saved()).toEqual([recent]);
+  });
+
+  it("runs once at a time, going again for one saved meanwhile", async () => {
+    const first = item("hannah", "h1", "clock_in");
+    const later = item("hannah", "h2", "clock_in");
+    save(first);
+    let joined: Promise<boolean> | undefined;
+    const sent: string[] = [];
+    const send: SendClock = async (_job, assignmentId) => {
+      sent.push(assignmentId);
+      if (!joined) {
+        save(...saved(), later);
+        joined = sendSaved("hannah", send, vi.fn());
+      }
+      return done;
+    };
+    expect(await sendSaved("hannah", send, vi.fn())).toBe(true);
+    expect(await joined).toBe(false);
+    expect(sent).toEqual(["h1", "h2"]);
+    expect(saved()).toEqual([]);
+  });
+});

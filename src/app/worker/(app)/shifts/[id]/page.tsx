@@ -22,6 +22,7 @@ import {
   PPE_SUPPLIERS_FOR_WORKERS,
 } from "@/domain/jobs";
 import { ratingSummary } from "@/domain/ratings";
+import { requireRole } from "@/lib/auth";
 import { formatCents, formatDayShort, formatTime, zoneOf } from "@/lib/format";
 import { shiftHours } from "@/lib/job-format";
 import { attendanceOf, cancellable, liveShift } from "@/lib/my-shifts";
@@ -158,6 +159,7 @@ export default async function WorkerJobPage({
 }: PageProps<"/worker/shifts/[id]">) {
   const { id } = await params;
   const { reported } = await searchParams;
+  const user = await requireRole("worker");
   const supabase = await createClient();
   const [{ data: offers }, { data: mine }, { data: job }] = await Promise.all([
     supabase.rpc("my_shift_offers", { p_job_id: id }),
@@ -238,6 +240,20 @@ export default async function WorkerJobPage({
   const canClock =
     !timesheet ||
     (timesheet.status === "submitted" && timesheet.recorded_finish === null);
+  // Clocking in and out, and what's saved on the phone for this job, which
+  // shows after the shift too (Codex re-check).
+  const clock = (
+    <ClockCard
+      jobId={id}
+      userId={user.id}
+      live={
+        live?.assignment_id && attendance.next && canClock
+          ? { assignmentId: live.assignment_id, next: attendance.next }
+          : null
+      }
+      timeZone={siteZone}
+    />
+  );
   // Booked shifts still to start can be cancelled (brief §4.5).
   const lateHours = booked.length
     ? (await getAllSettings()).worker_late_cancel_hours
@@ -320,14 +336,7 @@ export default async function WorkerJobPage({
               finish. If you finished later, clock out now.
             </p>
           ) : null}
-          {attendance.next && canClock ? (
-            <ClockCard
-              jobId={id}
-              assignmentId={live.assignment_id}
-              next={attendance.next}
-              timeZone={siteZone}
-            />
-          ) : null}
+          {clock}
           {timesheet ? (
             <Link
               href={`/worker/timesheets/${timesheet.id}`}
@@ -337,7 +346,9 @@ export default async function WorkerJobPage({
             </Link>
           ) : null}
         </Section>
-      ) : null}
+      ) : (
+        clock
+      )}
 
       {booked.length > 0 ? (
         <Section
