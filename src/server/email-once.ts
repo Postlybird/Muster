@@ -13,15 +13,18 @@ const CLAIM_MINUTES = 15;
  * morning job) can't both send it; if sending fails the claim is let go,
  * for the next attempt. `send` gets a key that's the same for every
  * attempt at this email, for the provider, so an email that went but
- * wasn't recorded as sent isn't sent again (Codex re-check). False when
- * it's been sent or another attempt is sending it.
+ * wasn't recorded as sent isn't sent again (Codex re-check). `send`
+ * answers "skip" when, read again just before it goes, the email shouldn't
+ * go after all (an invoice paid meanwhile): the claim is let go and nothing
+ * is recorded. False when it's been sent, another attempt is sending it,
+ * or it was skipped.
  */
 export async function emailOnce(
   admin: Admin,
   table: "invoices" | "credit_notes",
   id: string,
   to: string,
-  send: (idempotencyKey: string) => Promise<void>,
+  send: (idempotencyKey: string) => Promise<void | "skip">,
 ): Promise<boolean> {
   const now = new Date();
   const stale = new Date(now.getTime() - CLAIM_MINUTES * 60_000);
@@ -34,10 +37,15 @@ export async function emailOnce(
     .select("id");
   if (error) throw new Error(`Couldn't claim the email: ${error.message}`);
   if (!claimed?.length) return false;
+  const release = () =>
+    admin.from(table).update({ email_claimed_at: null }).eq("id", id);
   try {
-    await send(`${table}/${id}`);
+    if ((await send(`${table}/${id}`)) === "skip") {
+      await release();
+      return false;
+    }
   } catch (problem) {
-    await admin.from(table).update({ email_claimed_at: null }).eq("id", id);
+    await release();
     throw problem;
   }
   // It's gone, so recording it is asked again if the database doesn't

@@ -5,6 +5,7 @@ import {
   isRunDay,
   lastFullWeek,
   MAX_INVOICE_REMINDERS,
+  owedOn,
   paydayOf,
   reminderDue,
   UNFINISHED_INVOICES,
@@ -398,15 +399,16 @@ async function storedInvoicePdf(
   return { pdf: Buffer.from(await file.arrayBuffer()), data };
 }
 
-/** The invoice email's values (src/config/notifications.ts has its words). */
+/**
+ * The invoice emails' values (src/config/notifications.ts has their words),
+ * bar what's owed, which is read just before each goes (owedNow()).
+ */
 function invoiceValues(data: InvoicePdfData) {
   const contact = [data.from.email, data.from.phone].filter(Boolean);
   return {
     greeting: data.to.contact ? `Hi ${data.to.contact},` : "Hello,",
     number: data.number,
     period_end: formatCalendarDate(data.week.end),
-    total: formatCents(data.totalCents),
-    gst: formatCents(data.gstCents),
     due: formatCalendarDate(data.dueOn),
     account_name: data.bank.accountName,
     bsb: data.bank.bsb,
@@ -419,33 +421,27 @@ function invoiceValues(data: InvoicePdfData) {
 }
 
 /**
- * What's left to pay on an invoice credited before its email could go, and
- * the GST in it (Codex review), as overdue reminders ask for. Nothing when
- * it hasn't been credited: the email gives the invoice's own figures.
+ * What an invoice's email asks for, read just before it goes, with its
+ * credit notes in the same request so the total and GST agree (Codex
+ * re-check): what's left after any credit notes. Null once it's been paid
+ * or credited in full, when no email asking for payment goes.
  */
-async function owedAfterCredits(
+async function owedNow(
   admin: Admin,
-  invoice: {
-    id: string;
-    gst_cents: number;
-    total_cents: number;
-    credited_cents: number;
-  },
-): Promise<{ total?: string; gst?: string }> {
-  if (invoice.credited_cents === 0) return {};
-  const { data: notes, error } = await admin
-    .from("credit_notes")
-    .select("gst_cents")
-    .eq("invoice_id", invoice.id);
-  if (error) throw new Error(`Couldn't load credit notes: ${error.message}`);
-  const creditedGst = (notes ?? []).reduce(
-    (sum, note) => sum + note.gst_cents,
-    0,
-  );
-  return {
-    total: formatCents(invoice.total_cents - invoice.credited_cents),
-    gst: formatCents(invoice.gst_cents - creditedGst),
-  };
+  invoiceId: string,
+): Promise<{ total: string; gst: string } | null> {
+  const { data, error } = await admin
+    .from("invoices")
+    .select(
+      "status, total_cents, gst_cents, credited_cents, credit_notes(gst_cents)",
+    )
+    .eq("id", invoiceId)
+    .single();
+  if (error) throw new Error(`Couldn't load the invoice: ${error.message}`);
+  const owed = owedOn(data);
+  return owed
+    ? { total: formatCents(owed.totalCents), gst: formatCents(owed.gstCents) }
+    : null;
 }
 
 /**
@@ -460,9 +456,7 @@ export async function finishInvoices(runId?: string) {
   const invoices = await allRows("invoices", (from, to) => {
     const query = admin
       .from("invoices")
-      .select(
-        "id, status, pdf_path, emailed_at, gst_cents, total_cents, credited_cents, businesses(accounts_email)",
-      )
+      .select("id, status, pdf_path, emailed_at, businesses(accounts_email)")
       .or(UNFINISHED_INVOICES)
       .order("number")
       .range(from, to);
@@ -490,10 +484,9 @@ export async function finishInvoices(runId?: string) {
         async (idempotencyKey) => {
           const { pdf, data } =
             stored ?? (await storedInvoicePdf(admin, invoice.id, settings));
-          const values = {
-            ...invoiceValues(data),
-            ...(await owedAfterCredits(admin, invoice)),
-          };
+          const owed = await owedNow(admin, invoice.id);
+          if (!owed) return "skip";
+          const values = { ...invoiceValues(data), ...owed };
           await emailTemplate("invoice", to, values, {
             url: `/business/invoices/${invoice.id}`,
             attachments: [
@@ -534,7 +527,7 @@ export async function sendInvoiceReminders() {
     admin
       .from("invoices")
       .select(
-        "id, status, due_on, pdf_path, total_cents, credited_cents, reminders_sent, last_reminder_on, businesses(accounts_email)",
+        "id, status, due_on, pdf_path, reminders_sent, last_reminder_on, businesses(accounts_email)",
       )
       .eq("status", "issued")
       .lt("due_on", today)
@@ -561,13 +554,24 @@ export async function sendInvoiceReminders() {
       .eq("status", "issued")
       .select("id");
     if (!claimed?.length) continue;
+    const release = () =>
+      admin
+        .from("invoices")
+        .update({
+          reminders_sent: invoice.reminders_sent,
+          last_reminder_on: invoice.last_reminder_on,
+        })
+        .eq("id", invoice.id);
     try {
       const stored = await storedInvoicePdf(admin, invoice.id, settings);
-      // What's still owed, after any credit notes.
-      const values = {
-        ...invoiceValues(stored.data),
-        total: formatCents(invoice.total_cents - invoice.credited_cents),
-      };
+      // What's still owed, after any credit notes; none if it's been paid
+      // since the list was read.
+      const owed = await owedNow(admin, invoice.id);
+      if (!owed) {
+        await release();
+        continue;
+      }
+      const values = { ...invoiceValues(stored.data), ...owed };
       await emailTemplate("invoice_overdue", to, values, {
         url: `/business/invoices/${invoice.id}`,
         attachments: [
@@ -581,13 +585,7 @@ export async function sendInvoiceReminders() {
       sent++;
     } catch (problem) {
       console.error(`Couldn't remind about invoice ${invoice.id}`, problem);
-      await admin
-        .from("invoices")
-        .update({
-          reminders_sent: invoice.reminders_sent,
-          last_reminder_on: invoice.last_reminder_on,
-        })
-        .eq("id", invoice.id);
+      await release();
       failed++;
     }
   }

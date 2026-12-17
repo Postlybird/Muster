@@ -58,6 +58,8 @@ type ShiftContext = {
    * workers on overtime (owner, 02/11/2026): their other shifts are checked.
    */
   overtimeClosed: boolean;
+  /** The unpaid break, which pricing leaves out (Codex re-check). */
+  breakMinutes: number;
   minutes: number;
   /** The daily overtime limit on the shift's rate card, once it's priced. */
   dailyLimitMinutes: number | null;
@@ -202,6 +204,7 @@ async function loadShifts(
     return [
       {
         overtimeClosed: job.fill_mode === "auto" && !job.allow_overtime,
+        breakMinutes: shift.break_minutes,
         minutes: workedMinutes({
           start,
           finish: end,
@@ -585,7 +588,7 @@ async function saveShiftPay(
   if (!first) return saved;
   const { data: job } = await client
     .from("jobs")
-    .select("business_id, category_id, level, type, sites(state)")
+    .select("business_id, category_id, level, sites(state)")
     .eq("id", jobId)
     .single();
   if (!job?.category_id || !job.sites) return saved;
@@ -597,19 +600,11 @@ async function saveShiftPay(
   };
   const data = await loadPricingData(client, scope);
   const pricer = makePricer(scope, { ...data, settings });
-  const { data: breaks } = await client
-    .from("shifts")
-    .select("id, break_minutes")
-    .in(
-      "id",
-      shifts.map((s) => s.shiftId),
-    );
-  const breakOf = new Map((breaks ?? []).map((b) => [b.id, b.break_minutes]));
   const rows = shifts.flatMap((shift) => {
     const quote = pricer.quote({
       start: shift.facts.start,
       end: shift.facts.end,
-      breakMinutes: breakOf.get(shift.shiftId) ?? 0,
+      breakMinutes: shift.breakMinutes,
       urgent: shift.urgent,
     });
     if (!quote.ok) return [];

@@ -76,6 +76,13 @@ describe("emailing an invoice once", () => {
     expect(updates).not.toContainEqual(released);
   });
 
+  it("lets the claim go and records nothing when it shouldn't go after all (Codex re-check)", async () => {
+    send.mockResolvedValue("skip");
+    expect(await emailInvoice()).toBe(false);
+    expect(updates.filter((update) => "emailed_at" in update)).toHaveLength(0);
+    expect(updates.at(-1)).toEqual(released);
+  });
+
   it("lets the claim go when the email doesn't go, for the next attempt", async () => {
     send.mockRejectedValue(new Error("The email service is down"));
     await expect(

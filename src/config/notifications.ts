@@ -572,7 +572,7 @@ export const TEMPLATES = {
     audience: "business",
     category: "bookings",
     label: "Call-out not taken yet",
-    when: "Nobody has accepted a call-out after a while (a setting: 20 minutes to start), or 10 minutes before it starts if that's sooner.",
+    when: "Nobody has accepted a call-out after a while (a setting: 20 minutes to start), or 10 minutes before it starts if that's sooner (one posted later than that, at the next check).",
     urgent: true,
     values: {
       work: "Restoration technician",
@@ -854,7 +854,7 @@ export const TEMPLATES = {
     audience: "admin",
     category: "bookings",
     label: "Call-out not taken",
-    when: "Nobody has accepted a call-out after a while, or 10 minutes before it starts if that's sooner (to every admin).",
+    when: "Nobody has accepted a call-out after a while, or 10 minutes before it starts if that's sooner (one posted later than that, at the next check; to every admin).",
     urgent: true,
     values: {
       business: "Harbour Restoration",

@@ -10,6 +10,7 @@ import {
   isRunDay,
   lastFullWeek,
   MAX_INVOICE_REMINDERS,
+  owedOn,
   paydayOf,
   reminderDue,
   weekEndsAt,
@@ -209,6 +210,35 @@ describe("invoices still to finish", () => {
     expect(invoiceUnfinished({ ...made, status: "paid", pdf_path: null })).toBe(
       true,
     );
+  });
+});
+
+describe("what an invoice's emails ask for", () => {
+  // $429.39 with $39.04 GST.
+  const invoice = {
+    status: "issued",
+    total_cents: 42_939,
+    gst_cents: 3_904,
+    credited_cents: 0,
+    credit_notes: [] as { gst_cents: number }[],
+  };
+
+  it("is the invoice's total and GST until it's credited", () => {
+    expect(owedOn(invoice)).toEqual({ totalCents: 42_939, gstCents: 3_904 });
+  });
+
+  it("is what's left after its credit notes, with the GST left (Codex re-check)", () => {
+    const credited = {
+      ...invoice,
+      credited_cents: 11_000 + 2_200,
+      credit_notes: [{ gst_cents: 1_000 }, { gst_cents: 200 }],
+    };
+    expect(owedOn(credited)).toEqual({ totalCents: 29_739, gstCents: 2_704 });
+  });
+
+  it("is nothing once it's paid or credited in full", () => {
+    expect(owedOn({ ...invoice, status: "paid" })).toBeNull();
+    expect(owedOn({ ...invoice, status: "credited" })).toBeNull();
   });
 });
 

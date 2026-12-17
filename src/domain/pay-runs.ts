@@ -211,6 +211,30 @@ export function invoiceUnfinished(invoice: {
 export const UNFINISHED_INVOICES =
   "pdf_path.is.null,and(status.eq.issued,emailed_at.is.null)";
 
+/**
+ * What's left to pay on an invoice after its credit notes, and the GST in
+ * it, for its emails; null once it's been paid or credited in full, as they
+ * ask for payment. Read the invoice with its credit notes in one request
+ * just before an email goes, so the two figures agree (Codex re-check).
+ */
+export function owedOn(invoice: {
+  status: string;
+  total_cents: number;
+  gst_cents: number;
+  credited_cents: number;
+  credit_notes: { gst_cents: number }[];
+}): { totalCents: number; gstCents: number } | null {
+  if (invoice.status !== "issued") return null;
+  const creditedGst = invoice.credit_notes.reduce(
+    (sum, note) => sum + note.gst_cents,
+    0,
+  );
+  return {
+    totalCents: invoice.total_cents - invoice.credited_cents,
+    gstCents: invoice.gst_cents - creditedGst,
+  };
+}
+
 /** Overdue reminders an invoice gets at most. */
 export const MAX_INVOICE_REMINDERS = 4;
 

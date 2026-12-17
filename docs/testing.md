@@ -234,9 +234,9 @@ the key that stops an invoice being emailed twice
   can't be logged, the admin is told.
 - `supabase/tests/database/47_codex_review_fixes.test.sql`: booking and
   deleting an account take their turn for the worker first; pay waits for the hours of the worker's
-  shift in the 24 hours before (the evening before, or the Sunday of the
-  week before, even if booked later), but not 26 hours before, nor with
-  the rest setting at 0; work made a call-out loses its old prices, so
+  shift the evening before, or the Sunday of the week before, even if
+  booked later, but not for one that couldn't have finished within the
+  rest, nor with the rest setting at 0; work made a call-out loses its old prices, so
   nobody can be booked until it's priced again; a call-out starting within
   10 minutes is flagged, one starting later isn't yet; the same credit
   note can't be issued twice within 10 minutes, but another reason can.
@@ -256,6 +256,22 @@ the key that stops an invoice being emailed twice
   reminders, and the business's first-applicant and all-booked emails, are
   saved with a key before they're marked as sent; one that couldn't be
   saved is left unmarked for the next try, and one marked isn't made again.
+- `supabase/tests/database/48_codex_recheck_fixes.test.sql` (Codex
+  re-check): a booking holds the shift's price, and one whose price goes
+  before its terms are copied is refused, with nothing booked; a call-out
+  priced without its loading, or ordinary work priced with it, can't be
+  booked; pay waits for a queried shift that started 24 hours before but
+  could have run into the rest, and not for one that couldn't; a call-out
+  posted after the last check before its start is flagged at the next. Each
+  fails against the earlier code. Two real database connections at once
+  (not kept as a test, as pgTAP has one): a booking holding the price makes
+  a call-out wait and keeps the price it was made at; a call-out first makes
+  the booking wait and then say "not ready"; pricing again waits for a
+  booking.
+- `src/domain/pay-runs.test.ts` and `src/server/email-once.test.ts`: an
+  invoice's emails ask for what's left after its credit notes, with the GST
+  left, and nothing once it's paid or credited in full; an email that
+  shouldn't go after all lets its claim go and records nothing.
 
 ## The Phase 1 acceptance run
 

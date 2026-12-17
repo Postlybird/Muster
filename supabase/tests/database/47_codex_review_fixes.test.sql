@@ -60,8 +60,9 @@ select ok(
 -- Last week. Worker A: T, Tuesday 7 am to 3 pm, booked first, approved; M,
 -- Monday 3 pm to 11 pm, booked after it, queried. Worker B: U, Monday 7 am,
 -- approved; S, the Sunday before from 2 pm, booked after it, no hours yet.
--- Worker C: W, Thursday 8 am, approved; V, Wednesday 6 am to 10 am, 26
--- hours before, booked after it, no hours yet.
+-- Worker C: W, Thursday 8 am, approved; V, Wednesday midnight to 4 am,
+-- booked after it, no hours yet: it couldn't finish later than 8 pm, 12
+-- hours before W.
 select (date_trunc('week', now() at time zone 'Australia/Sydney')::date - 7) as last_monday \gset
 insert into public.shifts (id, job_id, starts_at, ends_at, break_minutes, headcount, status)
 select id::uuid, 'f1111111-0000-0000-0000-000000000001',
@@ -73,7 +74,7 @@ from (values
   ('a2222222-0000-0000-0000-00000000000f', 0, time '07:00', time '15:00'),
   ('a2222222-0000-0000-0000-0000000000a0', -1, time '14:00', time '22:00'),
   ('a3333333-0000-0000-0000-00000000000f', 3, time '08:00', time '16:00'),
-  ('a3333333-0000-0000-0000-0000000000a0', 2, time '06:00', time '10:00')
+  ('a3333333-0000-0000-0000-0000000000a0', 2, time '00:00', time '04:00')
 ) as s (id, day, start, finish);
 insert into public.assignments (id, shift_id, worker_id, status, created_at)
 select id::uuid, shift_id::uuid, worker_id::uuid, 'confirmed', now() - make_interval(days => ago)
@@ -116,7 +117,7 @@ select ok(
 );
 select ok(
   not public.pay_waits_on_earlier_hours('93333333-0000-0000-0000-00000000000f'),
-  'One that started more than a day before (the longest shift and the rest) doesn''t hold it'
+  'One that couldn''t have finished within the rest before it doesn''t hold it'
 );
 
 insert into public.settings (key, value) values ('rest_between_shifts_hours', '0')
