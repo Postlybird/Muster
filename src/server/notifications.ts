@@ -23,6 +23,7 @@ import {
   type Channel,
 } from "@/domain/notifications";
 import { zoneOf } from "@/lib/format";
+import { shiftSummary } from "@/lib/job-format";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Database } from "@/lib/supabase/database.types";
 
@@ -339,61 +340,122 @@ const STANDS_WHILE: Partial<Record<TemplateKey, "booked" | "open">> = {
   urgent_offer: "open",
 };
 
-/** Why a message no longer applies, or null while it does. */
-async function noLongerApplies(
+/**
+ * The shifts a message still applies to when it's due (STANDS_WHILE), and
+ * why it's withdrawn if there are none. Null for a message that isn't
+ * about shifts.
+ */
+async function standingShifts(
   admin: Admin,
   row: Claimed,
   now: Date,
-): Promise<"booking_ended" | "offer_closed" | null> {
+): Promise<{ ids: string[]; ended: "booking_ended" | "offer_closed" } | null> {
   const needs = STANDS_WHILE[row.template as TemplateKey];
   if (!needs || row.shift_ids.length === 0) return null;
-  const { data, error } =
-    needs === "booked"
-      ? await admin
-          .from("assignments")
-          .select("id, workers!inner(profile_id), shifts!inner(starts_at)")
-          .in("shift_id", row.shift_ids)
-          .eq("status", "confirmed")
-          .eq("workers.profile_id", row.profile_id)
-          .gt("shifts.starts_at", now.toISOString())
-          .limit(1)
-      : await admin
-          .from("shifts")
-          .select("id")
-          .in("id", row.shift_ids)
-          .eq("status", "open")
-          .gt("starts_at", now.toISOString())
-          .limit(1);
+  if (needs === "booked") {
+    const { data, error } = await admin
+      .from("assignments")
+      .select("shift_id, workers!inner(profile_id), shifts!inner(starts_at)")
+      .in("shift_id", row.shift_ids)
+      .eq("status", "confirmed")
+      .eq("workers.profile_id", row.profile_id)
+      .gt("shifts.starts_at", now.toISOString());
+    if (error) throw new Error(`Couldn't check its shifts: ${error.message}`);
+    const ids = new Set((data ?? []).map((booking) => booking.shift_id));
+    return { ids: [...ids], ended: "booking_ended" };
+  }
+  const { data, error } = await admin
+    .from("shifts")
+    .select("id")
+    .in("id", row.shift_ids)
+    .eq("status", "open")
+    .gt("starts_at", now.toISOString());
   if (error) throw new Error(`Couldn't check its shifts: ${error.message}`);
-  if ((data ?? []).length > 0) return null;
-  return needs === "booked" ? "booking_ended" : "offer_closed";
+  return { ids: (data ?? []).map((shift) => shift.id), ended: "offer_closed" };
+}
+
+/**
+ * A booking confirmation that waited, rewritten to name only the shifts
+ * the worker is still booked on (Audit 05).
+ */
+async function rewriteBooked(
+  admin: Admin,
+  row: Claimed,
+  shiftIds: string[],
+): Promise<Claimed> {
+  const { data: shifts, error } = await admin
+    .from("shifts")
+    .select(
+      "starts_at, ends_at, jobs(categories(name), businesses(trading_name, legal_name), sites(suburb, state))",
+    )
+    .in("id", shiftIds);
+  if (error) throw new Error(`Couldn't rewrite it: ${error.message}`);
+  const job = shifts?.[0]?.jobs;
+  if (!job) throw new Error("Couldn't rewrite it: its job is missing");
+  const message = await render(
+    "booked",
+    {
+      work: job.categories?.name ?? "Work",
+      business:
+        job.businesses?.trading_name ?? job.businesses?.legal_name ?? "",
+      suburb: job.sites?.suburb ?? "",
+      shifts: shiftSummary(shifts, zoneOf(job.sites?.state)),
+    },
+    row.url ?? undefined,
+  );
+  const words = {
+    title: message.title,
+    body: message.short,
+    message: message.text,
+    shift_ids: shiftIds,
+  };
+  const { error: saveError } = await admin
+    .from("notifications")
+    .update(words)
+    .eq("id", row.id)
+    .eq("attempts", row.attempts);
+  if (saveError) throw new Error(`Couldn't rewrite it: ${saveError.message}`);
+  return { ...row, ...words };
 }
 
 /**
  * One try at a claimed message (Audit 04): withdrawn if it no longer
- * applies, otherwise sent each way that reaches them now. It's done once
+ * applies, and a booking confirmation lists only the shifts still booked
+ * (Audit 05); otherwise sent each way that reaches them now. It's done once
  * any service accepts it. A failure that may pass is tried again later,
  * while it's still worth it (`retryAt()`); any other is given up. A
  * worker whose devices all turned push off gets an email instead.
  */
 async function deliver(
   admin: Admin,
-  row: Claimed,
+  claimed: Claimed,
   maxWaitMs: number,
 ): Promise<Outcome> {
   const now = new Date();
-  const contact = await contactOf(admin, row.profile_id);
+  const contact = await contactOf(admin, claimed.profile_id);
+  const shifts =
+    contact && !contact.archived_at
+      ? await standingShifts(admin, claimed, now)
+      : null;
   const withdrawn =
     !contact || contact.archived_at
       ? "account_closed"
-      : await noLongerApplies(admin, row, now);
+      : shifts?.ids.length === 0
+        ? shifts.ended
+        : null;
   if (!contact || withdrawn) {
-    await finish(admin, row, {
+    await finish(admin, claimed, {
       withdrawn_at: now.toISOString(),
       withdrawn_reason: withdrawn ?? "account_closed",
     });
     return "withdrawn";
   }
+  const row =
+    claimed.template === "booked" &&
+    shifts &&
+    shifts.ids.length < new Set(claimed.shift_ids).size
+      ? await rewriteBooked(admin, claimed, shifts.ids)
+      : claimed;
 
   const channels = channelsNow(row.template as TemplateKey, contact);
   const delivered: Channel[] = [];

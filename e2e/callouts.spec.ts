@@ -246,7 +246,7 @@ test("a call-out offer that couldn't be saved goes out at the next check (Audit 
     .single();
   const workerId = worker!.id;
   // Two call-outs whose offers were never saved, as when the database was
-  // busy. Liam applied for the first before it became one, so he knows
+  // busy. Liam applied for the first before it became one, so Liam knows
   // about it already.
   const jobs: { jobId: string; shiftId: string }[] = [];
   for (const _ of [1, 2]) {
@@ -293,7 +293,7 @@ test("a call-out offer that couldn't be saved goes out at the next check (Audit 
     expect(response.status()).toBe(200);
   }
 
-  // He's offered the one he missed once, and marked told.
+  // Liam is offered the missed one once, and marked told.
   expect(await offersOf(missed.shiftId)).toHaveLength(1);
   expect(await offersOf(applied.shiftId)).toHaveLength(0);
   const { data: match } = await service

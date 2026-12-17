@@ -198,6 +198,9 @@ the key that stops an invoice being emailed twice
   couldn't be saved is put back for the next run.
 - `e2e/callouts.spec.ts`: a call-out offer that was never saved goes out at
   the next check, once, and not to a worker who applied for the shift.
+- `src/server/notifications.test.ts` and `e2e/notifications.spec.ts`: a
+  booking confirmation that waited overnight names only the shifts still
+  booked when it goes, in the app too.
 
 ## The Phase 1 acceptance run
 

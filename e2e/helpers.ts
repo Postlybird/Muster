@@ -516,7 +516,8 @@ export async function acceptCurrentAgreement(tradingName: string) {
  * A one-shift job posted straight into the local database, with workers
  * matched to it as posting through the app would (without texting). It's
  * two hours at a random time on a random day 30 to 170 days ahead, so it
- * doesn't clash with bookings from earlier test runs.
+ * doesn't clash with bookings from earlier test runs; with `days`, the
+ * same hours on that many days in a row (`shiftIds`, in order).
  */
 export async function postTestJob(options: {
   business: string;
@@ -526,7 +527,8 @@ export async function postTestJob(options: {
   headcount?: number;
   /** Tickets (by name) the job asks for besides the work type's usual ones. */
   tickets?: string[];
-}): Promise<{ jobId: string; shiftId: string }> {
+  days?: number;
+}): Promise<{ jobId: string; shiftId: string; shiftIds: string[] }> {
   const supabase = serviceClient() as unknown as SupabaseClient<Database>;
   const pick = (min: number, max: number) =>
     min + Math.floor(Math.random() * (max - min + 1));
@@ -602,21 +604,30 @@ export async function postTestJob(options: {
   const minutes = pick(24, 72) * 15; // 6:00 am to 6:00 pm
   const time = (m: number) =>
     `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
-  const { data: shift } = await supabase
+  const { data: shifts } = await supabase
     .from("shifts")
-    .insert({
-      job_id: job.id,
-      starts_at: fromSydneyTime(day, time(minutes)).toISOString(),
-      ends_at: fromSydneyTime(day, time(minutes + 120)).toISOString(),
-      headcount,
-    })
-    .select("id")
-    .single();
-  if (!shift) throw new Error("Couldn't add a shift to the test job");
+    .insert(
+      Array.from({ length: options.days ?? 1 }, (_, index) => {
+        const date = new Date(Date.parse(day) + index * 86_400_000)
+          .toISOString()
+          .slice(0, 10);
+        return {
+          job_id: job.id,
+          starts_at: fromSydneyTime(date, time(minutes)).toISOString(),
+          ends_at: fromSydneyTime(date, time(minutes + 120)).toISOString(),
+          headcount,
+        };
+      }),
+    )
+    .select("id, starts_at");
+  const shiftIds = (shifts ?? [])
+    .toSorted((a, b) => a.starts_at.localeCompare(b.starts_at))
+    .map((shift) => shift.id);
+  if (!shiftIds[0]) throw new Error("Couldn't add a shift to the test job");
   await matchJob(supabase, job.id, await loadMatchingSettings(supabase), {
     notify: false,
   });
-  return { jobId: job.id, shiftId: shift.id };
+  return { jobId: job.id, shiftId: shiftIds[0], shiftIds };
 }
 
 /**

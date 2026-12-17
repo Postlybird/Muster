@@ -375,6 +375,85 @@ test("a reminder held overnight isn't sent once the business cancels the shift; 
   await worker.context().close();
 });
 
+test("a booking confirmation held overnight names only the shifts still booked when it goes (Audit 05)", async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(120_000);
+  const service = serviceClient();
+  const name = "Hannah Schmidt";
+  const { email } = await personCalled(name);
+  const { data: worker } = await service
+    .from("workers")
+    .select("id")
+    .eq("legal_first_name", "Hannah")
+    .eq("legal_last_name", "Schmidt")
+    .single();
+  // Two days of work Hannah has applied for.
+  const {
+    jobId,
+    shiftIds: [shiftId, secondId],
+  } = await postTestJob({
+    business: "Westside Cleaning",
+    site: "Blacktown office tower",
+    category: "Commercial cleaner",
+    fillMode: "pick",
+    days: 2,
+  });
+  posted.push(jobId);
+  await service.from("applications").insert(
+    [shiftId!, secondId!].map((id) => ({
+      shift_id: id,
+      worker_id: worker!.id,
+    })),
+  );
+
+  // The business books Hannah at night, so the confirmation waits.
+  await quietHoursNow();
+  await signInAsDemo(page, "Sofia Rossi");
+  await page.goto(`/business/jobs/${jobId}`);
+  await page
+    .getByRole("region", { name: "Applicants" })
+    .getByRole("button", { name: /^Book 2 shifts for Hannah/ })
+    .click();
+  await expect(
+    page
+      .getByRole("region", { name: "Booked" })
+      .getByText("Hannah Schmidt", { exact: true }),
+  ).toBeVisible();
+  const { data: held } = await service
+    .from("notifications")
+    .select("id, body")
+    .eq("template", "booked")
+    .eq("url", `/worker/shifts/${jobId}`)
+    .is("sent_at", null);
+  expect(held).toHaveLength(1);
+  expect(held![0]!.body).toContain("2 shifts");
+
+  // Before morning, Hannah is taken off the second day.
+  await service
+    .from("assignments")
+    .update({ status: "cancelled_by_worker" })
+    .eq("shift_id", secondId!)
+    .eq("worker_id", worker!.id);
+
+  // Morning: it names only the day Hannah is still booked for, in the app too.
+  await dueNow([held![0]!.id]);
+  await runJob(request, "notifications");
+  const emails = await sent("email", email, jobId);
+  expect(emails).toHaveLength(1);
+  const oneDay =
+    /^You're booked: Commercial cleaner for Westside Cleaning in Blacktown, \w{3} \d{1,2} \w{3}, /;
+  expect(emails[0]!.body).toMatch(oneDay);
+  const { data: confirmation } = await service
+    .from("notifications")
+    .select("body, shift_ids")
+    .eq("id", held![0]!.id)
+    .single();
+  expect(confirmation?.body).toMatch(oneDay);
+  expect(confirmation?.shift_ids).toEqual([shiftId]);
+});
+
 test("an email the service was too busy for is sent once it's free, and only once (Audit 04)", async ({
   request,
 }) => {

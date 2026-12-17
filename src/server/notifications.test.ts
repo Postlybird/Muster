@@ -383,6 +383,64 @@ describe("a message that no longer applies when it's due", () => {
     expect(sendEmail).toHaveBeenCalledTimes(1);
   });
 
+  it("lists only the shifts still booked when it goes (Audit 05)", async () => {
+    vi.setSystemTime(new Date("2026-12-16T11:00:00Z")); // 10 pm in Sydney
+    const jobs = {
+      categories: { name: "Cleaner" },
+      businesses: { trading_name: "Westside", legal_name: "Westside Pty Ltd" },
+      sites: { suburb: "Ryde", state: "NSW" },
+    };
+    // 9:00 am to 5:00 pm in Sydney on Saturday, and on Sunday.
+    const shifts = [
+      {
+        id: "s1",
+        starts_at: "2026-12-18T22:00:00Z",
+        ends_at: "2026-12-19T06:00:00Z",
+        jobs,
+      },
+      {
+        id: "s2",
+        starts_at: "2026-12-19T22:00:00Z",
+        ends_at: "2026-12-20T06:00:00Z",
+        jobs,
+      },
+    ];
+    db.set("shifts", shifts);
+    db.set(
+      "assignments",
+      shifts.map((shift) => ({
+        id: `a-${shift.id}`,
+        shift_id: shift.id,
+        status: "confirmed",
+        workers: { profile_id: "p1" },
+        shifts: { starts_at: shift.starts_at },
+      })),
+    );
+    await notify(
+      "booked",
+      "p1",
+      {
+        work: "Cleaner",
+        business: "Westside",
+        suburb: "Ryde",
+        shifts: "2 shifts, Sat 19 Dec – Sun 20 Dec, 9:00 am – 5:00 pm",
+      },
+      { shiftIds: ["s1", "s2"] },
+    );
+    db.get("assignments")![1]!.status = "cancelled_by_worker";
+
+    await jobAfter(9 * 3600);
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+    const words =
+      "You're booked: Cleaner for Westside in Ryde, Sat 19 Dec, 9:00 am – 5:00 pm.";
+    expect(sendEmail.mock.calls[0]![0].text).toContain(words);
+    // The app shows the same.
+    expect(messages()[0]).toMatchObject({
+      body: expect.stringContaining(words),
+      shift_ids: ["s1"],
+    });
+  });
+
   it("is withdrawn when the call-out it offers has been filled", async () => {
     db.set("shifts", [
       { id: "s1", status: "filled", starts_at: "2026-12-17T03:00:00Z" },
