@@ -32,7 +32,7 @@ against a site that's already running instead.
 | 4.5 Cancellations, no-shows | `cancellations` (worker and business cancellations, holds after no-shows)                                                                                                            |
 | 4.6 On the day              | `on-the-day` (clocking in and out on site, without signal, safety reports, arrivals), `timesheets` (approving, changing, queries, auto-approval, missed clock-outs, each worker's pay at each rate with overtime, the meal allowance for more than 2 hours of overtime)                  |
 | 4.7 Ratings and reliability | `ratings` (rating each other, favourites, blocks), `worker-profiles` (what a business sees of a worker, and who can see it)                                                                                                                                    |
-| 4.8 Pay and billing         | `pay-runs` (the weekly run, issuing only the lines an admin checked, pay held up and why, with the run day's email, payroll file, hours dated by the day they started, invoices with a row per rate, the job and PO numbers and the award, an invoice that couldn't be emailed and the morning resend, overdue reminders, credit notes, the sales and GST report), `admin-rates` (rate cards with their award rules, allowances and the rate types priced without super, bill rules, public holidays), `admin-rate-calculator` (splitting a shift, award overtime on a long weekday)                                                                                          |
+| 4.8 Pay and billing         | `pay-runs` (the weekly run, issuing only the lines an admin checked, pay held up and why, with the run day's email, catch-up runs, payroll file, hours dated by the day they started, invoices with a row per rate, the job and PO numbers and the award, an invoice that couldn't be emailed and the morning resend, overdue reminders, credit notes, the sales and GST report), `admin-rates` (rate cards with their award rules, allowances and the rate types priced without super, bill rules, public holidays), `admin-rate-calculator` (splitting a shift, award overtime on a long weekday)                                                                                          |
 | 4.9 Compliance              | `compliance` (ticket warnings and expiry, bookings at risk, VEVO re-checks), `admin-agreements-licences`, `admin-reports` (audit log)                                                |
 | 5 Notifications             | `notifications` (push instead of emails, in a browser and on the phone app, preferences, quiet hours, a held reminder for a cancelled shift, a busy email service, editing templates), `launch-notice` (unsent messages and trying one again), `outbox`                                                                                       |
 | 6 Admin console             | `admin-lists` (workers, businesses, shift board), `admin-queues`, `admin-reports` (reports, dashboard), `admin-catalogues`, `admin-settings`                                         |
@@ -215,6 +215,15 @@ the key that stops an invoice being emailed twice
 - `e2e/post-work.spec.ts`: a draft with a shift after that date says why it
   can't be posted, and posts once the date covers its shift;
   `e2e/admin-settings.spec.ts`: our team moves the date.
+- `supabase/tests/database/46_catch_up_pay_runs.test.sql`: a catch-up comes
+  only after the week's own run and before a later week's; a week can have
+  more than one; nothing is paid twice; and the site version before
+  catch-ups still runs a week. `src/domain/pay-runs.test.ts`: the date to
+  pay it by.
+- `e2e/pay-runs.spec.ts`: hours held when the week is run: the page and the
+  run day's email still say so after the run; once they can be paid, the
+  dashboard asks for a catch-up, which is issued with its own invoice and
+  payroll file holding only them.
 
 ## The Phase 1 acceptance run
 

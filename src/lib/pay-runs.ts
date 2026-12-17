@@ -415,18 +415,22 @@ export async function planPayRunWith(
 
 /**
  * Saves a planned run (save_pay_run checks nothing changed meanwhile) and
- * returns its id. `runBy` is the admin, or null for the scheduled run.
+ * returns its id. `runBy` is the admin, or null for the scheduled run; a
+ * catch-up (`catchUp`) follows the week's own run (Audit 05).
  */
 export async function savePayRunWith(
   client: Client,
   plan: PayRunPlan,
   runBy: string | null,
+  catchUp = false,
 ): Promise<string> {
   const { data, error } = await client.rpc("save_pay_run", {
     p_period_start: plan.week.start,
     p_run_by: runBy as string,
     p_invoices: plan.invoices as unknown as Json,
     p_lines: plan.lines as unknown as Json,
+    // Only when it is one, so a week's run is saved as before.
+    ...(catchUp ? { p_catch_up: true } : {}),
   });
   if (error) throw new Error(error.message);
   return data;

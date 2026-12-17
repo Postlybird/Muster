@@ -16,7 +16,12 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { requireAdmin } from "@/lib/auth";
-import { formatCalendarDate, formatCents, formatDateTime } from "@/lib/format";
+import {
+  formatCalendarDate,
+  formatCents,
+  formatDateTime,
+  sydneyDateKey,
+} from "@/lib/format";
 import { weekLabel } from "@/lib/pay-run-format";
 import { createClient } from "@/lib/supabase/server";
 import { previewPayRun } from "@/server/pay-runs";
@@ -41,7 +46,8 @@ function Fact({ label, value }: { label: string; value: React.ReactNode }) {
 
 /**
  * The weekly pay and billing run (brief §4.8): the week due to be run,
- * with what it would pay and invoice, and the runs so far.
+ * with what it would pay and invoice, or once it's been run, a catch-up of
+ * what's become payable since (Audit 05), and the runs so far.
  */
 export default async function PayRunsPage() {
   await requireAdmin();
@@ -52,14 +58,15 @@ export default async function PayRunsPage() {
     supabase
       .from("pay_runs")
       .select(
-        "id, period_start, period_end, created_at, line_count, pay_cents, bill_cents, gst_cents, profiles(full_name), invoices(status)",
+        "id, period_start, period_end, catch_up, created_at, line_count, pay_cents, bill_cents, gst_cents, profiles(full_name), invoices(status)",
       )
       .order("period_start", { ascending: false })
+      .order("created_at", { ascending: false })
       .limit(52),
   ]);
-  const plan = preview.plan;
-  const businessIds = plan?.invoices.map((invoice) => invoice.business_id);
-  const { data: businesses } = businessIds?.length
+  const { plan } = preview;
+  const businessIds = plan.invoices.map((invoice) => invoice.business_id);
+  const { data: businesses } = businessIds.length
     ? await supabase
         .from("businesses")
         .select("id, legal_name, trading_name")
@@ -72,31 +79,33 @@ export default async function PayRunsPage() {
     settings.weekly_run_day[0]!.toUpperCase() +
     settings.weekly_run_day.slice(1);
   const workers = new Set(
-    plan?.lines.filter((l) => l.pay_cents > 0).map((l) => l.worker_id),
+    plan.lines.filter((l) => l.pay_cents > 0).map((l) => l.worker_id),
   ).size;
-  const notes = plan
-    ? [
-        plan.waiting > 0 &&
-          `${plural(plan.waiting, "timesheet")} from this week or before ${plan.waiting === 1 ? "is" : "are"} still waiting for the business to approve. ${plan.waiting === 1 ? "It goes" : "They go"} in a later run.`,
-        plan.queried > 0 && (
-          <>
-            {plural(plan.queried, "queried timesheet")}{" "}
-            {plan.queried === 1 ? "is" : "are"} waiting for our team. Settle{" "}
-            {plan.queried === 1 ? "it" : "them"} in{" "}
-            <Link href="/admin/queues" className="underline underline-offset-4">
-              Queues
-            </Link>{" "}
-            to include {plan.queried === 1 ? "it" : "them"}.
-          </>
-        ),
-        plan.held > 0 &&
-          `${plural(plan.held, "approved timesheet")} ${plan.held === 1 ? "waits" : "wait"} for the hours of a shift the same worker booked earlier that week, which decide what's overtime. ${plan.held === 1 ? "It goes" : "They go"} in the first run after those are settled.`,
-        plan.skipped > 0 &&
-          `${plural(plan.skipped, "booking")} can't be worked out because ${plan.skipped === 1 ? "its" : "their"} rates are missing. ${plan.skipped === 1 ? "It's" : "They're"} left out.`,
-        plan.missingPayrollIds.length > 0 &&
-          `No payroll employee ID yet for ${plan.missingPayrollIds.join(", ")}. Add it before importing the payroll file.`,
-      ].filter(Boolean)
-    : [];
+  // A catch-up is paid by the week's run day, or straight away once it's
+  // passed (Audit 05).
+  const payday = `${runDay} ${formatCalendarDate(preview.payday)}`;
+  const paydayPassed = preview.payday < sydneyDateKey(new Date());
+  const notes = [
+    plan.waiting > 0 &&
+      `${plural(plan.waiting, "timesheet")} from this week or before ${plan.waiting === 1 ? "is" : "are"} still waiting for the business to approve. ${plan.waiting === 1 ? "It goes" : "They go"} in a later run.`,
+    plan.queried > 0 && (
+      <>
+        {plural(plan.queried, "queried timesheet")}{" "}
+        {plan.queried === 1 ? "is" : "are"} waiting for our team. Settle{" "}
+        {plan.queried === 1 ? "it" : "them"} in{" "}
+        <Link href="/admin/queues" className="underline underline-offset-4">
+          Queues
+        </Link>{" "}
+        to include {plan.queried === 1 ? "it" : "them"}.
+      </>
+    ),
+    plan.held > 0 &&
+      `${plural(plan.held, "approved timesheet")} ${plan.held === 1 ? "waits" : "wait"} for the hours of a shift the same worker booked earlier that week, which decide what's overtime. ${plan.held === 1 ? "It goes" : "They go"} in the first run after those are settled.`,
+    plan.skipped > 0 &&
+      `${plural(plan.skipped, "booking")} can't be worked out because ${plan.skipped === 1 ? "its" : "their"} rates are missing. ${plan.skipped === 1 ? "It's" : "They're"} left out.`,
+    plan.missingPayrollIds.length > 0 &&
+      `No payroll employee ID yet for ${plan.missingPayrollIds.join(", ")}. Add it before importing the payroll file.`,
+  ].filter(Boolean);
   const noteList = (
     <ul className="list-disc space-y-1 pl-5">
       {notes.map((note, index) => (
@@ -132,7 +141,8 @@ export default async function PayRunsPage() {
               </Link>
             </AlertDescription>
           </Alert>
-        ) : preview.missingDetails.length > 0 ? (
+        ) : null}
+        {preview.missingDetails.length > 0 ? (
           <Alert variant="warning">
             <AlertTitle>Our details are needed first</AlertTitle>
             <AlertDescription>
@@ -149,15 +159,16 @@ export default async function PayRunsPage() {
               </p>
             </AlertDescription>
           </Alert>
-        ) : !plan || plan.lines.length === 0 ? (
+        ) : plan.lines.length === 0 ? (
           notes.length > 0 ? (
             // Held, queried or waiting hours mean pay is owed but can't go
-            // yet: say so rather than "nothing to pay" (Codex re-check).
+            // yet: say so rather than "nothing to pay" (Codex re-check), and
+            // after the run too (Audit 05).
             <Alert variant="warning">
               <AlertTitle>Nothing can be paid yet</AlertTitle>
               <AlertDescription>{noteList}</AlertDescription>
             </Alert>
-          ) : (
+          ) : preview.run ? null : (
             <EmptyState
               icon={Banknote}
               title="Nothing to pay yet"
@@ -166,6 +177,24 @@ export default async function PayRunsPage() {
           )
         ) : (
           <>
+            {preview.run ? (
+              <div className="space-y-3">
+                <h3 className="font-semibold">Catch-up</h3>
+                <p className="text-sm text-muted-foreground">
+                  These became payable after the week was run: held hours now
+                  settled, or hours approved late. They get their own invoices
+                  and payroll file, for an extra pay, so nobody waits for next
+                  week&apos;s run.
+                </p>
+                <Alert variant={paydayPassed ? "warning" : "info"}>
+                  <AlertDescription>
+                    {paydayPassed
+                      ? `Their pay was due on ${payday}, the week's run day: issue them and pay them straight away.`
+                      : `Pay them by ${payday}, the week's run day.`}
+                  </AlertDescription>
+                </Alert>
+              </div>
+            ) : null}
             <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <Fact
                 label="Lines"
@@ -191,7 +220,13 @@ export default async function PayRunsPage() {
                 <AlertDescription>{noteList}</AlertDescription>
               </Alert>
             ) : null}
-            <Table label="Invoices this run will raise">
+            <Table
+              label={
+                preview.run
+                  ? "Invoices this catch-up will raise"
+                  : "Invoices this run will raise"
+              }
+            >
               <TableHeader>
                 <TableRow>
                   <TableHead>Business</TableHead>
@@ -269,12 +304,22 @@ export default async function PayRunsPage() {
               })}
             </section>
             <ConfirmAction
-              trigger={<Button>Issue invoices and payroll file</Button>}
-              title={`Issue the week of ${weekLabel(preview.week)}?`}
-              description={`This emails ${plural(plan.invoices.length, "invoice")} to each business's accounts email and saves the payroll file (${plural(plan.lines.length, "line")}). The hours in it can't be changed afterwards.`}
+              trigger={
+                <Button>
+                  {preview.run
+                    ? "Issue catch-up invoices and payroll file"
+                    : "Issue invoices and payroll file"}
+                </Button>
+              }
+              title={
+                preview.run
+                  ? `Issue a catch-up for the week of ${weekLabel(preview.week)}?`
+                  : `Issue the week of ${weekLabel(preview.week)}?`
+              }
+              description={`This emails ${plural(plan.invoices.length, "invoice")} to each business's accounts email and saves ${preview.run ? "a payroll file of its own, for an extra pay" : "the payroll file"} (${plural(plan.lines.length, "line")}). The hours in it can't be changed afterwards.`}
               confirmLabel="Issue them"
               variant="default"
-              action={runPay.bind(null, preview.fingerprint ?? "")}
+              action={runPay.bind(null, preview.fingerprint, !!preview.run)}
             />
           </>
         )}
@@ -308,6 +353,7 @@ export default async function PayRunsPage() {
                         start: run.period_start,
                         end: run.period_end,
                       })}
+                      {run.catch_up ? ", catch-up" : ""}
                     </Link>
                   </TableCell>
                   <TableCell>

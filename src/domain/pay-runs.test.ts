@@ -10,6 +10,7 @@ import {
   isRunDay,
   lastFullWeek,
   MAX_INVOICE_REMINDERS,
+  paydayOf,
   reminderDue,
   weekEndsAt,
   weekOf,
@@ -262,5 +263,15 @@ describe("runDayReached", () => {
     expect(runDayReached("2026-11-15", "wednesday")).toBe(true);
     expect(runDayReached("2026-11-16", "wednesday")).toBe(false);
     expect(runDayReached("2026-11-16", "monday")).toBe(true);
+  });
+});
+
+describe("paydayOf", () => {
+  it("is the week's run day, the week after it", () => {
+    // The week of Monday 7/12/2026 to Sunday 13/12/2026.
+    const week = { start: "2026-12-07", end: "2026-12-13" };
+    expect(paydayOf(week, "wednesday")).toBe("2026-12-16");
+    expect(paydayOf(week, "monday")).toBe("2026-12-14");
+    expect(paydayOf(week, "sunday")).toBe("2026-12-20");
   });
 });

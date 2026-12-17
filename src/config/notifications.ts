@@ -791,7 +791,21 @@ export const TEMPLATES = {
       timesheets: "2 timesheets",
     },
     title: "Pay held up: {{timesheets}} can't be paid yet",
-    body: "{{timesheets}} from the week of {{week}} or before can't be paid yet: they're queried, or they wait for the same worker's earlier hours that week, which decide what's overtime. Settle the queried hours in Queues so they're paid in the next run. {{link}}",
+    body: "{{timesheets}} from the week of {{week}} or before can't be paid yet: they're queried, or they wait for the same worker's earlier hours that week, which decide what's overtime. Settle the queried hours in Queues, then pay them in Pay runs: with the week's run, or in a catch-up once it's been run. {{link}}",
+  }),
+  admin_pay_catch_up: define({
+    audience: "admin",
+    category: "checks",
+    label: "Catch-up pay to issue",
+    when: "The run day, when last week was run early and hours from it have become payable since: they're paid in a catch-up run.",
+    values: {
+      week: "Mon 3 Nov to Sun 9 Nov",
+      invoices: "1",
+      total: "$320.40",
+      payday: "12/11/2026",
+    },
+    title: "Catch-up pay to issue: {{week}}",
+    body: "Hours from the week of {{week}} have become payable since it was run: {{invoices}} invoices, {{total}} with GST. Pay them by {{payday}}: check them and issue the catch-up invoices and payroll file in Pay runs. {{link}}",
   }),
   admin_business_submitted: define({
     audience: "admin",

@@ -2392,6 +2392,7 @@ export type Database = {
       pay_runs: {
         Row: {
           bill_cents: number;
+          catch_up: boolean;
           created_at: string;
           gst_cents: number;
           id: string;
@@ -2404,6 +2405,7 @@ export type Database = {
         ComputedFields: never;
         Insert: {
           bill_cents: number;
+          catch_up?: boolean;
           created_at?: string;
           gst_cents: number;
           id?: string;
@@ -2415,6 +2417,7 @@ export type Database = {
         };
         Update: {
           bill_cents?: number;
+          catch_up?: boolean;
           created_at?: string;
           gst_cents?: number;
           id?: string;
@@ -4508,6 +4511,7 @@ export type Database = {
       };
       save_pay_run: {
         Args: {
+          p_catch_up?: boolean;
           p_invoices: Json;
           p_lines: Json;
           p_period_start: string;

@@ -45,7 +45,7 @@ function Fact({ label, value }: { label: string; value: React.ReactNode }) {
   );
 }
 
-/** One week's run: its payroll file, invoices and lines. */
+/** One week's run, or a catch-up: its payroll file, invoices and lines. */
 export default async function PayRunPage({
   params,
   searchParams,
@@ -57,7 +57,7 @@ export default async function PayRunPage({
   const { data: run } = await supabase
     .from("pay_runs")
     .select(
-      "id, period_start, period_end, created_at, line_count, pay_cents, bill_cents, gst_cents, profiles(full_name)",
+      "id, period_start, period_end, catch_up, created_at, line_count, pay_cents, bill_cents, gst_cents, profiles(full_name)",
     )
     .eq("id", id)
     .maybeSingle();
@@ -94,7 +94,7 @@ export default async function PayRunPage({
   return (
     <div className="space-y-8">
       <PageHeader
-        title={`Week of ${weekLabel(week)}`}
+        title={`${run.catch_up ? "Catch-up for the week" : "Week"} of ${weekLabel(week)}`}
         description={`Run ${formatDateTime(run.created_at)}, ${run.profiles?.full_name ? `by ${run.profiles.full_name}` : "on schedule"}.`}
         actions={
           <Button asChild variant="outline">
@@ -112,9 +112,12 @@ export default async function PayRunPage({
             {/* "Done" only once every invoice has gone (Audit 05). */}
             {unfinished === 0
               ? "Done. Each invoice has been emailed to the business's accounts email."
-              : "The week is saved."}{" "}
-            Download the payroll file for the payroll provider&apos;s timesheet
-            import.
+              : run.catch_up
+                ? "The catch-up is saved."
+                : "The week is saved."}{" "}
+            {run.catch_up
+              ? "Download its payroll file, and pay it as an extra pay in the payroll provider."
+              : "Download the payroll file for the payroll provider's timesheet import."}
           </AlertDescription>
         </Alert>
       ) : null}

@@ -1,5 +1,7 @@
+import { formatInTimeZone } from "date-fns-tz";
+
 import { getPayrollExporter } from "@/adapters/payroll";
-import { formatCalendarDate } from "@/lib/format";
+import { formatCalendarDate, TIME_ZONE } from "@/lib/format";
 import { payrollLines } from "@/lib/pay-runs";
 import { allRows } from "@/lib/supabase/all-rows";
 import { createClient } from "@/lib/supabase/server";
@@ -24,7 +26,7 @@ export async function GET(
   if (!user) return new Response("Sign in first.", { status: 401 });
   const { data: run } = await supabase
     .from("pay_runs")
-    .select("period_start, period_end, line_count")
+    .select("period_start, period_end, line_count, catch_up, created_at")
     .eq("id", id)
     .maybeSingle();
   if (!run) return new Response("No such pay run.", { status: 404 });
@@ -46,6 +48,7 @@ export async function GET(
   }
   const logged = await logAccess("export_payroll", "pay_runs", id, null, {
     week: `${formatCalendarDate(run.period_start)} to ${formatCalendarDate(run.period_end)}`,
+    ...(run.catch_up ? { run: "catch-up" } : {}),
   });
   if (!logged) {
     return new Response(
@@ -59,9 +62,10 @@ export async function GET(
       a.date.localeCompare(b.date) ||
       a.start.localeCompare(b.start),
   );
+  // A catch-up's file is named apart from the week's (Audit 05).
   const file = getPayrollExporter().export(
     lines,
-    `${run.period_start}_${run.period_end}`,
+    `${run.period_start}_${run.period_end}${run.catch_up ? `_catch-up-${formatInTimeZone(new Date(run.created_at), TIME_ZONE, "yyyy-MM-dd-HHmm")}` : ""}`,
   );
   return new Response(file.body, {
     headers: {

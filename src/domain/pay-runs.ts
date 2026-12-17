@@ -72,6 +72,15 @@ export function isRunDay(today: string, runDay: Weekday): boolean {
   return WEEKDAYS[dayOfWeek(today)] === runDay;
 }
 
+/**
+ * When a week's pay is due: its run day the week after, when the rest of
+ * its pay goes. A catch-up run's workers are paid by then, or straight
+ * away once it's passed (Audit 05).
+ */
+export function paydayOf(week: Week, runDay: Weekday): string {
+  return addDays(week.end, 1 + WEEKDAYS.indexOf(runDay));
+}
+
 /** Midnight at the end of the week's Sunday, local time. */
 export function weekEndsAt(week: Week, timeZone: string): Date {
   return fromZonedTime(`${addDays(week.end, 1)}T00:00:00`, timeZone);

@@ -5,11 +5,18 @@ import {
   isRunDay,
   lastFullWeek,
   MAX_INVOICE_REMINDERS,
+  paydayOf,
   reminderDue,
   UNFINISHED_INVOICES,
+  weekEndsAt,
   type Week,
 } from "@/domain/pay-runs";
-import { formatCalendarDate, formatCents, sydneyDateKey } from "@/lib/format";
+import {
+  formatCalendarDate,
+  formatCents,
+  sydneyDateKey,
+  TIME_ZONE,
+} from "@/lib/format";
 import { renderInvoicePdf, type InvoicePdfData } from "@/lib/invoice-pdf";
 import { invoicePartsFrom, weekLabel } from "@/lib/pay-run-format";
 import {
@@ -50,11 +57,17 @@ function missingInvoiceDetails(settings: SettingsValues): string[] {
 
 export type PayRunPreview = {
   week: Week;
-  /** The week's run, if it's been done (or a later one has). */
-  run: { id: string; periodStart: string } | null;
-  plan: PayRunPlan | null;
+  /** The week's own run, once it's been done. */
+  run: { id: string } | null;
+  /**
+   * What the week's run would pay and bill, or once it's been run, what a
+   * catch-up would: what's become payable since (Audit 05).
+   */
+  plan: PayRunPlan;
   /** The plan's planFingerprint(), for issuing just what was checked. */
-  fingerprint: string | null;
+  fingerprint: string;
+  /** When the week's pay is due (paydayOf()). */
+  payday: string;
   missingDetails: string[];
 };
 
@@ -66,58 +79,93 @@ async function costWaitingHours() {
   }
 }
 
-/** The run due now: the last full week, and what it would pay and bill. */
+/**
+ * The run due now: the last full week, and what it would pay and bill. Once
+ * it's been run, what's become payable since (held hours settled, hours
+ * approved late) is a catch-up for the same week, paid straight away rather
+ * than with the next week's (Audit 05). Runs are only ever of the last full
+ * week, so no later week has been run.
+ */
 export async function previewPayRun(): Promise<PayRunPreview> {
   const admin = createAdminClient();
   const settings = await getAllSettings();
   const today = sydneyDateKey(new Date());
   const week = lastFullWeek(today);
-  const { data: latest, error } = await admin
+  const { data: run, error } = await admin
     .from("pay_runs")
-    .select("id, period_start")
-    .order("period_start", { ascending: false })
-    .limit(1)
+    .select("id")
+    .eq("period_start", week.start)
+    .eq("catch_up", false)
     .maybeSingle();
   if (error) throw new Error(`Couldn't load pay runs: ${error.message}`);
-  const missingDetails = missingInvoiceDetails(settings);
-  if (latest && latest.period_start >= week.start) {
-    return {
-      week,
-      run: { id: latest.id, periodStart: latest.period_start },
-      plan: null,
-      fingerprint: null,
-      missingDetails,
-    };
-  }
   await costWaitingHours();
   await costTimesheets(await owedTimesheetIdsWith(admin, week));
   const plan = await planPayRunWith(admin, week, settings, today);
   return {
     week,
-    run: null,
+    run,
     plan,
     fingerprint: planFingerprint(plan),
-    missingDetails,
+    payday: paydayOf(week, settings.weekly_run_day),
+    missingDetails: missingInvoiceDetails(settings),
   };
+}
+
+/**
+ * How many bookings a catch-up would pay now: what's become payable since
+ * the last full week was run (Audit 05). None before it's run, as the
+ * week's own run pays them.
+ */
+export async function catchUpWaiting(): Promise<number> {
+  const admin = createAdminClient();
+  const week = lastFullWeek(sydneyDateKey(new Date()));
+  const { data: run, error } = await admin
+    .from("pay_runs")
+    .select("id")
+    .eq("period_start", week.start)
+    .eq("catch_up", false)
+    .maybeSingle();
+  if (error) throw new Error(`Couldn't load pay runs: ${error.message}`);
+  if (!run) return 0;
+  const { count, error: owedError } = await admin.rpc(
+    "pay_run_candidates",
+    { p_until: weekEndsAt(week, TIME_ZONE).toISOString() },
+    { count: "exact", head: true },
+  );
+  if (owedError) throw new Error(`Couldn't count pay: ${owedError.message}`);
+  return count ?? 0;
 }
 
 /** A reason the run can't go ahead, worded for the admin. */
 export class PayRunProblem extends Error {}
 
 /**
- * Runs the last full week: saves the lines and invoices, then makes each
- * invoice's PDF and emails it. `runBy` is the admin, with the fingerprint
- * of the plan they checked (`checked`), or null when the scheduler runs it.
+ * Runs the last full week, or once it's been run, a catch-up of what's
+ * become payable since (`catchUp`; Audit 05): saves the lines and
+ * invoices, then makes each invoice's PDF and emails it. `runBy` is the
+ * admin, with the fingerprint of the plan they checked (`checked`), or null
+ * when the scheduler runs the week.
  */
-export async function runPayRun(runBy: string | null, checked?: string) {
+export async function runPayRun(
+  runBy: string | null,
+  checked?: string,
+  catchUp = false,
+) {
   const preview = await previewPayRun();
-  if (preview.run) throw new PayRunProblem("That week has already been run.");
+  if (preview.run && !catchUp) {
+    throw new PayRunProblem("That week has already been run.");
+  }
+  if (!preview.run && catchUp) {
+    throw new PayRunProblem(
+      "That week hasn't been run yet. Reload the page to see it.",
+    );
+  }
   if (preview.missingDetails.length > 0) {
     throw new PayRunProblem(
       `Add ${preview.missingDetails.join(", ")} in Settings first.`,
     );
   }
-  const plan = preview.plan!;
+  const plan = preview.plan;
   if (plan.lines.length === 0) {
     throw new PayRunProblem("There's nothing to pay or invoice for that week.");
   }
@@ -128,7 +176,7 @@ export async function runPayRun(runBy: string | null, checked?: string) {
   }
   let runId: string;
   try {
-    runId = await savePayRunWith(createAdminClient(), plan, runBy);
+    runId = await savePayRunWith(createAdminClient(), plan, runBy, catchUp);
   } catch (error) {
     throw new PayRunProblem(
       error instanceof Error ? error.message : "The run couldn't be saved.",
@@ -164,9 +212,11 @@ async function tellHeldPay(week: Week, plan: PayRunPlan) {
 /**
  * The scheduled run (cron job "pay-run"): on the run day (a setting), tells
  * our team the last full week is ready to check and issue (owner,
- * 14/11/2026), or runs it straight away if `pay_run_automatic` is on, and
- * says when hours can't be paid yet (tellHeldPay()). The morning job
- * finishes any invoice an attempt couldn't make or send (finishInvoices()).
+ * 14/11/2026), or runs it straight away if `pay_run_automatic` is on. It
+ * says when hours can't be paid yet (tellHeldPay()), and when the week was
+ * run early, what a catch-up would pay (Audit 05); catch-ups are always
+ * checked and issued by an admin. The morning job finishes any invoice an
+ * attempt couldn't make or send (finishInvoices()).
  */
 export async function scheduledPayRun() {
   const settings = await getAllSettings();
@@ -174,30 +224,34 @@ export async function scheduledPayRun() {
     return { skipped: "Not the run day" };
   }
   const preview = await previewPayRun();
-  if (preview.run) return { skipped: "Already run" };
+  const { week, plan } = preview;
+  await tellHeldPay(week, plan);
+  const ready = {
+    week: weekLabel(week),
+    invoices: String(plan.invoices.length),
+    total: formatCents(
+      plan.invoices.reduce((sum, invoice) => sum + invoice.total_cents, 0),
+    ),
+  };
+  if (preview.run) {
+    if (plan.lines.length > 0) {
+      await notifyAdmins(
+        "admin_pay_catch_up",
+        { ...ready, payday: formatCalendarDate(preview.payday) },
+        { url: "/admin/pay-runs", dedupeKey: `pay_catch_up:${week.start}` },
+      );
+    }
+    return { skipped: "Already run" };
+  }
   if (preview.missingDetails.length > 0) {
     return { skipped: `Missing ${preview.missingDetails.join(", ")}` };
   }
-  if (preview.plan) await tellHeldPay(preview.week, preview.plan);
-  if (!preview.plan || preview.plan.lines.length === 0) {
-    return { skipped: "Nothing to pay" };
-  }
+  if (plan.lines.length === 0) return { skipped: "Nothing to pay" };
   if (!settings.pay_run_automatic) {
-    const { invoices } = preview.plan;
-    await notifyAdmins(
-      "admin_pay_run_ready",
-      {
-        week: weekLabel(preview.week),
-        invoices: String(invoices.length),
-        total: formatCents(
-          invoices.reduce((sum, invoice) => sum + invoice.total_cents, 0),
-        ),
-      },
-      {
-        url: "/admin/pay-runs",
-        dedupeKey: `pay_run_ready:${preview.week.start}`,
-      },
-    );
+    await notifyAdmins("admin_pay_run_ready", ready, {
+      url: "/admin/pay-runs",
+      dedupeKey: `pay_run_ready:${week.start}`,
+    });
     return { skipped: "Waiting for an admin to check and issue it" };
   }
   return runPayRun(null);

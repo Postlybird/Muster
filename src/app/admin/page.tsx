@@ -22,6 +22,7 @@ import {
 } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
 import { cn } from "@/lib/utils";
+import { catchUpWaiting } from "@/server/pay-runs";
 import { getAllSettings } from "@/server/settings";
 import { loadVerificationQueue } from "@/server/verification";
 
@@ -82,6 +83,7 @@ export default async function AdminDashboardPage() {
     { count: unsent },
     verification,
     idFiles,
+    catchUp,
   ] = await Promise.all([
     getAllSettings(),
     supabase
@@ -141,6 +143,7 @@ export default async function AdminDashboardPage() {
       ),
     loadVerificationQueue(),
     supabase.rpc("admin_id_files_waiting").single(),
+    catchUpWaiting(),
   ]);
   const unfilled = (board.data ?? []).filter((shift) =>
     needsAttention({ ...shift, startsAt: new Date(shift.starts_at) }, now),
@@ -159,6 +162,15 @@ export default async function AdminDashboardPage() {
       count: payRunToCheck ? 1 : 0,
       description:
         "Last week's invoices and payroll file wait for you to check and issue.",
+      href: "/admin/pay-runs",
+      urgent: true,
+    },
+    {
+      // Pay that became payable after last week's run (Audit 05).
+      title: "Catch-up pay to issue",
+      count: catchUp,
+      description:
+        "Bookings from last week that could be paid only after it was run.",
       href: "/admin/pay-runs",
       urgent: true,
     },

@@ -5,7 +5,9 @@ import { expect, test } from "@playwright/test";
 import {
   addDays,
   lastFullWeek,
+  paydayOf,
   UNFINISHED_INVOICES,
+  type Weekday,
 } from "../src/domain/pay-runs";
 import { salesPeriodOf } from "../src/domain/sales";
 import {
@@ -18,6 +20,7 @@ import { weekLabel } from "../src/lib/pay-run-format";
 import {
   bookTestWorker,
   expectAccessible,
+  pageLoaded,
   postTestJob,
   releaseTestJob,
   serviceClient,
@@ -397,6 +400,160 @@ test("on the run day, our team hears about pay that can't go yet, and the page s
       .from("timesheets")
       .update({ status: "rejected" })
       .eq("assignment_id", monday.bookingId);
+  }
+});
+
+test("hours that become payable after the week is run are paid in a catch-up, straight away (Audit 05)", async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(240_000);
+  const week = runWeek();
+  const service = serviceClient();
+  const runDayJob = async () => {
+    await asRunDay(async () => {
+      const response = await request.get("/api/cron/pay-run", {
+        headers: { Authorization: `Bearer ${process.env.CRON_SECRET}` },
+      });
+      expect(response.status()).toBe(200);
+    });
+  };
+  const toldOf = async (template: string, key: string) => {
+    const { data } = await service
+      .from("notifications")
+      .select("id")
+      .eq("template", template)
+      .like("dedupe_key", `${key}:%`);
+    return data!.length;
+  };
+  // Hannah's Monday hours are queried, so Hannah's approved Wednesday
+  // hours wait for them (owner, 15/12/2026). Fatima's can go.
+  const monday = await hoursLastWeek("Hannah Schmidt", {
+    day: 0,
+    status: "disputed",
+  });
+  await hoursLastWeek("Hannah Schmidt");
+  await hoursLastWeek("Fatima Al-Sayed");
+  const held = `pay_held:${week.start}`;
+  const catchUp = `pay_catch_up:${week.start}`;
+  await service.from("notifications").delete().like("dedupe_key", `${held}:%`);
+  await service
+    .from("notifications")
+    .delete()
+    .like("dedupe_key", `${catchUp}:%`);
+  try {
+    // The week is run early, before the run day.
+    await signInAsDemo(page, "Alex Morgan");
+    await page.goto("/admin/pay-runs");
+    await page
+      .getByRole("button", { name: "Issue invoices and payroll file" })
+      .click();
+    await page.getByRole("button", { name: "Issue them" }).click();
+    await expect(
+      page.getByText(/^Done\. Each invoice has been emailed/),
+    ).toBeVisible({ timeout: 30_000 });
+
+    // Once it's run, the page still says what couldn't be paid, and the
+    // run day's email about it still goes.
+    await page.goto("/admin/pay-runs");
+    await expect(page.getByText("This week has been run.")).toBeVisible();
+    await expect(
+      page.getByText(
+        /approved timesheets? waits? for the hours of a shift the same worker booked earlier that week/,
+      ),
+    ).toBeVisible();
+    await runDayJob();
+    expect(await toldOf("admin_pay_held", held)).toBeGreaterThan(0);
+    expect(await toldOf("admin_pay_catch_up", catchUp)).toBe(0);
+
+    // Our team settles the query: the Monday hours stand, so both shifts
+    // can be paid, and the dashboard asks for a catch-up.
+    await service
+      .from("timesheets")
+      .update({ status: "approved", approved_at: new Date().toISOString() })
+      .eq("assignment_id", monday.bookingId);
+    await page.goto("/admin");
+    const card = page.getByRole("link", { name: /Catch-up pay to issue/ });
+    await expect(card.getByText("2", { exact: true })).toBeVisible();
+    await expect(card).toContainText("Needs action");
+    await runDayJob();
+    expect(await toldOf("admin_pay_catch_up", catchUp)).toBeGreaterThan(0);
+    await card.click();
+    await expect(page).toHaveURL(/\/admin\/pay-runs$/);
+
+    // Paid by the week's run day, or straight away once it's passed.
+    const { data: runDay } = await service
+      .from("settings")
+      .select("value")
+      .eq("key", "weekly_run_day")
+      .single();
+    const day = runDay!.value as Weekday;
+    const payday = paydayOf(week, day);
+    const due = `${day[0]!.toUpperCase()}${day.slice(1)} ${formatCalendarDate(payday)}`;
+    await expect(page.getByRole("heading", { name: "Catch-up" })).toBeVisible();
+    await expect(
+      page.getByText(
+        payday < sydneyDateKey(new Date())
+          ? `Their pay was due on ${due}, the week's run day: issue them and pay them straight away.`
+          : `Pay them by ${due}, the week's run day.`,
+      ),
+    ).toBeVisible();
+    await page.getByText(/^Westside Cleaning: 2 lines,/).click();
+    await expect(
+      page.getByRole("listitem").filter({ hasText: "Hannah Schmidt" }),
+    ).toHaveCount(2);
+    await expectAccessible(page);
+    await page
+      .getByRole("button", { name: "Issue catch-up invoices and payroll file" })
+      .click();
+    await page.getByRole("button", { name: "Issue them" }).click();
+    await expect(
+      page.getByRole("heading", {
+        name: `Catch-up for the week of ${weekLabel(week)}`,
+      }),
+    ).toBeVisible({ timeout: 30_000 });
+    await expect(
+      page.getByText(
+        /^Done\. Each invoice has been emailed.* Download its payroll file, and pay it as an extra pay/,
+      ),
+    ).toBeVisible();
+    await expectAccessible(page);
+
+    // Its own payroll file: Hannah's two shifts, and not Fatima's, which
+    // the week's run paid.
+    const [csv] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByRole("link", { name: /Payroll file/ }).click(),
+    ]);
+    expect(csv.suggestedFilename()).toMatch(
+      new RegExp(
+        `^timesheets-${week.start}_${week.end}_catch-up-\\d{4}-\\d{2}-\\d{2}-\\d{4}\\.csv$`,
+      ),
+    );
+    const payroll = readFileSync((await csv.path())!, "utf8");
+    for (const date of [week.start, addDays(week.start, 2)]) {
+      expect(payroll).toContain(
+        `"Schmidt, Hannah",${formatCalendarDate(date)},10:00,14:00,0,`,
+      );
+    }
+    expect(payroll).not.toContain("Al-Sayed");
+
+    // Both runs are listed, and nothing's left to pay.
+    await page.goto("/admin/pay-runs");
+    await expect(
+      page.getByRole("link", { name: `${weekLabel(week)}, catch-up` }),
+    ).toBeVisible();
+    await pageLoaded(page);
+    await expect(page.getByRole("heading", { name: "Catch-up" })).toHaveCount(
+      0,
+    );
+  } finally {
+    // Settled, so later runs aren't held up by them.
+    await service
+      .from("timesheets")
+      .update({ status: "rejected" })
+      .eq("assignment_id", monday.bookingId)
+      .eq("status", "disputed");
   }
 });
 

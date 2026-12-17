@@ -12,15 +12,19 @@ function plural(count: number, word: string): string {
 }
 
 /**
- * Runs the last full week (brief §4.8): saves the payroll lines and
- * invoices, then makes and emails each invoice, as long as they're what
- * the admin checked (`checked`, the plan's fingerprint).
+ * Runs the last full week (brief §4.8), or once it's been run, a catch-up
+ * of what's become payable since (`catchUp`; Audit 05): saves the payroll
+ * lines and invoices, then makes and emails each invoice, as long as
+ * they're what the admin checked (`checked`, the plan's fingerprint).
  */
-export async function runPay(checked: string): Promise<ActionState> {
+export async function runPay(
+  checked: string,
+  catchUp: boolean,
+): Promise<ActionState> {
   const user = await requireAdmin();
   let runId: string;
   try {
-    ({ runId } = await runPayRun(user.id, checked));
+    ({ runId } = await runPayRun(user.id, checked, catchUp));
   } catch (error) {
     if (error instanceof PayRunProblem) return failure(error.message);
     console.error("The pay run failed", error);
