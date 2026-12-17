@@ -13,7 +13,9 @@ type Kind = "day_before" | "soon";
 /**
  * Reminds booked workers about their shifts (brief §4.4): the day before,
  * and two hours before. Each booking is claimed before it's sent, so two
- * runs at once never send the same reminder twice.
+ * runs at once never send the same reminder twice. A reminder that
+ * couldn't be saved gives its claim back, so the next run (every 10
+ * minutes) tries again, and its key stops a second copy (Audit 05).
  */
 export async function sendReminders(now = new Date()) {
   return {
@@ -53,11 +55,11 @@ async function remind(kind: Kind, now: Date): Promise<number> {
     .select(
       "id, shift_id, workers(profile_id), shifts(starts_at, job_id, jobs(report_to_name, report_to_phone, categories(name), businesses(trading_name, legal_name), sites(address_line1, suburb, state, report_to_name, report_to_phone)))",
     );
-  await Promise.all(
-    (claimed ?? []).map((booking) => {
+  const saved = await Promise.all(
+    (claimed ?? []).map(async (booking) => {
       const shift = booking.shifts;
       const job = shift?.jobs;
-      if (!shift || !job || !booking.workers) return null;
+      if (!shift || !job || !booking.workers) return false;
       const site = job.sites;
       // The site's local time.
       const timeZone = zoneOf(site?.state);
@@ -83,13 +85,34 @@ async function remind(kind: Kind, now: Date): Promise<number> {
           ? `Report to ${reportTo}${reportPhone ? ` on ${formatAuPhone(reportPhone)}` : ""}.`
           : "",
       };
-      return notify(
-        kind === "day_before" ? "reminder_day_before" : "reminder_soon",
-        booking.workers.profile_id,
-        values,
-        { url: `/worker/shifts/${shift.job_id}`, shiftIds: [booking.shift_id] },
-      );
+      const template =
+        kind === "day_before" ? "reminder_day_before" : "reminder_soon";
+      if (
+        await notify(template, booking.workers.profile_id, values, {
+          url: `/worker/shifts/${shift.job_id}`,
+          shiftIds: [booking.shift_id],
+          dedupeKey: `${template}:${booking.id}`,
+        })
+      ) {
+        return true;
+      }
+      const { error: released } = await admin
+        .from("assignments")
+        .update(
+          kind === "day_before"
+            ? { reminded_day_before_at: null }
+            : { reminded_soon_at: null },
+        )
+        .eq("id", booking.id)
+        .eq(column, now.toISOString());
+      if (released) {
+        console.error(
+          `Couldn't free reminder ${booking.id} to try again`,
+          released,
+        );
+      }
+      return false;
     }),
   );
-  return claimed?.length ?? 0;
+  return saved.filter(Boolean).length;
 }

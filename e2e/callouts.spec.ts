@@ -228,6 +228,83 @@ test("a call-out nobody takes in 20 minutes alerts the business and our team", a
   ).toBeVisible();
 });
 
+test("a call-out offer that couldn't be saved goes out at the next check (Audit 05)", async ({
+  request,
+}) => {
+  test.setTimeout(90_000);
+  await liamTakesCallouts();
+  const service = serviceClient();
+  const { data: liam } = await service
+    .from("profiles")
+    .select("id")
+    .eq("email", LIAM_EMAIL)
+    .single();
+  const { data: worker } = await service
+    .from("workers")
+    .select("id")
+    .eq("profile_id", liam!.id)
+    .single();
+  const workerId = worker!.id;
+  // Two call-outs whose offers were never saved, as when the database was
+  // busy. Liam applied for the first before it became one, so he knows
+  // about it already.
+  const jobs: { jobId: string; shiftId: string }[] = [];
+  for (const _ of [1, 2]) {
+    const job = await postTestJob({
+      business: "Harbour Restoration",
+      site: "Granville flood job",
+      category: "Restoration technician",
+      fillMode: "auto",
+    });
+    posted.push(job.jobId);
+    await moveShift(job.shiftId, 40 + Math.random() * 6);
+    await service
+      .from("jobs")
+      .update({
+        type: "urgent",
+        callout_started_at: new Date().toISOString(),
+        callout_alerted_at: null,
+      })
+      .eq("id", job.jobId);
+    jobs.push(job);
+  }
+  const [applied, missed] = jobs as [(typeof jobs)[0], (typeof jobs)[0]];
+  await service.from("applications").insert({
+    shift_id: applied.shiftId,
+    worker_id: workerId,
+    status: "withdrawn",
+  });
+  const offersOf = async (shiftId: string) => {
+    const { data } = await service
+      .from("notifications")
+      .select("id")
+      .eq("template", "urgent_offer")
+      .eq("profile_id", liam!.id)
+      .contains("shift_ids", [shiftId]);
+    return data ?? [];
+  };
+  expect(await offersOf(missed.shiftId)).toHaveLength(0);
+
+  // Checked twice, as the job runs every five minutes.
+  for (const _ of [1, 2]) {
+    const response = await request.get("/api/cron/callouts", {
+      headers: { Authorization: `Bearer ${process.env.CRON_SECRET}` },
+    });
+    expect(response.status()).toBe(200);
+  }
+
+  // He's offered the one he missed once, and marked told.
+  expect(await offersOf(missed.shiftId)).toHaveLength(1);
+  expect(await offersOf(applied.shiftId)).toHaveLength(0);
+  const { data: match } = await service
+    .from("shift_matches")
+    .select("notified_at")
+    .eq("shift_id", missed.shiftId)
+    .eq("worker_id", workerId)
+    .single();
+  expect(match?.notified_at).toEqual(expect.any(String));
+});
+
 test("a business starts a call-out from its dashboard, from its latest job", async ({
   page,
 }) => {

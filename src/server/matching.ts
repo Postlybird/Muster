@@ -9,27 +9,35 @@ import { getAllSettings } from "./settings";
 
 /**
  * Tells the workers who opted in about urgent call-outs (brief §4.3, §5):
- * one message per worker, for their first offered shift.
+ * one message per worker, for their first offered shift. Each is marked
+ * told about the shifts offered only once the message is saved, so one
+ * that couldn't be is offered again by the call-out job (Audit 05); the
+ * message's key stops a second copy. Returns how many were told.
  */
-async function notifyUrgentOffers(offers: UrgentOffer[]) {
-  const first = new Map<string, string>();
+async function notifyUrgentOffers(offers: UrgentOffer[]): Promise<number> {
+  const byWorker = new Map<string, { profileId: string; shiftIds: string[] }>();
   for (const offer of offers) {
-    if (!first.has(offer.profileId)) first.set(offer.profileId, offer.shiftId);
+    const worker = byWorker.get(offer.workerId) ?? {
+      profileId: offer.profileId,
+      shiftIds: [],
+    };
+    worker.shiftIds.push(offer.shiftId);
+    byWorker.set(offer.workerId, worker);
   }
-  if (first.size === 0) return;
+  if (byWorker.size === 0) return 0;
   const admin = createAdminClient();
   const { data: shifts } = await admin
     .from("shifts")
     .select(
       "id, job_id, starts_at, jobs(fill_mode, categories(name), sites(suburb, state)), shift_pay(estimate_cents)",
     )
-    .in("id", [...new Set(first.values())]);
-  await Promise.all(
-    [...first].map(([profileId, shiftId]) => {
-      const shift = shifts?.find((s) => s.id === shiftId);
-      if (!shift) return null;
+    .in("id", [...new Set([...byWorker.values()].map((w) => w.shiftIds[0]!))]);
+  const told = await Promise.all(
+    [...byWorker].map(async ([workerId, { profileId, shiftIds }]) => {
+      const shift = shifts?.find((s) => s.id === shiftIds[0]);
+      if (!shift) return false;
       const timeZone = zoneOf(shift.jobs?.sites?.state);
-      return notify(
+      const saved = await notify(
         "urgent_offer",
         profileId,
         {
@@ -48,8 +56,20 @@ async function notifyUrgentOffers(offers: UrgentOffer[]) {
           shiftIds: [shift.id],
         },
       );
+      if (!saved) return false;
+      const { error } = await admin
+        .from("shift_matches")
+        .update({ notified_at: new Date().toISOString() })
+        .eq("worker_id", workerId)
+        .in("shift_id", shiftIds)
+        .is("notified_at", null);
+      if (error) {
+        console.error(`Couldn't mark worker ${workerId} told`, error);
+      }
+      return true;
     }),
   );
+  return told.filter(Boolean).length;
 }
 
 /**
@@ -67,6 +87,38 @@ export async function matchPostedJob(jobId: string) {
   } catch (error) {
     console.error("Couldn't match workers to a job", error);
   }
+}
+
+/**
+ * Matches each open call-out again and offers it to the workers who could
+ * take it and haven't been told (Audit 05): anyone whose offer couldn't be
+ * saved, and anyone free and qualified since, like a worker who has just
+ * said they're available now. The call-out job runs it every five minutes.
+ * Returns how many workers were told.
+ */
+export async function offerOpenCallouts(now = new Date()): Promise<number> {
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("jobs")
+    .select("id, shifts!inner(id)")
+    .eq("type", "urgent")
+    .eq("status", "posted")
+    .eq("shifts.status", "open")
+    .gt("shifts.starts_at", now.toISOString());
+  if (error) throw new Error(`Couldn't find open call-outs: ${error.message}`);
+  if (!data?.length) return 0;
+  const settings = await getAllSettings();
+  let told = 0;
+  for (const job of data) {
+    try {
+      told += await notifyUrgentOffers(
+        await matchJob(admin, job.id, settings, { now }),
+      );
+    } catch (error) {
+      console.error(`Couldn't offer call-out ${job.id} again`, error);
+    }
+  }
+  return told;
 }
 
 /**

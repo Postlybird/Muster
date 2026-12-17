@@ -179,7 +179,16 @@ test("a worker can turn reminders off, and still sees them in the app", async ({
   const { email } = await personCalled(name);
   await signInAsDemo(page, name);
   await page.goto("/worker/settings");
-  await page.getByLabel(/Shift reminders/).click();
+  // A tap before the page is ready does nothing, so tap until it's off.
+  const reminders = page.getByRole("switch", { name: /Shift reminders/ });
+  await expect(async () => {
+    if ((await reminders.getAttribute("aria-checked")) === "true") {
+      await reminders.click();
+    }
+    await expect(reminders).toHaveAttribute("aria-checked", "false", {
+      timeout: 1_000,
+    });
+  }).toPass();
   await page.getByRole("button", { name: "Save" }).click();
   await expect(
     page.getByText("Saved. We'll send you what you've chosen."),

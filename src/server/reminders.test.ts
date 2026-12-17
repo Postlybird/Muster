@@ -4,24 +4,35 @@ import { sendReminders } from "./reminders";
 
 // A stand-in for the database: each query answers with what the test set
 // for "assignments.select", or "assignments.update.<kind>" when claiming.
+// Giving a claim back is "assignments.release.<kind>". Every update is kept,
+// with its filters, in `updates`.
 type Answer = { data?: unknown; error?: unknown };
-const { answers, notify } = vi.hoisted(() => ({
+type Update = { values: Record<string, unknown>; filters: unknown[][] };
+const { answers, notify, updates } = vi.hoisted(() => ({
   answers: new Map<string, Answer>(),
   notify: vi.fn(),
+  updates: [] as Update[],
 }));
 
 function table(name: string) {
   let query = "";
+  const filters: unknown[][] = [];
   const chain = {
     select: () => {
       query ||= `${name}.select`;
       return chain;
     },
     update: (values: Record<string, unknown>) => {
-      query = `${name}.update.${"reminded_soon_at" in values ? "soon" : "day_before"}`;
+      const kind = "reminded_soon_at" in values ? "soon" : "day_before";
+      const claim = Object.values(values)[0] !== null;
+      query = `${name}.${claim ? "update" : "release"}.${kind}`;
+      updates.push({ values, filters });
       return chain;
     },
-    eq: () => chain,
+    eq: (column: string, value: unknown) => {
+      filters.push([column, value]);
+      return chain;
+    },
     is: () => chain,
     gt: () => chain,
     lte: () => chain,
@@ -70,8 +81,16 @@ function dueSoon(startsAt: string) {
 
 beforeEach(() => {
   answers.clear();
+  updates.length = 0;
   notify.mockReset();
+  notify.mockResolvedValue(true);
 });
+
+const sent = {
+  url: "/worker/shifts/j1",
+  shiftIds: ["s1"],
+  dedupeKey: "reminder_soon:a1",
+};
 
 describe("the two-hour reminder", () => {
   it("says today for a shift later today", async () => {
@@ -81,7 +100,7 @@ describe("the two-hour reminder", () => {
       "reminder_soon",
       "p1",
       expect.objectContaining({ when: "today from 1:00 pm" }),
-      { url: "/worker/shifts/j1", shiftIds: ["s1"] },
+      sent,
     );
   });
 
@@ -92,7 +111,33 @@ describe("the two-hour reminder", () => {
       "reminder_soon",
       "p1",
       expect.objectContaining({ when: "on Thu 17 Dec from 1:30 am" }),
-      { url: "/worker/shifts/j1", shiftIds: ["s1"] },
+      sent,
     );
+  });
+});
+
+describe("a reminder that couldn't be saved (Audit 05)", () => {
+  const now = new Date("2026-12-16T00:00:00Z");
+
+  it("gives its claim back, so the next run tries again", async () => {
+    dueSoon("2026-12-16T02:00:00Z");
+    notify.mockResolvedValue(false);
+    expect(await sendReminders(now)).toEqual({ dayBefore: 0, soon: 0 });
+    expect(updates.at(-1)).toEqual({
+      values: { reminded_soon_at: null },
+      filters: [
+        ["id", "a1"],
+        ["reminded_soon_at", now.toISOString()],
+      ],
+    });
+  });
+
+  it("keeps the claim of one that was saved", async () => {
+    dueSoon("2026-12-16T02:00:00Z");
+    expect(await sendReminders(now)).toEqual({ dayBefore: 0, soon: 1 });
+    expect(updates.map((update) => update.values)).toEqual([
+      { reminded_day_before_at: now.toISOString() },
+      { reminded_soon_at: now.toISOString() },
+    ]);
   });
 });

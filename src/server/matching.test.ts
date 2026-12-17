@@ -1,0 +1,102 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { matchPostedJob } from "./matching";
+
+const { matchJob, notify, marked } = vi.hoisted(() => ({
+  matchJob: vi.fn(),
+  notify: vi.fn(),
+  marked: [] as { values: unknown; filters: unknown[][] }[],
+}));
+
+const SHIFTS = [
+  {
+    id: "s1",
+    job_id: "j1",
+    starts_at: "2026-12-18T19:00:00Z",
+    jobs: {
+      fill_mode: "auto",
+      categories: { name: "General labourer" },
+      sites: { suburb: "Manly", state: "NSW" },
+    },
+    shift_pay: { estimate_cents: 30_000 },
+  },
+];
+
+vi.mock("@/lib/supabase/admin", () => ({
+  createAdminClient: () => ({
+    from: (table: string) => {
+      if (table === "shifts") {
+        return {
+          select: () => ({ in: async () => ({ data: SHIFTS, error: null }) }),
+        };
+      }
+      // shift_matches: marking workers told.
+      return {
+        update: (values: unknown) => {
+          const call = { values, filters: [] as unknown[][] };
+          marked.push(call);
+          const chain = {
+            eq: (...args: unknown[]) => (call.filters.push(args), chain),
+            in: (...args: unknown[]) => (call.filters.push(args), chain),
+            is: async (...args: unknown[]) => {
+              call.filters.push(args);
+              return { error: null };
+            },
+          };
+          return chain;
+        },
+      };
+    },
+  }),
+}));
+vi.mock("@/lib/matching", () => ({ matchJob, matchWorker: vi.fn() }));
+vi.mock("./notifications", () => ({ notify }));
+vi.mock("./settings", () => ({ getAllSettings: async () => ({}) }));
+
+beforeEach(() => {
+  marked.length = 0;
+  matchJob.mockReset();
+  notify.mockReset();
+});
+
+describe("call-out offers (Audit 05)", () => {
+  it("sends one message per worker, then marks them told about every shift offered", async () => {
+    matchJob.mockResolvedValue([
+      { profileId: "p1", workerId: "w1", shiftId: "s1" },
+      { profileId: "p1", workerId: "w1", shiftId: "s2" },
+    ]);
+    notify.mockResolvedValue(true);
+    await matchPostedJob("j1");
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify).toHaveBeenCalledWith(
+      "urgent_offer",
+      "p1",
+      expect.objectContaining({ how: "First in gets it" }),
+      {
+        url: "/worker/shifts/j1",
+        dedupeKey: "urgent_offer:s1:p1",
+        shiftIds: ["s1"],
+      },
+    );
+    expect(marked).toEqual([
+      {
+        values: { notified_at: expect.any(String) },
+        filters: [
+          ["worker_id", "w1"],
+          ["shift_id", ["s1", "s2"]],
+          ["notified_at", null],
+        ],
+      },
+    ]);
+  });
+
+  it("leaves a worker untold when their message couldn't be saved, so it's offered again", async () => {
+    matchJob.mockResolvedValue([
+      { profileId: "p1", workerId: "w1", shiftId: "s1" },
+    ]);
+    notify.mockResolvedValue(false);
+    await matchPostedJob("j1");
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(marked).toEqual([]);
+  });
+});

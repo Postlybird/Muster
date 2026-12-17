@@ -76,7 +76,16 @@ type Candidate = Omit<WorkerFacts, "bookings" | "bookedHours"> & {
   weekly: { weekday: number; start: string; end: string }[];
 };
 
-export type UrgentOffer = { profileId: string; shiftId: string };
+/**
+ * A call-out to offer a worker. They're marked told (`notified_at`) only
+ * once the message is saved (src/server/matching.ts), so one that couldn't
+ * be is offered again by the call-out job (Audit 05).
+ */
+export type UrgentOffer = {
+  profileId: string;
+  workerId: string;
+  shiftId: string;
+};
 
 function minutesOf(time: string): number {
   const [hours = 0, minutes = 0] = time.split(":").map(Number);
@@ -364,9 +373,39 @@ async function savedMatches(client: Client, scope: Scope, now: Date) {
 }
 
 /**
+ * The shifts each worker has applied for or been booked on, whatever
+ * happened since, keyed "shift:worker": they know about those, so they're
+ * never offered them as call-outs.
+ */
+async function shiftsKnown(client: Client, scope: Scope, now: Date) {
+  const read = (table: "applications" | "assignments") =>
+    allRows(table, (from, to) => {
+      const query = client
+        .from(table)
+        .select("id, shift_id, worker_id, shifts!inner(starts_at)")
+        .order("id")
+        .range(from, to);
+      return "workerId" in scope
+        ? query
+            .eq("worker_id", scope.workerId)
+            .gt("shifts.starts_at", now.toISOString())
+        : query.in("shift_id", scope.shiftIds);
+    });
+  const [applications, assignments] = await Promise.all([
+    read("applications"),
+    read("assignments"),
+  ]);
+  return new Set(
+    [...applications, ...assignments].map(
+      (row) => `${row.shift_id}:${row.worker_id}`,
+    ),
+  );
+}
+
+/**
  * Works out and saves matches for some shifts and workers. Returns the
- * urgent offers to text (brief §5: urgent call-outs reach only workers who
- * opted in), which haven't been sent before.
+ * urgent offers to send (brief §5: urgent call-outs reach only workers who
+ * opted in), to workers not yet told about the shift.
  */
 async function saveMatches(
   client: Client,
@@ -386,7 +425,7 @@ async function saveMatches(
     .from("blocks")
     .select("business_id, worker_id")
     .is("archived_at", null);
-  const [[favourites, blocks], worked, existing] = await Promise.all([
+  const [[favourites, blocks], worked, existing, known] = await Promise.all([
     Promise.all(
       byWorker
         ? [
@@ -400,6 +439,7 @@ async function saveMatches(
     ),
     shiftsWorked(client, scope),
     savedMatches(client, scope, now),
+    notify ? shiftsKnown(client, scope, now) : new Set<string>(),
   ]);
   const failed = favourites.error ?? blocks.error;
   if (failed) throw new Error(`Couldn't load matches: ${failed.message}`);
@@ -413,9 +453,10 @@ async function saveMatches(
     set.add(block.worker_id);
     blockedBy.set(block.business_id, set);
   }
-  // When each worker was texted and first shown each shift. Rows saved
-  // together share their columns, so these are carried over rather than
-  // left out (which would clear them).
+  // When each worker was told about and first shown each shift. Rows saved
+  // together share their columns, so when they were first shown is carried
+  // over rather than left out (which would clear it). When they were told
+  // is never saved here: only once their message is (Audit 05).
   const previous = new Map(
     existing.map((m) => [key(m.shift_id, m.worker_id), m]),
   );
@@ -485,11 +526,16 @@ async function saveMatches(
         worker.urgentOptIn &&
         visibleFrom <= now &&
         !sentAt &&
+        !known.has(key(shift.shiftId, worker.id)) &&
         ((!!worker.availableNowUntil &&
           new Date(worker.availableNowUntil) > now) ||
           availableAtStart(worker.weekly, shift.weekday, shift.startMinute));
       if (tellNow) {
-        urgent.push({ profileId: worker.profileId, shiftId: shift.shiftId });
+        urgent.push({
+          profileId: worker.profileId,
+          workerId: worker.id,
+          shiftId: shift.shiftId,
+        });
       }
       rows.push({
         shift_id: shift.shiftId,
@@ -512,11 +558,6 @@ async function saveMatches(
         favourite: isFavourite,
         visible_from: visibleFrom.toISOString(),
         computed_at: now.toISOString(),
-        // Left alone when not texting, so a refresh can't undo a text sent
-        // at the same moment.
-        ...(notify
-          ? { notified_at: tellNow ? now.toISOString() : sentAt }
-          : {}),
       });
     }
   }
@@ -621,7 +662,7 @@ async function withBookedHours(
 }
 
 export type MatchOptions = {
-  /** Return urgent offers to text, and mark them sent. Off for demo data. */
+  /** Return the urgent offers to send. Off for demo data. */
   notify?: boolean;
   now?: Date;
 };

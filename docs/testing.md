@@ -190,6 +190,14 @@ the key that stops an invoice being emailed twice
   deleted is told why and asked for them again.
 - `e2e/delete-account.spec.ts`: a deleted account's files left behind go
   with the hourly job, and our team's dashboard shows them until then.
+- `src/server/matching.test.ts`: one call-out offer per worker, and a
+  worker is marked told only once their message is saved.
+- `src/server/callouts.test.ts`: the call-out job offers open call-outs
+  again before it alerts anyone, and still alerts if that fails.
+- `src/server/reminders.test.ts`: each reminder has a key, and one that
+  couldn't be saved is put back for the next run.
+- `e2e/callouts.spec.ts`: a call-out offer that was never saved goes out at
+  the next check, once, and not to a worker who applied for the shift.
 
 ## The Phase 1 acceptance run
 
