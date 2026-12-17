@@ -23,7 +23,9 @@ export function SignOutButton({ className }: { className?: string }) {
     const form = event.currentTarget;
     const devices = await turnOffThisDevice();
     const field = form.elements.namedItem("device");
-    if (field instanceof HTMLInputElement) field.value = JSON.stringify(devices);
+    if (field instanceof HTMLInputElement) {
+      field.value = JSON.stringify(devices);
+    }
     form.submit();
   }
 
