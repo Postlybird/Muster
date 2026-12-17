@@ -97,8 +97,9 @@ export async function issueCredit(
   if (!result.ok) {
     const { error } = result;
     if (error.code === "23514") {
+      // "That credit note has just been issued" is about the whole form.
       return failure(`${error.message}.`, {
-        amount: /credit|amount/i.test(error.message)
+        amount: /left to credit|amount/i.test(error.message)
           ? [error.message]
           : undefined,
         reason: /reason|why/i.test(error.message) ? [error.message] : undefined,

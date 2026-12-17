@@ -419,6 +419,36 @@ function invoiceValues(data: InvoicePdfData) {
 }
 
 /**
+ * What's left to pay on an invoice credited before its email could go, and
+ * the GST in it (Codex review), as overdue reminders ask for. Nothing when
+ * it hasn't been credited: the email gives the invoice's own figures.
+ */
+async function owedAfterCredits(
+  admin: Admin,
+  invoice: {
+    id: string;
+    gst_cents: number;
+    total_cents: number;
+    credited_cents: number;
+  },
+): Promise<{ total?: string; gst?: string }> {
+  if (invoice.credited_cents === 0) return {};
+  const { data: notes, error } = await admin
+    .from("credit_notes")
+    .select("gst_cents")
+    .eq("invoice_id", invoice.id);
+  if (error) throw new Error(`Couldn't load credit notes: ${error.message}`);
+  const creditedGst = (notes ?? []).reduce(
+    (sum, note) => sum + note.gst_cents,
+    0,
+  );
+  return {
+    total: formatCents(invoice.total_cents - invoice.credited_cents),
+    gst: formatCents(invoice.gst_cents - creditedGst),
+  };
+}
+
+/**
  * Makes and emails each invoice that hasn't been yet, as an attempt may
  * have stopped part way: a run's, or every run's for the morning job
  * (Audit 05). Only unpaid ones are emailed, as the email asks for payment.
@@ -430,7 +460,9 @@ export async function finishInvoices(runId?: string) {
   const invoices = await allRows("invoices", (from, to) => {
     const query = admin
       .from("invoices")
-      .select("id, status, pdf_path, emailed_at, businesses(accounts_email)")
+      .select(
+        "id, status, pdf_path, emailed_at, gst_cents, total_cents, credited_cents, businesses(accounts_email)",
+      )
       .or(UNFINISHED_INVOICES)
       .order("number")
       .range(from, to);
@@ -458,7 +490,11 @@ export async function finishInvoices(runId?: string) {
         async (idempotencyKey) => {
           const { pdf, data } =
             stored ?? (await storedInvoicePdf(admin, invoice.id, settings));
-          await emailTemplate("invoice", to, invoiceValues(data), {
+          const values = {
+            ...invoiceValues(data),
+            ...(await owedAfterCredits(admin, invoice)),
+          };
+          await emailTemplate("invoice", to, values, {
             url: `/business/invoices/${invoice.id}`,
             attachments: [
               {

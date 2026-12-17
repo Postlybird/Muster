@@ -572,7 +572,7 @@ export const TEMPLATES = {
     audience: "business",
     category: "bookings",
     label: "Call-out not taken yet",
-    when: "Nobody has accepted a call-out after a while (a setting: 20 minutes to start).",
+    when: "Nobody has accepted a call-out after a while (a setting: 20 minutes to start), or 10 minutes before it starts if that's sooner.",
     urgent: true,
     values: {
       work: "Restoration technician",
@@ -815,13 +815,13 @@ export const TEMPLATES = {
     audience: "admin",
     category: "checks",
     label: "Pay held up",
-    when: "The run day, when hours from the week or before can't be paid yet: they're queried, or wait for the same worker's earlier hours that week.",
+    when: "The run day, when hours from the week or before can't be paid yet: they're queried, or wait for the hours of another of the same worker's shifts.",
     values: {
       week: "Mon 3 Nov to Sun 9 Nov",
       timesheets: "2 timesheets",
     },
     title: "Pay held up: {{timesheets}} can't be paid yet",
-    body: "{{timesheets}} from the week of {{week}} or before can't be paid yet: they're queried, or they wait for the same worker's earlier hours that week, which decide what's overtime. Settle the queried hours in Queues, then pay them in Pay runs: with the week's run, or in a catch-up once it's been run. {{link}}",
+    body: "{{timesheets}} from the week of {{week}} or before can't be paid yet: they're queried, or they wait for the hours of another of the same worker's shifts (booked earlier that week, or the day before), which decide what's overtime or whether they had the rest between shifts. Settle the queried hours in Queues, then pay them in Pay runs: with the week's run, or in a catch-up once it's been run. {{link}}",
   }),
   admin_pay_catch_up: define({
     audience: "admin",
@@ -854,7 +854,7 @@ export const TEMPLATES = {
     audience: "admin",
     category: "bookings",
     label: "Call-out not taken",
-    when: "Nobody has accepted a call-out after a while (to every admin).",
+    when: "Nobody has accepted a call-out after a while, or 10 minutes before it starts if that's sooner (to every admin).",
     urgent: true,
     values: {
       business: "Harbour Restoration",

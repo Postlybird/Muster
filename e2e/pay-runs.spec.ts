@@ -388,7 +388,7 @@ test("on the run day, our team hears about pay that can't go yet, and the page s
     await page.goto("/admin/pay-runs");
     await expect(
       page.getByText(
-        /approved timesheets? waits? for the hours of a shift the same worker booked earlier that week/,
+        /approved timesheets? waits? for the hours of another of the same worker.s shifts: one booked earlier that week/,
       ),
     ).toBeVisible();
     await expect(
@@ -459,7 +459,7 @@ test("hours that become payable after the week is run are paid in a catch-up, st
     await expect(page.getByText("This week has been run.")).toBeVisible();
     await expect(
       page.getByText(
-        /approved timesheets? waits? for the hours of a shift the same worker booked earlier that week/,
+        /approved timesheets? waits? for the hours of another of the same worker.s shifts: one booked earlier that week/,
       ),
     ).toBeVisible();
     await runDayJob();
@@ -618,6 +618,23 @@ test("an invoice that couldn't be emailed is never called done, and goes the nex
     await expect(card).toContainText(String(count));
     await card.click();
     await expect(page).toHaveURL(run);
+
+    // Our team credits some of it before it's gone.
+    const { data: invoice } = await service
+      .from("invoices")
+      .select("id")
+      .eq("number", number)
+      .single();
+    await page.goto(`/admin/invoices/${invoice!.id}`);
+    await page.getByLabel("Amount to credit, including GST").fill("11.00");
+    await page.getByLabel("Reason").fill("Charged for a break that was taken.");
+    await page.getByRole("button", { name: "Issue credit note" }).click();
+    await expect(
+      page.getByText(
+        /^Credit note CN-\d+ for \$11\.00 issued\. It couldn't be emailed just now/,
+      ),
+    ).toBeVisible();
+    await page.goto(run);
   } finally {
     await service
       .from("businesses")
@@ -633,13 +650,26 @@ test("an invoice that couldn't be emailed is never called done, and goes the nex
   expect(response.status()).toBe(200);
   const { data: emails } = await service
     .from("dev_outbox")
-    .select("meta")
+    .select("body, meta")
     .eq("channel", "email")
     .eq("recipient", westside!.accounts_email!)
     .eq("subject", `Tax invoice ${number} from Shifta`)
     .gte("created_at", since);
   expect(emails).toHaveLength(1);
   expect(emails![0]!.meta).toMatchObject({ attachments: [`${number}.pdf`] });
+  // It asks for what's left after the credit (Codex review).
+  const { data: sent } = await service
+    .from("invoices")
+    .select("total_cents, gst_cents, credit_notes(gst_cents)")
+    .eq("number", number)
+    .single();
+  const creditedGst = sent!.credit_notes.reduce(
+    (sum, note) => sum + note.gst_cents,
+    0,
+  );
+  expect(emails![0]!.body).toContain(
+    `Amount due: ${formatCents(sent!.total_cents - 1_100)} (including GST of ${formatCents(sent!.gst_cents - creditedGst)}),`,
+  );
   await page.reload();
   await expect(page.getByRole("row").filter({ hasText: number })).toContainText(
     westside!.accounts_email!,
@@ -767,6 +797,19 @@ test("an admin credits an invoice, and the business gets the credit note", async
     page.getByText("Charged for a break that was taken."),
   ).toBeVisible();
   await expectAccessible(page);
+
+  // Issuing it again by mistake doesn't credit it twice (Codex review).
+  await amount.fill("11.00");
+  await page.getByLabel("Reason").fill("Charged for a break that was taken.");
+  await page.getByRole("button", { name: "Issue credit note" }).click();
+  await expect(
+    page.getByText("That credit note has just been issued."),
+  ).toBeVisible();
+  const { count: issuedNotes } = await service
+    .from("credit_notes")
+    .select("id", { count: "exact", head: true })
+    .eq("invoice_id", before!.id);
+  expect(issuedNotes).toBe(1);
 
   const [pdf] = await Promise.all([
     page.waitForEvent("download"),

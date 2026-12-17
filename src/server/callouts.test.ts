@@ -2,14 +2,19 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { checkCallouts } from "./callouts";
 
-const { flagged, reset, notifyCalloutUnfilled, offerOpenCallouts } = vi.hoisted(
-  () => ({
-    flagged: [] as { job_id: string; waited_minutes: number; reach: number }[],
-    reset: vi.fn(),
-    notifyCalloutUnfilled: vi.fn(),
-    offerOpenCallouts: vi.fn(),
-  }),
-);
+const {
+  flagged,
+  reset,
+  notifyCalloutUnfilled,
+  offerOpenCallouts,
+  priceUnpricedWork,
+} = vi.hoisted(() => ({
+  flagged: [] as { job_id: string; waited_minutes: number; reach: number }[],
+  reset: vi.fn(),
+  notifyCalloutUnfilled: vi.fn(),
+  offerOpenCallouts: vi.fn(),
+  priceUnpricedWork: vi.fn(),
+}));
 
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
@@ -25,13 +30,14 @@ vi.mock("@/lib/supabase/admin", () => ({
   }),
 }));
 vi.mock("./booking-notices", () => ({ notifyCalloutUnfilled }));
-vi.mock("./matching", () => ({ offerOpenCallouts }));
+vi.mock("./matching", () => ({ offerOpenCallouts, priceUnpricedWork }));
 
 beforeEach(() => {
   flagged.length = 0;
   reset.mockReset();
   notifyCalloutUnfilled.mockReset();
   offerOpenCallouts.mockReset().mockResolvedValue(0);
+  priceUnpricedWork.mockReset().mockResolvedValue(0);
 });
 
 describe("checkCallouts", () => {
@@ -43,7 +49,11 @@ describe("checkCallouts", () => {
     notifyCalloutUnfilled
       .mockResolvedValueOnce(true)
       .mockResolvedValueOnce(false);
-    expect(await checkCallouts()).toEqual({ offered: 0, flagged: 2 });
+    expect(await checkCallouts()).toEqual({
+      priced: 0,
+      offered: 0,
+      flagged: 2,
+    });
     expect(notifyCalloutUnfilled).toHaveBeenCalledWith("j1", 20, 4);
     expect(notifyCalloutUnfilled).toHaveBeenCalledWith("j2", 25, 0);
     expect(reset).toHaveBeenCalledTimes(1);
@@ -52,14 +62,34 @@ describe("checkCallouts", () => {
 
   it("offers open call-outs to anyone not yet told first (Audit 05)", async () => {
     offerOpenCallouts.mockResolvedValue(3);
-    expect(await checkCallouts()).toEqual({ offered: 3, flagged: 0 });
+    expect(await checkCallouts()).toEqual({
+      priced: 0,
+      offered: 3,
+      flagged: 0,
+    });
   });
 
   it("still flags call-outs when they couldn't be offered again", async () => {
     offerOpenCallouts.mockRejectedValue(new Error("down"));
     flagged.push({ job_id: "j1", waited_minutes: 20, reach: 1 });
     notifyCalloutUnfilled.mockResolvedValue(true);
-    expect(await checkCallouts()).toEqual({ offered: null, flagged: 1 });
+    expect(await checkCallouts()).toEqual({
+      priced: 0,
+      offered: null,
+      flagged: 1,
+    });
     expect(notifyCalloutUnfilled).toHaveBeenCalledWith("j1", 20, 1);
+  });
+
+  it("prices posted work matching missed, and goes on if it can't (Codex review)", async () => {
+    priceUnpricedWork.mockResolvedValue(2);
+    expect(await checkCallouts()).toMatchObject({ priced: 2 });
+    priceUnpricedWork.mockRejectedValue(new Error("down"));
+    offerOpenCallouts.mockResolvedValue(1);
+    expect(await checkCallouts()).toEqual({
+      priced: null,
+      offered: 1,
+      flagged: 0,
+    });
   });
 });

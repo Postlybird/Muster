@@ -107,7 +107,7 @@ select throws_ok(
 -- GST is the rounded GST on everything credited so far, less earlier notes'.
 select lives_ok(
   $$ select public.issue_credit_note('ce222222-0000-0000-0000-000000000002', 6, 'Rounding'),
-       public.issue_credit_note('ce222222-0000-0000-0000-000000000002', 6, 'Rounding'),
+       public.issue_credit_note('ce222222-0000-0000-0000-000000000002', 6, 'Rounding again'),
        public.issue_credit_note('ce222222-0000-0000-0000-000000000002', 10988, 'The rest') $$,
   'small credits, then the rest'
 );

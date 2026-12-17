@@ -81,7 +81,8 @@ export type PayRunPlan = {
   queried: number;
   /**
    * Approved hours held back while the worker's hours from a shift booked
-   * earlier that week aren't settled (owner, 15/12/2026).
+   * earlier that week (owner, 15/12/2026), or from one the day before
+   * (Codex review), aren't settled.
    */
   held: number;
   /** Owed, but with no rates to work them out: left for a later run. */

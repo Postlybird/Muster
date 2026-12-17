@@ -3,6 +3,7 @@ import "server-only";
 import { formatCents, formatDayShort, formatTime, zoneOf } from "@/lib/format";
 import { matchJob, matchWorker, type UrgentOffer } from "@/lib/matching";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { allRows } from "@/lib/supabase/all-rows";
 
 import { notify } from "./notifications";
 import { getAllSettings } from "./settings";
@@ -119,6 +120,43 @@ export async function offerOpenCallouts(now = new Date()): Promise<number> {
     }
   }
   return told;
+}
+
+/**
+ * Prices and matches ordinary work that wasn't when it was posted, as
+ * matching failed (Codex review): an open shift still to come with no price
+ * can't be booked ("not ready yet") until it has one. The call-out job runs
+ * it every five minutes, as offerOpenCallouts() does for call-outs.
+ * Returns how many jobs it priced.
+ */
+export async function priceUnpricedWork(now = new Date()): Promise<number> {
+  const admin = createAdminClient();
+  const shifts = await allRows("open shifts", (from, to) =>
+    admin
+      .from("shifts")
+      .select("id, job_id, jobs!inner(type, status), shift_pay(shift_id)")
+      .eq("status", "open")
+      .eq("jobs.status", "posted")
+      .neq("jobs.type", "urgent")
+      .gt("starts_at", now.toISOString())
+      .order("id")
+      .range(from, to),
+  );
+  const jobIds = new Set(
+    shifts.filter((shift) => !shift.shift_pay).map((shift) => shift.job_id),
+  );
+  if (jobIds.size === 0) return 0;
+  const settings = await getAllSettings();
+  let priced = 0;
+  for (const jobId of jobIds) {
+    try {
+      await matchJob(admin, jobId, settings, { now });
+      priced++;
+    } catch (error) {
+      console.error(`Couldn't price job ${jobId}`, error);
+    }
+  }
+  return priced;
 }
 
 /**

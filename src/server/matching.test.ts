@@ -1,11 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { matchPostedJob } from "./matching";
+import { matchPostedJob, priceUnpricedWork } from "./matching";
 
-const { matchJob, notify, marked } = vi.hoisted(() => ({
+const { matchJob, notify, marked, openShifts } = vi.hoisted(() => ({
   matchJob: vi.fn(),
   notify: vi.fn(),
   marked: [] as { values: unknown; filters: unknown[][] }[],
+  openShifts: [] as {
+    id: string;
+    job_id: string;
+    shift_pay: { shift_id: string } | null;
+  }[],
 }));
 
 const SHIFTS = [
@@ -49,12 +54,14 @@ vi.mock("@/lib/supabase/admin", () => ({
     },
   }),
 }));
+vi.mock("@/lib/supabase/all-rows", () => ({ allRows: async () => openShifts }));
 vi.mock("@/lib/matching", () => ({ matchJob, matchWorker: vi.fn() }));
 vi.mock("./notifications", () => ({ notify }));
 vi.mock("./settings", () => ({ getAllSettings: async () => ({}) }));
 
 beforeEach(() => {
   marked.length = 0;
+  openShifts.length = 0;
   matchJob.mockReset();
   notify.mockReset();
 });
@@ -98,5 +105,29 @@ describe("call-out offers (Audit 05)", () => {
     await matchPostedJob("j1");
     expect(notify).toHaveBeenCalledTimes(1);
     expect(marked).toEqual([]);
+  });
+});
+
+describe("pricing posted work matching missed (Codex review)", () => {
+  it("prices each job with an open shift that has no price, and goes on past one that fails", async () => {
+    openShifts.push(
+      { id: "s1", job_id: "j1", shift_pay: null },
+      { id: "s2", job_id: "j1", shift_pay: null },
+      { id: "s3", job_id: "j2", shift_pay: { shift_id: "s3" } },
+      { id: "s4", job_id: "j3", shift_pay: null },
+    );
+    matchJob.mockImplementation(async (_client, jobId: string) => {
+      if (jobId === "j1") throw new Error("down");
+      return [];
+    });
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    expect(await priceUnpricedWork()).toBe(1);
+    expect(matchJob.mock.calls.map((call) => call[1])).toEqual(["j1", "j3"]);
+  });
+
+  it("does nothing when every open shift has its price", async () => {
+    openShifts.push({ id: "s3", job_id: "j2", shift_pay: { shift_id: "s3" } });
+    expect(await priceUnpricedWork()).toBe(0);
+    expect(matchJob).not.toHaveBeenCalled();
   });
 });

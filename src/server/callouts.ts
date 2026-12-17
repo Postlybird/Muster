@@ -3,16 +3,24 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 import { notifyCalloutUnfilled } from "./booking-notices";
-import { offerOpenCallouts } from "./matching";
+import { offerOpenCallouts, priceUnpricedWork } from "./matching";
 
 /**
- * Every five minutes: open call-outs are offered to anyone who could take
- * them and hasn't been told (Audit 05). Then call-outs nobody has accepted
- * after the wait (a setting: 20 minutes to start): the business and our
- * team hear once each. One whose messages couldn't all be made is flagged
- * again next time (Audit 04).
+ * Every five minutes: ordinary work that matching missed when it was posted
+ * is priced, so it can be booked (Codex review), and open call-outs are
+ * offered to anyone who could take them and hasn't been told (Audit 05).
+ * Then call-outs nobody has accepted after the wait (a setting: 20 minutes
+ * to start), or 10 minutes before they start if that's sooner (Codex
+ * review): the business and our team hear once each. One whose messages
+ * couldn't all be made is flagged again next time (Audit 04).
  */
 export async function checkCallouts() {
+  let priced: number | null = null;
+  try {
+    priced = await priceUnpricedWork();
+  } catch (error) {
+    console.error("Couldn't price posted work", error);
+  }
   let offered: number | null = null;
   try {
     offered = await offerOpenCallouts();
@@ -35,5 +43,5 @@ export async function checkCallouts() {
       }
     }
   }
-  return { offered, flagged: (data ?? []).length };
+  return { priced, offered, flagged: (data ?? []).length };
 }
