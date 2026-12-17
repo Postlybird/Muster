@@ -1,11 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { notifyFirstApplicant, notifyIfFilled } from "./booking-notices";
+import {
+  notifyFirstApplicant,
+  notifyIfFilled,
+  sendMissedJobEmails,
+} from "./booking-notices";
 
 // A stand-in for the database: the job is `job.current`, and every update
 // is kept, with its filters, in `updates`.
 type Update = { values: Record<string, unknown>; filters: unknown[][] };
-const { job, notify, updates } = vi.hoisted(() => ({
+const { due, job, notify, updates } = vi.hoisted(() => ({
+  due: {
+    current: { data: [], error: null } as {
+      data: { job_id: string; kind: string }[] | null;
+      error: { message: string } | null;
+    },
+  },
   job: { current: null as Record<string, unknown> | null },
   notify: vi.fn(),
   updates: [] as Update[],
@@ -35,7 +45,11 @@ function table() {
 }
 
 vi.mock("@/lib/supabase/admin", () => ({
-  createAdminClient: () => ({ from: table }),
+  createAdminClient: () => ({
+    from: table,
+    rpc: async (name: string) =>
+      name === "job_emails_due" ? due.current : { data: null, error: null },
+  }),
 }));
 vi.mock("./notifications", () => ({ notify, notifyAdmins: vi.fn() }));
 vi.mock("./settings", () => ({ getAllSettings: vi.fn() }));
@@ -73,6 +87,7 @@ const filled = [
 ];
 
 beforeEach(() => {
+  due.current = { data: [], error: null };
   job.current = null;
   updates.length = 0;
   notify.mockReset();
@@ -159,6 +174,34 @@ describe("the message that every shift is booked (Codex review)", () => {
   it("isn't made again once the job is marked", async () => {
     postedJob({ shifts: filled, filled_emailed_at: "2026-12-16T00:00:00Z" });
     await notifyIfFilled("j1");
+    expect(notify).not.toHaveBeenCalled();
+  });
+});
+
+describe("emails missed when the worker applied or accepted (Codex re-check)", () => {
+  it("sends each one due, with its key, and marks the job", async () => {
+    postedJob({ shifts: filled });
+    due.current = {
+      data: [
+        { job_id: "j1", kind: "first_applicant" },
+        { job_id: "j1", kind: "job_filled" },
+      ],
+      error: null,
+    };
+    expect(await sendMissedJobEmails()).toBe(2);
+    expect(notify.mock.calls.map((call) => call[3])).toEqual([
+      { url: "/business/jobs/j1", dedupeKey: "first_applicant:j1" },
+      { url: "/business/jobs/j1", dedupeKey: "job_filled:j1" },
+    ]);
+    expect(updates.map((update) => Object.keys(update.values))).toEqual([
+      ["first_applicant_emailed_at"],
+      ["filled_emailed_at"],
+    ]);
+  });
+
+  it("says when it couldn't find them, so the job logs it", async () => {
+    due.current = { data: null, error: { message: "down" } };
+    await expect(sendMissedJobEmails()).rejects.toThrow("down");
     expect(notify).not.toHaveBeenCalled();
   });
 });

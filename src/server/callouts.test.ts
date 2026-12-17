@@ -8,12 +8,14 @@ const {
   notifyCalloutUnfilled,
   offerOpenCallouts,
   priceUnpricedWork,
+  sendMissedJobEmails,
 } = vi.hoisted(() => ({
   flagged: [] as { job_id: string; waited_minutes: number; reach: number }[],
   reset: vi.fn(),
   notifyCalloutUnfilled: vi.fn(),
   offerOpenCallouts: vi.fn(),
   priceUnpricedWork: vi.fn(),
+  sendMissedJobEmails: vi.fn(),
 }));
 
 vi.mock("@/lib/supabase/admin", () => ({
@@ -29,7 +31,10 @@ vi.mock("@/lib/supabase/admin", () => ({
     }),
   }),
 }));
-vi.mock("./booking-notices", () => ({ notifyCalloutUnfilled }));
+vi.mock("./booking-notices", () => ({
+  notifyCalloutUnfilled,
+  sendMissedJobEmails,
+}));
 vi.mock("./matching", () => ({ offerOpenCallouts, priceUnpricedWork }));
 
 beforeEach(() => {
@@ -38,6 +43,7 @@ beforeEach(() => {
   notifyCalloutUnfilled.mockReset();
   offerOpenCallouts.mockReset().mockResolvedValue(0);
   priceUnpricedWork.mockReset().mockResolvedValue(0);
+  sendMissedJobEmails.mockReset().mockResolvedValue(0);
 });
 
 describe("checkCallouts", () => {
@@ -52,6 +58,7 @@ describe("checkCallouts", () => {
     expect(await checkCallouts()).toEqual({
       priced: 0,
       offered: 0,
+      emailed: 0,
       flagged: 2,
     });
     expect(notifyCalloutUnfilled).toHaveBeenCalledWith("j1", 20, 4);
@@ -65,6 +72,7 @@ describe("checkCallouts", () => {
     expect(await checkCallouts()).toEqual({
       priced: 0,
       offered: 3,
+      emailed: 0,
       flagged: 0,
     });
   });
@@ -76,6 +84,7 @@ describe("checkCallouts", () => {
     expect(await checkCallouts()).toEqual({
       priced: 0,
       offered: null,
+      emailed: 0,
       flagged: 1,
     });
     expect(notifyCalloutUnfilled).toHaveBeenCalledWith("j1", 20, 1);
@@ -89,7 +98,22 @@ describe("checkCallouts", () => {
     expect(await checkCallouts()).toEqual({
       priced: null,
       offered: 1,
+      emailed: 0,
       flagged: 0,
+    });
+  });
+
+  it("sends a business's emails that couldn't be saved at the time, and goes on if it can't (Codex re-check)", async () => {
+    sendMissedJobEmails.mockResolvedValue(2);
+    expect(await checkCallouts()).toMatchObject({ emailed: 2 });
+    sendMissedJobEmails.mockRejectedValue(new Error("down"));
+    flagged.push({ job_id: "j1", waited_minutes: 20, reach: 1 });
+    notifyCalloutUnfilled.mockResolvedValue(true);
+    expect(await checkCallouts()).toEqual({
+      priced: 0,
+      offered: 0,
+      emailed: null,
+      flagged: 1,
     });
   });
 });

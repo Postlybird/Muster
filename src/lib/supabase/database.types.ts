@@ -4249,6 +4249,13 @@ export type Database = {
         }[];
       };
       job_callout_reach: { Args: { p_job_id: string }; Returns: number };
+      job_emails_due: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          job_id: string;
+          kind: string;
+        }[];
+      };
       job_offer_count: { Args: { p_job_id: string }; Returns: number };
       job_open_to_all_at: { Args: { p_job_id: string }; Returns: string };
       log_access_event: {
@@ -4352,6 +4359,7 @@ export type Database = {
           assignment_status: Database["public"]["Enums"]["assignment_status"];
           break_minutes: number;
           business_name: string;
+          callout_loading: boolean;
           category_name: string;
           ends_at: string;
           estimate_cents: number;

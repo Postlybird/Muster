@@ -25,6 +25,7 @@ function shift(overrides: Partial<MyShift>): MyShift {
     assignment_status: null,
     hourly_cents: 3313,
     estimate_cents: 26504,
+    callout_loading: false,
     ...overrides,
   };
 }

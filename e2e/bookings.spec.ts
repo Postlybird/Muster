@@ -250,3 +250,64 @@ test("first in: the first worker to accept is booked, and the next is told it's 
     "All booked: Commercial cleaner at Blacktown office tower",
   ]);
 });
+
+test("a first applicant's email that couldn't be saved goes at the next check (Codex re-check)", async ({
+  request,
+}) => {
+  const { jobId, shiftId } = await postTestJob({
+    business: "Harbour Restoration",
+    site: "Granville flood job",
+    category: "Restoration technician",
+    fillMode: "pick",
+  });
+  posted.push(jobId);
+  // Liam applied, but the email to whoever posted the job couldn't be
+  // saved, as when the database was busy.
+  const service = serviceClient();
+  const { data: liam } = await service
+    .from("workers")
+    .select("id")
+    .eq("legal_first_name", "Liam")
+    .eq("legal_last_name", "O'Brien")
+    .single();
+  await service
+    .from("applications")
+    .insert({ shift_id: shiftId, worker_id: liam!.id });
+  const { data: job } = await service
+    .from("jobs")
+    .select("posted_by")
+    .eq("id", jobId)
+    .single();
+  const { data: poster } = await service
+    .from("profiles")
+    .select("email")
+    .eq("id", job!.posted_by!)
+    .single();
+  const emails = async () => {
+    const { data } = await service
+      .from("dev_outbox")
+      .select("subject")
+      .eq("channel", "email")
+      .eq("recipient", poster!.email)
+      .like("body", `%/business/jobs/${jobId}`);
+    return (data ?? []).map((email) => email.subject);
+  };
+  expect(await emails()).toEqual([]);
+
+  // Checked twice, as the job runs every five minutes: it goes once.
+  for (const _ of [1, 2]) {
+    const response = await request.get("/api/cron/callouts", {
+      headers: { Authorization: `Bearer ${process.env.CRON_SECRET}` },
+    });
+    expect(response.status()).toBe(200);
+  }
+  expect(await emails()).toEqual([
+    "Your first applicant: Restoration technician at Granville flood job",
+  ]);
+  const { data: told } = await service
+    .from("jobs")
+    .select("first_applicant_emailed_at")
+    .eq("id", jobId)
+    .single();
+  expect(told?.first_applicant_emailed_at).toEqual(expect.any(String));
+});

@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 
 import {
   acceptCurrentAgreement,
+  bookTestWorker,
   enterEmailedCode,
   expectAccessible,
   moveShift,
@@ -96,6 +97,9 @@ test("open work becomes a call-out, and a worker accepts it from the text", asyn
   await expect(
     page.getByRole("heading", { name: "You're booked on 1 shift" }),
   ).toBeVisible();
+  await expect(page.getByRole("region", { name: "Pay" })).toContainText(
+    "where they apply, and the urgent call-out loading.",
+  );
 
   // His home screen has the call-out switches.
   await page.goto("/worker");
@@ -105,6 +109,44 @@ test("open work becomes a call-out, and a worker accepts it from the text", asyn
     urgent.getByRole("switch", { name: /Available now/ }),
   ).toBeChecked();
   await expectAccessible(page);
+});
+
+test("a worker booked before the work became a call-out isn't promised its loading (Codex re-check)", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const { jobId, shiftId } = await postTestJob({
+    business: "Harbour Restoration",
+    site: "Granville flood job",
+    category: "Restoration technician",
+    fillMode: "pick",
+    headcount: 2,
+  });
+  posted.push(jobId);
+  await moveShift(shiftId, 40 + Math.random() * 6);
+  // Liam is booked at the ordinary rate, then the business makes the place
+  // still open a call-out.
+  await bookTestWorker(shiftId, "Liam O'Brien");
+  await signInAsDemo(page, "Lisa Nguyen");
+  await page.goto(`/business/jobs/${jobId}`);
+  await page.getByRole("button", { name: "Make it a call-out" }).click();
+  await page
+    .getByRole("dialog", { name: "Make this a call-out?" })
+    .getByRole("button", { name: "Make it a call-out" })
+    .click();
+  await expect(page.getByRole("region", { name: "Call-out" })).toBeVisible();
+
+  // His booking keeps the rate it was made at, so his page doesn't say
+  // his pay includes the loading.
+  await page.context().clearCookies();
+  await signInAsDemo(page, "Liam O'Brien");
+  await page.goto(`/worker/shifts/${jobId}`);
+  await expect(
+    page.getByRole("heading", { name: "You're booked on 1 shift" }),
+  ).toBeVisible();
+  const pay = page.getByRole("region", { name: "Pay" });
+  await expect(pay).toContainText("where they apply. They're before tax.");
+  await expect(pay).not.toContainText("call-out loading");
 });
 
 test("a call-out counts only the workers its offer reached (Audit 04)", async ({

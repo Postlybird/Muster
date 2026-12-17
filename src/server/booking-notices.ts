@@ -163,7 +163,8 @@ type OnceOnly = "first_applicant_emailed_at" | "filled_emailed_at";
  * Marks a once-only message about a job as told, once it's saved (Codex
  * review). It's saved with a key first, so two people applying or
  * accepting at once make one message; one that couldn't be saved is left
- * unmarked, and the next person's application or booking tries again.
+ * unmarked, and the five-minute job, or the next person's application or
+ * booking, tries again (Codex re-check).
  */
 async function markTold(jobId: string, column: OnceOnly) {
   const told = new Date().toISOString();
@@ -218,6 +219,22 @@ export async function notifyIfFilled(jobId: string) {
     { url: `/business/jobs/${jobId}`, dedupeKey: `job_filled:${jobId}` },
   );
   if (saved) await markTold(jobId, "filled_emailed_at");
+}
+
+/**
+ * Sends the first-applicant and all-booked emails that are due but
+ * couldn't be saved when the worker applied or accepted, as nobody else
+ * may apply or accept to ask again (Codex re-check). The five-minute job
+ * calls it; `job_emails_due()` says which, while the job has shifts to come.
+ */
+export async function sendMissedJobEmails(): Promise<number> {
+  const { data, error } = await createAdminClient().rpc("job_emails_due");
+  if (error) throw new Error(`Couldn't find the emails due: ${error.message}`);
+  for (const { job_id: jobId, kind } of data ?? []) {
+    if (kind === "first_applicant") await notifyFirstApplicant(jobId);
+    else await notifyIfFilled(jobId);
+  }
+  return (data ?? []).length;
 }
 
 /** Tells whoever posted a job that a booked worker can't make it. */

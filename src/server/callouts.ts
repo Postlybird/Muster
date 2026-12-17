@@ -2,17 +2,19 @@ import "server-only";
 
 import { createAdminClient } from "@/lib/supabase/admin";
 
-import { notifyCalloutUnfilled } from "./booking-notices";
+import { notifyCalloutUnfilled, sendMissedJobEmails } from "./booking-notices";
 import { offerOpenCallouts, priceUnpricedWork } from "./matching";
 
 /**
  * Every five minutes: ordinary work that matching missed when it was posted
  * is priced, so it can be booked (Codex review), and open call-outs are
  * offered to anyone who could take them and hasn't been told (Audit 05).
- * Then call-outs nobody has accepted after the wait (a setting: 20 minutes
- * to start), or 10 minutes before they start if that's sooner (Codex
- * review): the business and our team hear once each. One whose messages
- * couldn't all be made is flagged again next time (Audit 04).
+ * A business's first-applicant or all-booked email that couldn't be saved
+ * at the time goes now (Codex re-check). Then call-outs nobody has
+ * accepted after the wait (a setting: 20 minutes to start), or 10 minutes
+ * before they start if that's sooner (Codex review): the business and our
+ * team hear once each. One whose messages couldn't all be made is flagged
+ * again next time (Audit 04).
  */
 export async function checkCallouts() {
   let priced: number | null = null;
@@ -26,6 +28,12 @@ export async function checkCallouts() {
     offered = await offerOpenCallouts();
   } catch (error) {
     console.error("Couldn't offer call-outs again", error);
+  }
+  let emailed: number | null = null;
+  try {
+    emailed = await sendMissedJobEmails();
+  } catch (error) {
+    console.error("Couldn't send the emails due about jobs", error);
   }
   const admin = createAdminClient();
   const { data, error } = await admin.rpc("flag_unfilled_callouts");
@@ -43,5 +51,5 @@ export async function checkCallouts() {
       }
     }
   }
-  return { priced, offered, flagged: (data ?? []).length };
+  return { priced, offered, emailed, flagged: (data ?? []).length };
 }

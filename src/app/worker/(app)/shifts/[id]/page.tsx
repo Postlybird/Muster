@@ -213,6 +213,12 @@ export default async function WorkerJobPage({
     null;
   const distance = distanceLabel(open[0]?.distance_km ?? null, "from home");
   const urgent = job.job_type === "urgent";
+  // Whether the amounts shown include the call-out loading: an open shift's
+  // on a call-out, and a booking's or application's from its own terms, as
+  // work made a call-out after a booking keeps that booking's (Codex re-check).
+  const calloutLoading =
+    (urgent && open.length > 0) ||
+    [...booked, ...applied].some((shift) => shift.callout_loading);
   const address = [
     job.address_line1,
     [job.suburb, job.state, job.postcode].filter(Boolean).join(" "),
@@ -570,7 +576,8 @@ export default async function WorkerJobPage({
         </p>
         <p className="text-sm text-muted-foreground">
           The amounts for each shift include weekend, night and overtime rates
-          where they apply{urgent ? ", and the urgent call-out loading" : ""}.
+          where they apply
+          {calloutLoading ? ", and the urgent call-out loading" : ""}.
           They&apos;re before tax.
         </p>
       </Section>
