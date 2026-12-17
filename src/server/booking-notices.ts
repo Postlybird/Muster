@@ -26,7 +26,7 @@ async function jobFacts(jobId: string) {
   const { data } = await admin
     .from("jobs")
     .select(
-      "id, posted_by, business_id, categories(name), sites(name, suburb, state), businesses(trading_name, legal_name), shifts(id, starts_at, ends_at, status)",
+      "id, posted_by, business_id, first_applicant_emailed_at, filled_emailed_at, categories(name), sites(name, suburb, state), businesses(trading_name, legal_name), shifts(id, starts_at, ends_at, status)",
     )
     .eq("id", jobId)
     .maybeSingle();
@@ -42,6 +42,11 @@ async function jobFacts(jobId: string) {
     business:
       data.businesses?.trading_name ?? data.businesses?.legal_name ?? "",
     shifts: data.shifts,
+    /** The once-only messages about it that have been saved to go. */
+    told: {
+      first_applicant_emailed_at: !!data.first_applicant_emailed_at,
+      filled_emailed_at: !!data.filled_emailed_at,
+    },
   };
 }
 
@@ -152,36 +157,34 @@ export async function flagWorkLimit(
   );
 }
 
+type OnceOnly = "first_applicant_emailed_at" | "filled_emailed_at";
+
 /**
- * Claims a once-only message about a job: true for the first caller only,
- * so two people applying or accepting at once never send it twice.
+ * Marks a once-only message about a job as told, once it's saved (Codex
+ * review). It's saved with a key first, so two people applying or
+ * accepting at once make one message; one that couldn't be saved is left
+ * unmarked, and the next person's application or booking tries again.
  */
-async function claim(
-  jobId: string,
-  column: "first_applicant_emailed_at" | "filled_emailed_at",
-): Promise<boolean> {
-  const admin = createAdminClient();
-  const sent = new Date().toISOString();
-  const { data } = await admin
+async function markTold(jobId: string, column: OnceOnly) {
+  const told = new Date().toISOString();
+  const { error } = await createAdminClient()
     .from("jobs")
     .update(
       column === "filled_emailed_at"
-        ? { filled_emailed_at: sent }
-        : { first_applicant_emailed_at: sent },
+        ? { filled_emailed_at: told }
+        : { first_applicant_emailed_at: told },
     )
     .eq("id", jobId)
-    .is(column, null)
-    .select("id");
-  return (data ?? []).length > 0;
+    .is(column, null);
+  // Unmarked, it's asked for again, and its key stops a second copy.
+  if (error) console.error(`Couldn't mark job ${jobId} told`, error);
 }
 
 /** Tells whoever posted a job when its first worker applies. */
 export async function notifyFirstApplicant(jobId: string) {
   const job = await jobFacts(jobId);
-  if (!job?.postedBy || !(await claim(jobId, "first_applicant_emailed_at"))) {
-    return;
-  }
-  await notify(
+  if (!job?.postedBy || job.told.first_applicant_emailed_at) return;
+  const saved = await notify(
     "first_applicant",
     job.postedBy,
     {
@@ -189,20 +192,22 @@ export async function notifyFirstApplicant(jobId: string) {
       site: job.site,
       shifts: shiftSummary(job.shifts, job.timeZone),
     },
-    { url: `/business/jobs/${jobId}` },
+    { url: `/business/jobs/${jobId}`, dedupeKey: `first_applicant:${jobId}` },
   );
+  if (saved) await markTold(jobId, "first_applicant_emailed_at");
 }
 
 /** Tells whoever posted a "First in" job once every shift is booked. */
 export async function notifyIfFilled(jobId: string) {
   const job = await jobFacts(jobId);
-  if (!job?.postedBy || job.shifts.length === 0) return;
-  if (job.shifts.some((s) => s.status === "open")) return;
-  if (!(await claim(jobId, "filled_emailed_at"))) return;
+  if (!job?.postedBy || job.told.filled_emailed_at) return;
+  if (job.shifts.length === 0 || job.shifts.some((s) => s.status === "open")) {
+    return;
+  }
   const first = [...job.shifts].sort((a, b) =>
     a.starts_at.localeCompare(b.starts_at),
   )[0]!;
-  await notify(
+  const saved = await notify(
     "job_filled",
     job.postedBy,
     {
@@ -210,8 +215,9 @@ export async function notifyIfFilled(jobId: string) {
       site: job.site,
       start: `${formatDayShort(first.starts_at, job.timeZone)} at ${formatTime(first.starts_at, job.timeZone)}`,
     },
-    { url: `/business/jobs/${jobId}` },
+    { url: `/business/jobs/${jobId}`, dedupeKey: `job_filled:${jobId}` },
   );
+  if (saved) await markTold(jobId, "filled_emailed_at");
 }
 
 /** Tells whoever posted a job that a booked worker can't make it. */

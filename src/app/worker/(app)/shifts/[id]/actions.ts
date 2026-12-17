@@ -197,6 +197,9 @@ export type ClockInput = {
   offline: boolean;
 };
 
+/** Clocking in or out; `retry` when it may go through later, as it's on our side. */
+export type ClockResult = ActionState & { retry?: true };
+
 function finiteOrNull(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
@@ -206,7 +209,7 @@ export async function clockShift(
   jobId: string,
   assignmentId: string,
   input: ClockInput,
-): Promise<ActionState> {
+): Promise<ClockResult> {
   const { worker } = await getMyWorker();
   if (!UUID.test(assignmentId)) return failure("That shift isn't available.");
   const occurredAt = new Date(input.occurredAt);
@@ -238,7 +241,10 @@ export async function clockShift(
       }
       return failure(`${error.message}.`);
     }
-    return saveFailed(error);
+    // Not one of theirs stays that way; anything else may be a hiccup.
+    return error.code === "42501"
+      ? saveFailed(error)
+      : { ...saveFailed(error), retry: true };
   }
   refresh(jobId);
   if (input.kind === "clock_out") {

@@ -31,18 +31,25 @@ export const metadata: Metadata = { title: "Settings" };
 export default async function WorkerSettingsPage() {
   const user = await requireRole("worker");
   const supabase = await createClient();
-  const [{ data: profile }, { data: worker }] = await Promise.all([
-    supabase
-      .from("profiles")
-      .select("notification_prefs, email, phone")
-      .eq("id", user.id)
-      .single(),
-    supabase
-      .from("workers")
-      .select("urgent_opt_in")
-      .eq("profile_id", user.id)
-      .maybeSingle(),
-  ]);
+  const [{ data: profile }, { data: worker }, { data: web }, { data: app }] =
+    await Promise.all([
+      supabase
+        .from("profiles")
+        .select("notification_prefs, email, phone")
+        .eq("id", user.id)
+        .single(),
+      supabase
+        .from("workers")
+        .select("urgent_opt_in")
+        .eq("profile_id", user.id)
+        .maybeSingle(),
+      // Their devices, so the switch is on only where it's theirs.
+      supabase
+        .from("push_subscriptions")
+        .select("endpoint")
+        .eq("profile_id", user.id),
+      supabase.from("app_devices").select("token").eq("profile_id", user.id),
+    ]);
   const prefs = readPrefs(profile?.notification_prefs);
   const choices = choosableCategories("worker").map((key) => ({
     key,
@@ -63,6 +70,10 @@ export default async function WorkerSettingsPage() {
           Notifications on this phone
         </h2>
         <DeviceNotifications
+          mine={[
+            ...(web ?? []).map((row) => row.endpoint),
+            ...(app ?? []).map((row) => row.token),
+          ]}
           publicKey={pushPublicKey()}
           turnOn={turnOnPush}
           turnOnDemo={turnOnDemoPush}

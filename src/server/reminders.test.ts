@@ -5,9 +5,9 @@ import { TEMPLATES } from "@/config/notifications";
 import { sendReminders } from "./reminders";
 
 // A stand-in for the database: each query answers with what the test set
-// for "assignments.select", or "assignments.update.<kind>" when claiming.
-// Giving a claim back is "assignments.release.<kind>". Every update is kept,
-// with its filters, in `updates`.
+// for "assignments.select.<kind>" when finding bookings due a reminder, or
+// "assignments.update.<kind>" when marking one reminded. Every update is
+// kept, with its filters, in `updates`.
 type Answer = { data?: unknown; error?: unknown };
 type Update = { values: Record<string, unknown>; filters: unknown[][] };
 const { answers, notify, updates } = vi.hoisted(() => ({
@@ -26,8 +26,7 @@ function table(name: string) {
     },
     update: (values: Record<string, unknown>) => {
       const kind = "reminded_soon_at" in values ? "soon" : "day_before";
-      const claim = Object.values(values)[0] !== null;
-      query = `${name}.${claim ? "update" : "release"}.${kind}`;
+      query = `${name}.update.${kind}`;
       updates.push({ values, filters });
       return chain;
     },
@@ -35,7 +34,13 @@ function table(name: string) {
       filters.push([column, value]);
       return chain;
     },
-    is: () => chain,
+    is: (column: string, value: unknown) => {
+      if (query === `${name}.select`) {
+        query += column === "reminded_soon_at" ? ".soon" : ".day_before";
+      }
+      filters.push([column, value]);
+      return chain;
+    },
     gt: () => chain,
     lte: () => chain,
     in: () => chain,
@@ -55,17 +60,9 @@ function dueSoon(startsAt: string) {
   due("soon", startsAt);
 }
 
-/** A booking at a Sydney site, found and claimed for a reminder. */
+/** A booking at a Sydney site, found for a reminder. */
 function due(kind: "soon" | "day_before", startsAt: string) {
-  answers.set("assignments.select", {
-    data: [
-      {
-        id: "a1",
-        shifts: { starts_at: startsAt, jobs: { sites: { state: "NSW" } } },
-      },
-    ],
-  });
-  answers.set(`assignments.update.${kind}`, {
+  answers.set(`assignments.select.${kind}`, {
     data: [
       {
         id: "a1",
@@ -130,28 +127,32 @@ describe("the two-hour reminder", () => {
   });
 });
 
-describe("a reminder that couldn't be saved (Audit 05)", () => {
+describe("a reminder is saved before its booking is marked (Codex review)", () => {
   const now = new Date("2026-12-16T00:00:00Z");
 
-  it("gives its claim back, so the next run tries again", async () => {
+  it("marks the booking reminded only once its reminder is saved", async () => {
+    dueSoon("2026-12-16T02:00:00Z");
+    notify.mockImplementation(async () => {
+      expect(updates).toEqual([]);
+      return true;
+    });
+    expect(await sendReminders(now)).toEqual({ dayBefore: 0, soon: 1 });
+    expect(updates).toEqual([
+      {
+        values: { reminded_soon_at: now.toISOString() },
+        filters: [
+          ["id", "a1"],
+          ["reminded_soon_at", null],
+        ],
+      },
+    ]);
+  });
+
+  it("leaves one that couldn't be saved unmarked, for the next run", async () => {
     dueSoon("2026-12-16T02:00:00Z");
     notify.mockResolvedValue(false);
     expect(await sendReminders(now)).toEqual({ dayBefore: 0, soon: 0 });
-    expect(updates.at(-1)).toEqual({
-      values: { reminded_soon_at: null },
-      filters: [
-        ["id", "a1"],
-        ["reminded_soon_at", now.toISOString()],
-      ],
-    });
-  });
-
-  it("keeps the claim of one that was saved", async () => {
-    dueSoon("2026-12-16T02:00:00Z");
-    expect(await sendReminders(now)).toEqual({ dayBefore: 0, soon: 1 });
-    expect(updates.map((update) => update.values)).toEqual([
-      { reminded_soon_at: now.toISOString() },
-    ]);
+    expect(updates).toEqual([]);
   });
 });
 

@@ -140,6 +140,41 @@ test("a worker who turns notifications on gets them in the app instead of emails
   await expectAccessible(page);
 });
 
+// Codex review: on a shared phone or computer, the next person mustn't get,
+// or see as theirs, the last person's notifications.
+test("signing out takes this device's notifications off the account", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const devices = async (profileId: string) =>
+    (
+      await serviceClient()
+        .from("push_subscriptions")
+        .select("id", { count: "exact", head: true })
+        .eq("profile_id", profileId)
+    ).count;
+  const first = await personCalled("Fatima Al-Sayed");
+  await personCalled("Hannah Schmidt");
+  await signInAsDemo(page, "Fatima Al-Sayed");
+  await page.goto("/worker/settings");
+  await page.getByRole("button", { name: "Turn on notifications" }).click();
+  await expect(
+    page.getByRole("button", { name: "Turn off notifications" }),
+  ).toBeVisible();
+  expect(await devices(first.id)).toBe(1);
+
+  await page.getByRole("button", { name: "Sign out" }).first().click();
+  await page.waitForURL((url) => url.pathname === "/");
+  expect(await devices(first.id)).toBe(0);
+
+  // The next person on it sees them off until they turn them on.
+  await signInAsDemo(page, "Hannah Schmidt");
+  await page.goto("/worker/settings");
+  await expect(
+    page.getByRole("button", { name: "Turn on notifications" }),
+  ).toBeVisible();
+});
+
 test("a worker with the phone app gets reminders there instead of emails", async ({
   request,
 }) => {

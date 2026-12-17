@@ -111,6 +111,66 @@ test("a clock-in without signal is kept and sent once back online", async ({
   expect(events).toEqual([{ kind: "clock_in", offline: true }]);
 });
 
+// Codex review: a saved clock-in the server wants a reason for was lost, and
+// a clock-out couldn't be saved behind it.
+test("without signal or location, a clock-in and clock-out keep their times and ask why once back online", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const shift = await shiftOnNow("Fatima Al-Sayed");
+  // No location permission: the phone can't say where it is.
+  await signInAsDemo(page, "Fatima Al-Sayed");
+  await page.goto(`/worker/shifts/${shift.jobId}`);
+
+  await page.context().setOffline(true);
+  const before = Date.now();
+  await page.getByRole("button", { name: "Clock in" }).click();
+  await expect(
+    page.getByText(/^Clock-in at \d+:\d\d [ap]m saved on your phone\./),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Clock out" }).click();
+  await expect(
+    page.getByText(
+      /^Clock-in at \d+:\d\d [ap]m and clock-out at \d+:\d\d [ap]m saved on your phone\./,
+    ),
+  ).toBeVisible();
+  const saved = Date.now();
+  await page.context().setOffline(false);
+
+  // Back online, each asks why, keeping the time it happened.
+  await expect(page.getByText(/^Your clock-in at .+ is saved/)).toBeVisible();
+  await expectAccessible(page);
+  await page.getByLabel("Why?").fill("No signal in the basement");
+  await page.getByRole("button", { name: "Send clock-in" }).click();
+  await expect(page.getByText(/^Your clock-out at .+ is saved/)).toBeVisible();
+  await page.getByLabel("Why?").fill("Still no signal on the way out");
+  await page.getByRole("button", { name: "Send clock-out" }).click();
+  await expect(
+    page.getByText(/Your hours go to the business to approve\./),
+  ).toBeVisible();
+
+  const { data: events } = await serviceClient()
+    .from("attendance_events")
+    .select("kind, occurred_at, offline, reason")
+    .eq("assignment_id", (await assignmentOf(shift.shiftId, shift.workerId))!)
+    .order("occurred_at");
+  expect(
+    events!.map(({ kind, offline, reason }) => ({ kind, offline, reason })),
+  ).toEqual([
+    { kind: "clock_in", offline: true, reason: "No signal in the basement" },
+    {
+      kind: "clock_out",
+      offline: true,
+      reason: "Still no signal on the way out",
+    },
+  ]);
+  for (const event of events!) {
+    const at = Date.parse(event.occurred_at);
+    expect(at).toBeGreaterThanOrEqual(before - 1000);
+    expect(at).toBeLessThanOrEqual(saved);
+  }
+});
+
 async function assignmentOf(shiftId: string, workerId: string) {
   const { data } = await serviceClient()
     .from("assignments")

@@ -12,6 +12,7 @@ import { PushToggle } from "./push-toggle";
  * (docs/apps.md), or the browser's web push everywhere else.
  */
 export function DeviceNotifications({
+  mine,
   publicKey,
   turnOn,
   turnOnDemo,
@@ -19,6 +20,8 @@ export function DeviceNotifications({
   turnOnApp,
   turnOffApp,
 }: {
+  /** The signed-in person's devices: push endpoints and app tokens. */
+  mine: string[];
   publicKey: string | null;
   turnOn: (subscription: unknown) => Promise<ActionState>;
   turnOnDemo: () => Promise<ActionState & { endpoint?: string }>;
@@ -31,9 +34,10 @@ export function DeviceNotifications({
     return <p className="text-sm text-muted-foreground">Checking…</p>;
   }
   return inNativeApp() ? (
-    <AppPushToggle turnOn={turnOnApp} turnOff={turnOffApp} />
+    <AppPushToggle mine={mine} turnOn={turnOnApp} turnOff={turnOffApp} />
   ) : (
     <PushToggle
+      mine={mine}
       publicKey={publicKey}
       turnOn={turnOn}
       turnOnDemo={turnOnDemo}

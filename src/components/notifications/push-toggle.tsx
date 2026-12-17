@@ -42,14 +42,18 @@ function writeDemo(endpoint: string | null) {
 /**
  * Push notifications on this device (brief §5: web push to the installed
  * app). With no push keys in demo mode, a stand-in device sends messages
- * to the outbox instead.
+ * to the outbox instead. It's on only when this device is saved for the
+ * person signed in, not someone who used it before.
  */
 export function PushToggle({
+  mine,
   publicKey,
   turnOn,
   turnOnDemo,
   turnOff,
 }: {
+  /** The signed-in person's devices. */
+  mine: string[];
   publicKey: string | null;
   turnOn: (subscription: unknown) => Promise<ActionState>;
   turnOnDemo: () => Promise<ActionState & { endpoint?: string }>;
@@ -65,8 +69,9 @@ export function PushToggle({
     async function check() {
       if (demo) {
         const saved = readDemo();
-        setEndpoint(saved);
-        setState(saved ? "on" : "off");
+        const on = !!saved && mine.includes(saved);
+        setEndpoint(on ? saved : null);
+        setState(on ? "on" : "off");
         return;
       }
       const iOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
@@ -81,20 +86,17 @@ export function PushToggle({
       });
       const subscription = await registration.pushManager.getSubscription();
       if (!live) return;
-      setEndpoint(subscription?.endpoint ?? null);
+      const on = !!subscription && mine.includes(subscription.endpoint);
+      setEndpoint(on ? subscription.endpoint : null);
       setState(
-        subscription
-          ? "on"
-          : Notification.permission === "denied"
-            ? "blocked"
-            : "off",
+        on ? "on" : Notification.permission === "denied" ? "blocked" : "off",
       );
     }
     check().catch(() => setState("unsupported"));
     return () => {
       live = false;
     };
-  }, [demo]);
+  }, [demo, mine]);
 
   function show(result: ActionState) {
     if (result.status === "error") toast.error(result.message);

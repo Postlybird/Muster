@@ -325,6 +325,7 @@ export default async function WorkerJobPage({
               jobId={id}
               assignmentId={live.assignment_id}
               next={attendance.next}
+              timeZone={siteZone}
             />
           ) : null}
           {timesheet ? (

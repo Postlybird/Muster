@@ -1,5 +1,6 @@
 import "server-only";
 
+import { cookies } from "next/headers";
 import { z } from "zod";
 
 import {
@@ -81,6 +82,7 @@ export async function savePushDevice(
     p_user_agent: userAgent?.slice(0, 500) ?? undefined,
   });
   if (error) return saveFailed(error);
+  await rememberDevice({ web: parsed.data.endpoint });
   return success("Notifications are on for this device.");
 }
 
@@ -91,6 +93,7 @@ export async function removePushDevice(endpoint: string): Promise<ActionState> {
     p_endpoint: endpoint,
   });
   if (error) return saveFailed(error);
+  await rememberDevice(null);
   return success("Notifications are off for this device.");
 }
 
@@ -114,6 +117,7 @@ export async function saveAppDevice(
     p_platform: parsed.data.platform,
   });
   if (error) return saveFailed(error);
+  await rememberDevice({ app: parsed.data.token });
   return success("Notifications are on for this phone.");
 }
 
@@ -125,5 +129,57 @@ export async function removeAppDevice(token: unknown): Promise<ActionState> {
   const supabase = await createClient();
   const { error } = await supabase.rpc("remove_app_device", { p_token: token });
   if (error) return saveFailed(error);
+  await rememberDevice(null);
   return success("Notifications are off for this phone.");
+}
+
+/**
+ * The browser or phone notifications were turned on in, so signing out can
+ * take it off the account (Codex review).
+ */
+const THIS_DEVICE = "notify-device";
+
+type Device = { web: string } | { app: string };
+
+async function rememberDevice(device: Device | null) {
+  const store = await cookies();
+  if (!device) store.delete(THIS_DEVICE);
+  else {
+    store.set(THIS_DEVICE, JSON.stringify(device), {
+      httpOnly: true,
+      secure: true,
+      sameSite: "lax",
+      path: "/",
+      maxAge: 400 * 24 * 60 * 60,
+    });
+  }
+}
+
+/**
+ * Signing out: this browser or phone stops getting the person's
+ * notifications before the session ends, so whoever uses it next doesn't
+ * see their messages.
+ */
+export async function takeThisDeviceOff(): Promise<void> {
+  const store = await cookies();
+  const saved = store.get(THIS_DEVICE)?.value;
+  if (!saved) return;
+  store.delete(THIS_DEVICE);
+  let device: unknown;
+  try {
+    device = JSON.parse(saved);
+  } catch {
+    return; // Not ours: nothing to take off.
+  }
+  const { app, web } = (device ?? {}) as Partial<
+    Record<"web" | "app", unknown>
+  >;
+  const supabase = await createClient();
+  const { error } =
+    typeof app === "string"
+      ? await supabase.rpc("remove_app_device", { p_token: app })
+      : typeof web === "string"
+        ? await supabase.rpc("remove_push_subscription", { p_endpoint: web })
+        : { error: null };
+  if (error) console.error("Couldn't take this device off the account", error);
 }

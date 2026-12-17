@@ -45,12 +45,16 @@ type State = "checking" | "on" | "off" | "blocked" | "unavailable";
 
 /**
  * Notifications on this phone, inside the app: the phone's own permission
- * and Firebase, instead of the browser's (PushToggle).
+ * and Firebase, instead of the browser's (PushToggle). On only when this
+ * phone is saved for the person signed in.
  */
 export function AppPushToggle({
+  mine,
   turnOn,
   turnOff,
 }: {
+  /** The signed-in person's devices. */
+  mine: string[];
   turnOn: (token: string, platform: string) => Promise<ActionState>;
   turnOff: (token: string) => Promise<ActionState>;
 }) {
@@ -62,14 +66,19 @@ export function AppPushToggle({
     async function check() {
       const { receive } = await (await messaging()).checkPermissions();
       if (!live) return;
+      const token = savedToken();
       if (receive === "denied") setState("blocked");
-      else setState(receive === "granted" && savedToken() ? "on" : "off");
+      else {
+        setState(
+          receive === "granted" && token && mine.includes(token) ? "on" : "off",
+        );
+      }
     }
     check().catch(() => setState("unavailable"));
     return () => {
       live = false;
     };
-  }, []);
+  }, [mine]);
 
   function show(result: ActionState) {
     if (result.status === "error") toast.error(result.message);
