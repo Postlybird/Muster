@@ -13,6 +13,7 @@ import { salesPeriodOf } from "../src/domain/sales";
 import {
   formatCalendarDate,
   formatCents,
+  formatDayShort,
   fromSydneyTime,
   sydneyDateKey,
 } from "../src/lib/format";
@@ -362,7 +363,12 @@ test("on the run day, our team hears about pay that can't go yet, and the page s
     day: 0,
     status: "disputed",
   });
-  await hoursLastWeek("Hannah Schmidt");
+  const wednesday = await hoursLastWeek("Hannah Schmidt");
+  const { data: held } = await service
+    .from("timesheets")
+    .select("id, start_at")
+    .eq("assignment_id", wednesday.bookingId)
+    .single();
   const told = `pay_held:${week.start}:%`;
   await service.from("notifications").delete().like("dedupe_key", told);
   try {
@@ -391,6 +397,10 @@ test("on the run day, our team hears about pay that can't go yet, and the page s
         /approved timesheets? waits? for the hours of another of the same worker.s shifts: one booked earlier that week/,
       ),
     ).toBeVisible();
+    // Each is listed, with a link to its hours (Codex targeted re-check).
+    await expect(
+      page.locator(`a[href="/admin/timesheets/${held!.id}"]`),
+    ).toHaveText(`Hannah Schmidt, ${formatDayShort(held!.start_at)}`);
     await expect(
       page.getByText(/queried timesheets? (is|are) waiting/),
     ).toBeVisible();

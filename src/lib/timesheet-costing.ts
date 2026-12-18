@@ -3,7 +3,11 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { hoursBefore, weekStart } from "@/domain/overtime";
 import type { CostRules } from "@/domain/pay";
 import { shortRests, type ShortRest } from "@/domain/rest";
-import { costTimesheet, PAYABLE_STATUSES } from "@/domain/timesheets";
+import {
+  costTimesheet,
+  isPayable,
+  PAYABLE_STATUSES,
+} from "@/domain/timesheets";
 
 import {
   bookedShiftOf,
@@ -11,6 +15,7 @@ import {
   loadHoursRules,
   type HoursSettings,
 } from "./booked-hours";
+import { dateKeyIn, zoneOf } from "./format";
 import type { Database, Json } from "./supabase/database.types";
 
 type Client = SupabaseClient<Database>;
@@ -27,27 +32,36 @@ function batches<T>(items: readonly T[]): T[][] {
 }
 
 const SELECT =
-  "id, worker_id, assignment_id, start_at, finish_at, break_minutes, assignments(shift_id, created_at, shifts(starts_at), assignment_rates(cost_rules)), jobs(sites(state)), pay_run_lines(id)";
+  "id, status, worker_id, assignment_id, start_at, finish_at, break_minutes, assignments(shift_id, created_at, shifts(starts_at, ends_at), assignment_rates(cost_rules)), jobs(sites(state)), pay_run_lines(id)";
 
-async function loadPayable(
+/**
+ * Hours can start as late as the rostered finish and run at most 16 hours
+ * (check_timesheet_hours()), so a shift's hours, as they were or are now,
+ * end by its rostered finish plus this, as pay_waits_on_earlier_hours()
+ * reads them.
+ */
+const LONGEST_HOURS_MINUTES = 16 * 60;
+
+/** Timesheets by id or booking: only payable ones, or any (`anyStatus`). */
+async function loadHours(
   client: Client,
   column: "id" | "assignment_id",
   values: readonly string[],
+  anyStatus = false,
 ) {
   const rows = [];
   for (const batch of batches(values)) {
-    const { data, error } = await client
-      .from("timesheets")
-      .select(SELECT)
-      .in(column, batch)
-      .in("status", [...PAYABLE_STATUSES]);
+    const query = client.from("timesheets").select(SELECT).in(column, batch);
+    const { data, error } = await (anyStatus
+      ? query
+      : query.in("status", [...PAYABLE_STATUSES]));
     if (error) throw new Error(`Couldn't load hours to cost: ${error.message}`);
     rows.push(...(data ?? []));
   }
   return rows;
 }
 
-type Row = Awaited<ReturnType<typeof loadPayable>>[number];
+type Row = Awaited<ReturnType<typeof loadHours>>[number];
 
 /** Hours that left a worker less than the rest between two of their shifts. */
 export type WorkerShortRest = ShortRest & { workerId: string };
@@ -59,7 +73,9 @@ export type WorkerShortRest = ShortRest & { workerId: string };
  * shifts booked before it that day and week (src/domain/overtime.ts), so the
  * business whose booking went past a limit is charged the overtime. Costing
  * some hours costs the worker's other unpaid hours that week again too, as
- * theirs may change with them.
+ * theirs may change with them, and their later shifts that the hours, as
+ * they were or are now, could leave short of the rest between shifts. Pass
+ * hours found not worked too: they cost nothing, but the others change.
  *
  * Rates and costs are admin-only, so `client` holds the service-role key;
  * the server (src/server/timesheets.ts) and the seed script pass on only the
@@ -81,19 +97,21 @@ export async function costTimesheetsWith(
   }
   if (wanted.length === 0) return { costed: 0, shortRests: [] };
 
-  const first = await loadPayable(client, "id", wanted);
-  if (first.length === 0) return { costed: 0, shortRests: [] };
+  // The hours asked for, whatever their state: hours changed, or found not
+  // worked, change the worker's other hours too (Codex targeted re-check).
+  const asked = await loadHours(client, "id", wanted, true);
+  if (asked.length === 0) return { costed: 0, shortRests: [] };
 
   // Every booking of these workers around these weeks: when it was booked,
   // its local day and its hours.
-  const starts = first.flatMap((row) =>
+  const starts = asked.flatMap((row) =>
     row.assignments?.shifts
       ? [Date.parse(row.assignments.shifts.starts_at)]
       : [],
   );
   const from = new Date(Math.min(...starts) - 9 * 86_400_000);
   const to = new Date(Math.max(...starts) + 9 * 86_400_000);
-  const workerIds = [...new Set(first.map((row) => row.worker_id))];
+  const workerIds = [...new Set(asked.map((row) => row.worker_id))];
   const bookedRows = await loadBookedHours(client, workerIds, from, to);
   const dayOf = new Map<string, string>();
   for (const row of [...bookedRows.values()].flat()) {
@@ -123,30 +141,47 @@ export async function costTimesheetsWith(
       ).map((rest) => ({ ...rest, workerId })),
     );
 
-  // The workers' other approved hours in the same weeks, and a shift
-  // started too soon after these hours, even in the next week, as it's
-  // owed the short rest rate.
+  // The workers' other approved hours in the same weeks, and their later
+  // shifts that these hours could leave short of the rest between shifts,
+  // as the hours were or are now, even in the next week: a later shift's
+  // short rest rate comes and goes with them (Codex targeted re-check).
+  // Hours found not worked count as none, so they're in no booking's day.
   const weeks = new Set(
-    first.flatMap((row) => {
-      const day = dayOf.get(row.assignment_id);
-      return day ? [`${row.worker_id}:${weekStart(day)}`] : [];
+    asked.map((row) => {
+      const day =
+        dayOf.get(row.assignment_id) ??
+        dateKeyIn(row.start_at, zoneOf(row.jobs?.sites?.state));
+      return `${row.worker_id}:${weekStart(day)}`;
     }),
   );
-  const tooSoon = new Set(
-    restsAfter(first).map((rest) => rest.later.assignmentId),
+  const later = new Set(
+    restsAfter(asked).map((rest) => rest.later.assignmentId),
   );
+  for (const row of restMinutes > 0 ? asked : []) {
+    const rosteredEnd = row.assignments?.shifts?.ends_at;
+    if (!rosteredEnd) continue;
+    const after = Date.parse(row.start_at);
+    const before =
+      Date.parse(rosteredEnd) + (LONGEST_HOURS_MINUTES + restMinutes) * 60_000;
+    for (const other of bookedRows.get(row.worker_id) ?? []) {
+      const start = Date.parse(other.start_at);
+      if (start > after && start < before) later.add(other.assignment_id);
+    }
+  }
   const peers = [...dayOf.entries()]
     .filter(
       ([assignmentId, day]) =>
-        tooSoon.has(assignmentId) ||
+        later.has(assignmentId) ||
         [...weeks].some((key) => key.endsWith(weekStart(day))),
     )
     .map(([assignmentId]) => assignmentId);
-  const loaded = new Map<string, Row>(first.map((row) => [row.id, row]));
-  for (const row of await loadPayable(client, "assignment_id", peers)) {
+  const loaded = new Map<string, Row>(
+    asked.filter((row) => isPayable(row.status)).map((row) => [row.id, row]),
+  );
+  for (const row of await loadHours(client, "assignment_id", peers)) {
     const day = dayOf.get(row.assignment_id);
     if (
-      tooSoon.has(row.assignment_id) ||
+      later.has(row.assignment_id) ||
       (day && weeks.has(`${row.worker_id}:${weekStart(day)}`))
     ) {
       loaded.set(row.id, row);

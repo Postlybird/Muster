@@ -4,6 +4,7 @@ import { fromSydneyTime, sydneyDateKey } from "../src/lib/format";
 import {
   bookTestWorker,
   expectAccessible,
+  pageLoaded,
   postTestJob,
   releaseTestJob,
   serviceClient,
@@ -305,23 +306,22 @@ test("a business can't book a worker less than 10 hours from their other shift, 
   await expectAccessible(page);
 });
 
-test("hours that leave a worker less than 10 hours off go to our team, and the next shift is paid the short rest rate", async ({
-  page,
-}) => {
-  test.setTimeout(150_000);
-  const day = aWednesdayAgo();
-  const nextDate = new Date(`${day}T00:00:00Z`);
-  nextDate.setUTCDate(nextDate.getUTCDate() + 1);
-  const nextDay = nextDate.toISOString().slice(0, 10);
-  // Rostered noon to 8 pm, then 6 am to 10 am the next day: 10 hours off.
-  // Each moves to its day once booked.
-  const service = serviceClient();
-  let workerId = "";
+/** The day (yyyy-mm-dd) `days` after `day`. */
+function addDays(day: string, days: number): string {
+  const date = new Date(`${day}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+/**
+ * Hannah booked at Westside on each [date, from, to], in order: her
+ * bookings. Each shift moves to its day once booked.
+ */
+async function bookedHannah(
+  times: readonly (readonly [string, string, string])[],
+): Promise<string[]> {
   const assignments: string[] = [];
-  for (const [date, from, to] of [
-    [day, "12:00", "20:00"],
-    [nextDay, "06:00", "10:00"],
-  ] as const) {
+  for (const [date, from, to] of times) {
     const job = await postTestJob({
       business: "Westside Cleaning",
       site: "Blacktown office tower",
@@ -329,9 +329,9 @@ test("hours that leave a worker less than 10 hours off go to our team, and the n
       fillMode: "auto",
     });
     posted.push(job.jobId);
-    ({ workerId } = await bookTestWorker(job.shiftId, "Hannah Schmidt"));
+    const { workerId } = await bookTestWorker(job.shiftId, "Hannah Schmidt");
     await setShift(job.shiftId, date, from, to);
-    const { data: booking } = await service
+    const { data: booking } = await serviceClient()
       .from("assignments")
       .select("id")
       .eq("shift_id", job.shiftId)
@@ -339,34 +339,50 @@ test("hours that leave a worker less than 10 hours off go to our team, and the n
       .single();
     assignments.push(booking!.id as string);
   }
+  return assignments;
+}
 
-  /** Clocks the booking in and out on `date` and gives its timesheet. */
-  async function worked(
-    assignmentId: string,
-    date: string,
-    from: string,
-    to: string,
-  ) {
-    const { error } = await service.from("attendance_events").insert(
-      [
-        { kind: "clock_in", occurred_at: fromSydneyTime(date, from) },
-        { kind: "clock_out", occurred_at: fromSydneyTime(date, to) },
-      ].map((event) => ({
-        kind: event.kind,
-        occurred_at: event.occurred_at.toISOString(),
-        assignment_id: assignmentId,
-        inside_geofence: true,
-        distance_m: 0,
-      })),
-    );
-    expect(error).toBeNull();
-    const { data: sheet } = await service
-      .from("timesheets")
-      .select("id")
-      .eq("assignment_id", assignmentId)
-      .single();
-    return sheet!.id as string;
-  }
+/** Clocks the booking in and out on `date` and gives its timesheet. */
+async function worked(
+  assignmentId: string,
+  date: string,
+  from: string,
+  to: string,
+) {
+  const service = serviceClient();
+  const { error } = await service.from("attendance_events").insert(
+    [
+      { kind: "clock_in", occurred_at: fromSydneyTime(date, from) },
+      { kind: "clock_out", occurred_at: fromSydneyTime(date, to) },
+    ].map((event) => ({
+      kind: event.kind,
+      occurred_at: event.occurred_at.toISOString(),
+      assignment_id: assignmentId,
+      inside_geofence: true,
+      distance_m: 0,
+    })),
+  );
+  expect(error).toBeNull();
+  const { data: sheet } = await service
+    .from("timesheets")
+    .select("id")
+    .eq("assignment_id", assignmentId)
+    .single();
+  return sheet!.id as string;
+}
+
+test("hours that leave a worker less than 10 hours off go to our team, and the next shift is paid the short rest rate", async ({
+  page,
+}) => {
+  test.setTimeout(150_000);
+  const day = aWednesdayAgo();
+  const nextDay = addDays(day, 1);
+  // Rostered noon to 8 pm, then 6 am to 10 am the next day: 10 hours off.
+  const service = serviceClient();
+  const assignments = await bookedHannah([
+    [day, "12:00", "20:00"],
+    [nextDay, "06:00", "10:00"],
+  ]);
 
   // The first runs late, till 9:30 pm.
   const firstSheet = await worked(assignments[0]!, day, "12:00", "21:30");
@@ -446,4 +462,96 @@ test("hours that leave a worker less than 10 hours off go to our team, and the n
       (cost.urgentBillCents ?? 0) +
       sum((cost.allowances ?? []).map((item) => item.billCents)),
   );
+});
+
+test("correcting a shift's hours takes the short rest top-up off the next one, even in the next week (Codex targeted re-check)", async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  // A Sunday and the Monday after, in different pay weeks: rostered noon to
+  // 8 pm, then 6 am to 10 am, 10 hours off. Sunday's hours say 9:30 pm.
+  const monday = addDays(aWednesdayAgo(), -2);
+  const sunday = addDays(monday, -1);
+  const service = serviceClient();
+  const [sundayBooking, mondayBooking] = await bookedHannah([
+    [sunday, "12:00", "20:00"],
+    [monday, "06:00", "10:00"],
+  ]);
+  const sundaySheet = await worked(sundayBooking!, sunday, "12:00", "21:30");
+  const mondaySheet = await worked(mondayBooking!, monday, "06:00", "10:00");
+
+  /** The short rest top-up in Monday's pay, or null. */
+  const topUp = async () => {
+    const { data } = await service
+      .from("timesheet_costs")
+      .select("cost")
+      .eq("timesheet_id", mondaySheet)
+      .single();
+    return (data!.cost as { shortRest?: object }).shortRest ?? null;
+  };
+  /** Sunday's hours are queried, and our team settles it. */
+  const settle = async (outcome: "8 pm" | "not worked") => {
+    await service
+      .from("timesheets")
+      .update({
+        status: "disputed",
+        disputed_at: new Date().toISOString(),
+        finish_at: fromSydneyTime(sunday, "21:30").toISOString(),
+      })
+      .eq("id", sundaySheet);
+    await page.context().clearCookies();
+    await signInAsDemo(page, "Alex Morgan");
+    await page.goto(`/admin/timesheets/${sundaySheet}`);
+    if (outcome === "8 pm") {
+      await page.getByLabel("Finished").fill("20:00");
+    } else {
+      await page.getByLabel("They didn't work").check();
+    }
+    await page
+      .getByLabel("What was decided, for both sides")
+      .fill("Checked with the supervisor.");
+    await page
+      .getByRole("button", {
+        name: outcome === "8 pm" ? "Pay these hours" : "Don't pay them",
+      })
+      .click();
+    await expect(
+      page.getByText("Settled. We've told the worker and the business."),
+    ).toBeVisible();
+  };
+
+  // Once Monday's hours are approved, they're paid the short rest rate.
+  await signInAsDemo(page, "Sofia Rossi");
+  await page.goto(`/business/timesheets/${mondaySheet}`);
+  await page.getByRole("button", { name: "Approve these hours" }).click();
+  await expect(page.getByText("Hours approved")).toBeVisible();
+  expect(await topUp()).not.toBeNull();
+
+  // Our team finds she finished Sunday at 8 pm: Monday had its rest after
+  // all, and its top-up goes straight away, though it's in the next week.
+  await settle("8 pm");
+  expect(await topUp()).toBeNull();
+  await page.context().clearCookies();
+  await signInAsDemo(page, "Hannah Schmidt");
+  await page.goto(`/worker/timesheets/${mondaySheet}`);
+  await pageLoaded(page);
+  await expect(page.getByText("Too little rest between shifts")).toHaveCount(0);
+
+  // Had she not worked Sunday at all, the top-up goes too. Monday is costed
+  // again with Sunday's 9:30 pm finish first.
+  await service
+    .from("timesheets")
+    .update({ finish_at: fromSydneyTime(sunday, "21:30").toISOString() })
+    .eq("id", sundaySheet);
+  await service
+    .from("timesheet_costs")
+    .delete()
+    .eq("timesheet_id", mondaySheet);
+  const response = await page.request.get("/api/cron/timesheets", {
+    headers: { Authorization: `Bearer ${process.env.CRON_SECRET}` },
+  });
+  expect(response.status()).toBe(200);
+  expect(await topUp()).not.toBeNull();
+  await settle("not worked");
+  expect(await topUp()).toBeNull();
 });

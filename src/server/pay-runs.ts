@@ -195,10 +195,11 @@ export async function runPayRun(
 /**
  * Tells our team when hours from the week or before can't be paid yet
  * (Codex re-check): they're queried, or wait for the same worker's earlier
- * hours that week, so nobody's pay waits without us knowing.
+ * hours that week or up to two days before, so nobody's pay waits without
+ * us knowing.
  */
 async function tellHeldPay(week: Week, plan: PayRunPlan) {
-  const count = plan.queried + plan.held;
+  const count = plan.queried + plan.held.length;
   if (count === 0) return;
   await notifyAdmins(
     "admin_pay_held",

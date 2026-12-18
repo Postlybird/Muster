@@ -50,7 +50,9 @@ export async function resolveTimesheet(
       ? failure(`${error.message}.`)
       : saveFailed(error);
   }
-  if (worked) await costTimesheets([id]);
+  // Hours found not worked cost nothing, but the worker's other hours can
+  // change with them (Codex targeted re-check).
+  await costTimesheets([id]);
   const { data: sheet } = await supabase
     .from("timesheets")
     .select("worker_id")

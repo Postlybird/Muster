@@ -845,7 +845,7 @@ export const TEMPLATES = {
       timesheets: "2 timesheets",
     },
     title: "Pay held up: {{timesheets}} can't be paid yet",
-    body: "{{timesheets}} from the week of {{week}} or before can't be paid yet: they're queried, or they wait for the hours of another of the same worker's shifts (booked earlier that week, or the day before), which decide what's overtime or whether they had the rest between shifts. Settle the queried hours in Queues, then pay them in Pay runs: with the week's run, or in a catch-up once it's been run. {{link}}",
+    body: "{{timesheets}} from the week of {{week}} or before can't be paid yet: they're queried, or they wait for the hours of another of the same worker's shifts (booked earlier that week, or up to two days before), which decide what's overtime or whether they had the rest between shifts. Pay runs lists those waiting. Settle the queried hours in Queues, then pay them in Pay runs: with the week's run, or in a catch-up once it's been run. {{link}}",
   }),
   admin_pay_catch_up: define({
     audience: "admin",

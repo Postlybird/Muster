@@ -20,7 +20,9 @@ import {
   formatCalendarDate,
   formatCents,
   formatDateTime,
+  formatDayShort,
   sydneyDateKey,
+  zoneOf,
 } from "@/lib/format";
 import { weekLabel } from "@/lib/pay-run-format";
 import { createClient } from "@/lib/supabase/server";
@@ -99,8 +101,26 @@ export default async function PayRunsPage() {
         to include {plan.queried === 1 ? "it" : "them"}.
       </>
     ),
-    plan.held > 0 &&
-      `${plural(plan.held, "approved timesheet")} ${plan.held === 1 ? "waits" : "wait"} for the hours of another of the same worker's shifts: one booked earlier that week, which decides what's overtime, or one the day before, which decides whether they had the rest between shifts. ${plan.held === 1 ? "It goes" : "They go"} in the first run after those are settled.`,
+    // Each with a link, to find the worker's earlier hours (Codex targeted
+    // re-check).
+    plan.held.length > 0 && (
+      <>
+        {`${plural(plan.held.length, "approved timesheet")} ${plan.held.length === 1 ? "waits" : "wait"} for the hours of another of the same worker's shifts: one booked earlier that week, which decides what's overtime, or one up to two days before, which decides whether they had the rest between shifts. ${plan.held.length === 1 ? "It goes" : "They go"} in the first run after those are settled.`}
+        <ul className="list-[circle] space-y-1 pl-5">
+          {plan.held.map((hours) => (
+            <li key={hours.timesheetId}>
+              <Link
+                href={`/admin/timesheets/${hours.timesheetId}`}
+                className="underline underline-offset-4"
+              >
+                {hours.worker},{" "}
+                {formatDayShort(hours.startAt, zoneOf(hours.state))}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </>
+    ),
     plan.skipped > 0 &&
       `${plural(plan.skipped, "booking")} can't be worked out because ${plan.skipped === 1 ? "its" : "their"} rates are missing. ${plan.skipped === 1 ? "It's" : "They're"} left out.`,
     plan.missingPayrollIds.length > 0 &&

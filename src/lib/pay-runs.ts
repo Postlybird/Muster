@@ -71,6 +71,15 @@ export type PayRunSettings = {
   invoice_payment_terms_days: number;
 };
 
+/** Approved hours a run holds back, for our team to look into. */
+export type HeldHours = {
+  timesheetId: string;
+  worker: string;
+  startAt: string;
+  /** The site's state, for its time zone. */
+  state: string | null;
+};
+
 export type PayRunPlan = {
   week: Week;
   lines: PayRunLine[];
@@ -81,10 +90,11 @@ export type PayRunPlan = {
   queried: number;
   /**
    * Approved hours held back while the worker's hours from a shift booked
-   * earlier that week (owner, 15/12/2026), or from one the day before
-   * (Codex review), aren't settled.
+   * earlier that week (owner, 15/12/2026), or from one shortly before that
+   * decides whether they had the rest between shifts (Codex review), aren't
+   * settled: whose, and when, earliest first (Codex targeted re-check).
    */
-  held: number;
+  held: HeldHours[];
   /** Owed, but with no rates to work them out: left for a later run. */
   skipped: number;
   /** Workers being paid who have no payroll employee ID yet. */
@@ -174,15 +184,38 @@ async function countHours(
   return count ?? 0;
 }
 
-/** How many approved timesheets a run up to a moment holds back. */
-async function countHeld(client: Client, until: string): Promise<number> {
-  const { count, error } = await client.rpc(
-    "pay_run_held",
-    { p_until: until },
-    { count: "exact", head: true },
+/** The approved hours a run up to a moment holds back, earliest first. */
+async function loadHeld(client: Client, until: string): Promise<HeldHours[]> {
+  const held = await allRows("held hours", (first, last) =>
+    client
+      .rpc("pay_run_held", { p_until: until })
+      .order("timesheet_id")
+      .range(first, last),
   );
-  if (error) throw new Error(`Couldn't count held hours: ${error.message}`);
-  return count ?? 0;
+  const sheets = await inBatches(
+    held.map((row) => row.timesheet_id),
+    async (batch) => {
+      const { data, error } = await client
+        .from("timesheets")
+        .select(
+          "id, start_at, workers(preferred_name, legal_first_name, legal_last_name), jobs(sites(state))",
+        )
+        .in("id", batch);
+      if (error) throw new Error(`Couldn't load held hours: ${error.message}`);
+      return data ?? [];
+    },
+  );
+  return sheets
+    .map((sheet) => ({
+      timesheetId: sheet.id,
+      worker: sheet.workers ? workerName(sheet.workers) : "A worker",
+      startAt: sheet.start_at,
+      state: sheet.jobs?.sites?.state ?? null,
+    }))
+    .sort(
+      (a, b) =>
+        a.startAt.localeCompare(b.startAt) || a.worker.localeCompare(b.worker),
+    );
 }
 
 /**
@@ -230,7 +263,7 @@ export async function planPayRunWith(
     ),
     countHours(client, "submitted", until),
     countHours(client, "disputed", until),
-    countHeld(client, until),
+    loadHeld(client, until),
   ]);
 
   const bookingById = new Map(bookings.map((b) => [b.id, b]));
