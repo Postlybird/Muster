@@ -111,6 +111,41 @@ test("a clock-in without signal is kept and sent once back online", async ({
   expect(events).toEqual([{ kind: "clock_in", offline: true }]);
 });
 
+// Codex pre-pilot re-check: when the phone couldn't keep a clock-in to send
+// later, the reason typed for it was cleared all the same.
+test("a reason typed for a clock-in the phone can't keep stays to try again", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const shift = await shiftOnNow("Fatima Al-Sayed");
+  // Five kilometres away, the phone needs a reason.
+  await standAt(page, {
+    latitude: shift.site.latitude,
+    longitude: shift.site.longitude + 0.054,
+  });
+  await signInAsDemo(page, "Fatima Al-Sayed");
+  await page.goto(`/worker/shifts/${shift.jobId}`);
+  await page.getByRole("button", { name: "Clock in" }).click();
+  await page.getByLabel("Why?").fill("The gate was locked");
+
+  // The signal drops, and the phone's storage is full.
+  await page.evaluate(() => {
+    Storage.prototype.setItem = () => {
+      throw new Error("QuotaExceededError");
+    };
+  });
+  await page.context().setOffline(true);
+  await page.getByRole("button", { name: "Clock in anyway" }).click();
+  await expect(
+    page.getByText(/^Your phone couldn't keep your clock-in to send later/),
+  ).toBeVisible();
+  await expect(page.getByLabel("Why?")).toHaveValue("The gate was locked");
+  await page.context().setOffline(false);
+  expect(
+    await eventsOf((await assignmentOf(shift.shiftId, shift.workerId))!),
+  ).toEqual([]);
+});
+
 // Codex review: a saved clock-in the server wants a reason for was lost, and
 // a clock-out couldn't be saved behind it.
 test("without signal or location, a clock-in and clock-out keep their times and ask why once back online", async ({
@@ -327,6 +362,76 @@ test("a page left open after someone else signs in keeps its worker's clock-in",
     },
   ]);
   expect(await onPhone(page)).toBe("[]");
+});
+
+// Codex pre-pilot re-check: a tap on a page left open from before someone
+// else signed in was kept as the first worker's clock-in, to go once they
+// were back, whoever tapped. Now the page doesn't take it, with signal or
+// without.
+test("a tap on a page left open after someone else signs in isn't taken", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const shift = await shiftOnNow("Fatima Al-Sayed");
+  const assignmentId = (await assignmentOf(shift.shiftId, shift.workerId))!;
+  await standAt(page, shift.site);
+  await signInAsDemo(page, "Fatima Al-Sayed");
+  await page.goto(`/worker/shifts/${shift.jobId}`);
+  const clockIn = page.getByRole("button", { name: "Clock in" });
+  await expect(clockIn).toBeVisible();
+
+  // Hannah signs in from another tab.
+  await page.context().clearCookies();
+  const other = await page.context().newPage();
+  await signInAsDemo(other, "Hannah Schmidt");
+  await other.close();
+
+  // Without signal, where nothing asks the server, the page says so.
+  const refused = page.getByText(
+    "Someone else is signed in now, so this page is out of date.",
+  );
+  await page.context().setOffline(true);
+  await clockIn.click();
+  await expect(refused).toBeVisible();
+  // With signal, it refreshes as Hannah's.
+  await page.context().setOffline(false);
+  await clockIn.click();
+  await expect(clockIn).toBeHidden();
+  expect(await onPhone(page)).toBeNull();
+  expect(await eventsOf(assignmentId)).toEqual([]);
+});
+
+test("a tap on a page left open after signing out in another tab isn't taken", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const shift = await shiftOnNow("Fatima Al-Sayed");
+  const assignmentId = (await assignmentOf(shift.shiftId, shift.workerId))!;
+  await standAt(page, shift.site);
+  await signInAsDemo(page, "Fatima Al-Sayed");
+  await page.goto(`/worker/shifts/${shift.jobId}`);
+  const clockIn = page.getByRole("button", { name: "Clock in" });
+  await expect(clockIn).toBeVisible();
+
+  // She signs out in another tab (its button is tested in notifications).
+  const signedOut = await page
+    .context()
+    .request.post(new URL("/auth/sign-out", page.url()).toString(), {
+      maxRedirects: 0,
+    });
+  expect(signedOut.status()).toBe(303);
+
+  await page.context().setOffline(true);
+  await clockIn.click();
+  await expect(
+    page.getByText("You've been signed out, so this page is out of date."),
+  ).toBeVisible();
+  expect(await onPhone(page)).toBeNull();
+  // With signal, it refreshes, which asks them to sign in.
+  await page.context().setOffline(false);
+  await clockIn.click();
+  await page.waitForURL(/\/login\?next=/);
+  expect(await eventsOf(assignmentId)).toEqual([]);
 });
 
 // Codex re-check: one that couldn't go while the phone had signal waited

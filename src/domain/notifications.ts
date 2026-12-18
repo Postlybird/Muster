@@ -13,7 +13,11 @@ import type {
 
 export type Channel = "push" | "sms" | "email";
 
-const PLACEHOLDER = /\{\{\s*([^{}]*?)\s*\}\}/g;
+/**
+ * A `{{name}}` placeholder, on one line, so a sentence can't hide one
+ * across a line break (Codex pre-pilot re-check).
+ */
+const PLACEHOLDER = /\{\{[ \t]*([^{}\n]*?)[ \t]*\}\}/g;
 
 /**
  * Fills `{{name}}` placeholders (unknown ones are left empty) and tidies
@@ -32,20 +36,24 @@ export function fillTemplate(
     .trim();
 }
 
-/** Problems with a template an admin wrote: placeholders it can't fill. */
+/**
+ * Problems with a template an admin wrote: placeholders it can't fill, and
+ * any of `offScreen`, which stay off phone screens, so can't go here.
+ */
 export function templateProblems(
   text: string,
   allowed: readonly string[],
+  offScreen: readonly string[] = [],
 ): string[] {
-  const unknown = [
-    ...new Set(
-      [...text.matchAll(PLACEHOLDER)]
-        .map((match) => match[1]!)
-        .filter((name) => !allowed.includes(name)),
-    ),
+  const names = [
+    ...new Set([...text.matchAll(PLACEHOLDER)].map((match) => match[1]!)),
   ];
-  const problems = unknown.map(
-    (name) => `{{${name}}} isn't something this message can fill in`,
+  const problems = names.flatMap((name) =>
+    !allowed.includes(name)
+      ? [`{{${name}}} isn't something this message can fill in`]
+      : offScreen.includes(name)
+        ? [`{{${name}}} stays off phone screens, so it can't go here`]
+        : [],
   );
   const stray = text.replace(PLACEHOLDER, "");
   if (stray.includes("{{") || stray.includes("}}")) {
@@ -80,21 +88,37 @@ function withoutSentencesUsing(body: string, names: readonly string[]): string {
     .join("\n");
 }
 
+/** Placeholders a message keeps off phone screens (`TemplateDefinition`). */
+export type OffScreen = {
+  /** Their sentences are left out, like an address's. */
+  privateValues?: readonly string[];
+  /** Only they are left out, like a note a business wrote. */
+  freeText?: readonly string[];
+};
+
 /**
  * A message as text and email show it (with the link), and as the app and
  * push notifications show it, where tapping opens the link: the sentence
  * with the link is left out, and so is any with a private value, like an
- * address, which stays off phone screens (Codex re-check).
+ * address, which stays off phone screens (Codex re-check), and what a
+ * business or our team wrote (Codex pre-pilot re-check). The heading, which
+ * phones show too, has neither.
  */
 export function renderMessage(
   template: { title: string; body: string },
   values: Readonly<Record<string, string>>,
   link: string,
-  privateValues: readonly string[] = [],
+  { privateValues = [], freeText = [] }: OffScreen = {},
 ): { title: string; text: string; short: string } {
+  const onScreen = {
+    ...values,
+    ...Object.fromEntries(
+      [...privateValues, ...freeText].map((name) => [name, ""]),
+    ),
+  };
   const marked = fillTemplate(
     withoutSentencesUsing(template.body, privateValues),
-    { ...values, link: LINK_MARK },
+    { ...onScreen, link: LINK_MARK },
   );
   const at = marked.indexOf(LINK_MARK);
   let short = marked;
@@ -113,7 +137,7 @@ export function renderMessage(
     );
   }
   return {
-    title: fillTemplate(template.title, { ...values, link }),
+    title: fillTemplate(template.title, { ...onScreen, link }),
     text: fillTemplate(template.body, { ...values, link }),
     short: short.replaceAll(LINK_MARK, ""),
   };

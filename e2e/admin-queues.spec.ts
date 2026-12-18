@@ -71,7 +71,13 @@ async function raise(
   return data!.id as string;
 }
 
-async function messages(workerId: string, template: string, since: string) {
+/** The phone's words (`body`), or the email's (`message`). */
+async function messages(
+  workerId: string,
+  template: string,
+  since: string,
+  words: "body" | "message" = "body",
+) {
   const service = serviceClient();
   const { data: worker } = await service
     .from("workers")
@@ -80,11 +86,11 @@ async function messages(workerId: string, template: string, since: string) {
     .single();
   const { data } = await service
     .from("notifications")
-    .select("body")
+    .select("body, message")
     .eq("profile_id", worker!.profile_id)
     .eq("template", template)
     .gte("created_at", since);
-  return (data ?? []).map((row) => row.body as string);
+  return (data ?? []).map((row) => row[words] as string);
 }
 
 async function openMatter(page: Page, flagId: string) {
@@ -145,18 +151,34 @@ test("an admin takes a worker off a booking at risk, and the shift is offered ag
     status: "cancelled_by_admin",
     shifts: { status: "open" },
   });
+  // Our team's reason goes in the email and on the shift's page, never on
+  // the phone's screen (Codex pre-pilot re-check).
   expect(await messages(booking.workerId, "removed_from_shift", since)).toEqual(
     [
       expect.stringMatching(
-        /^Our team has taken you off Commercial cleaner for Westside Cleaning in Blacktown, .+\. Your white card expires the day before\. It doesn't count against your reliability\.$/,
+        /^Our team has taken you off Commercial cleaner for Westside Cleaning in Blacktown, [^.]+\. It doesn't count against your reliability\.$/,
       ),
     ],
   );
+  expect(
+    await messages(booking.workerId, "removed_from_shift", since, "message"),
+  ).toEqual([
+    expect.stringMatching(
+      /^Our team has taken you off Commercial cleaner for Westside Cleaning in Blacktown, .+\. Your white card expires the day before\. It doesn't count against your reliability\. Details: http.+\/worker\/shifts\/[0-9a-f-]+$/,
+    ),
+  ]);
 
   const worker = await pageAs(browser, "Priya Patel");
   await worker.goto("/worker/my-shifts");
   await expect(
     worker.getByRole("region", { name: "Taken off by our team" }),
+  ).toBeVisible();
+  // The message's link opens the shift's page, which gives the reason.
+  await worker.goto(`/worker/shifts/${booking.jobId}`);
+  await expect(
+    worker.getByText(
+      /Our team took you off this booking \(.+\)\. Why: Your white card expires the day before\. It doesn't count against your reliability\./,
+    ),
   ).toBeVisible();
   await worker.context().close();
 });
@@ -261,9 +283,9 @@ test("an admin reviews a worker on hold: their bookings, then lifting the hold",
   expect(await messages(booking.workerId, "hold_lifted", since)).toHaveLength(
     1,
   );
-  expect(await messages(booking.workerId, "removed_from_shift", since)).toEqual(
-    [expect.stringContaining("Your account is on hold.")],
-  );
+  expect(
+    await messages(booking.workerId, "removed_from_shift", since, "message"),
+  ).toEqual([expect.stringContaining("Your account is on hold.")]);
 });
 
 test("a worker whose visa limits their hours takes a shift, and admins are asked to check", async ({

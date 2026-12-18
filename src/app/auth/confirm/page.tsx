@@ -12,7 +12,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { brand } from "@/config/brand";
-import { getSessionUser } from "@/lib/auth";
+import { getSessionUser, signedInHere } from "@/lib/auth";
 import { safeNextPath } from "@/lib/redirects";
 import { roleHome } from "@/lib/roles";
 
@@ -32,7 +32,9 @@ export const metadata: Metadata = {
  *
  * If someone is already signed in on this device, they carry on, or sign
  * out first: signing out takes the device off their notifications, so the
- * next person doesn't get them (Codex re-check).
+ * next person doesn't get them (Codex re-check). That's from the session
+ * itself, so a profile that can't be read doesn't hide them (Codex pre-pilot
+ * re-check).
  */
 export default async function ConfirmPage({
   searchParams,
@@ -43,10 +45,24 @@ export default async function ConfirmPage({
   const type = typeof params.type === "string" ? params.type : "";
   const next = typeof params.next === "string" ? params.next : "";
   const valid = tokenHash !== "" && isEmailOtpType(type);
-  const user = valid ? await getSessionUser() : null;
+  const here = valid ? await signedInHere() : null;
 
-  if (user) {
-    const firstName = user.fullName?.trim().split(/\s+/)[0] || null;
+  if (here === "unknown") {
+    return (
+      <ConfirmCard
+        title="We couldn't check this device"
+        description="Try the link again in a minute."
+      >
+        <Button asChild size="lg" className="w-full">
+          <Link href={confirmPath({ tokenHash, type, next })}>Try again</Link>
+        </Button>
+      </ConfirmCard>
+    );
+  }
+
+  if (here) {
+    const user = await getSessionUser();
+    const firstName = user?.fullName?.trim().split(/\s+/)[0] || null;
     return (
       <ConfirmCard
         title="Already signed in"
@@ -54,7 +70,7 @@ export default async function ConfirmPage({
       >
         <div className="space-y-3">
           <Button asChild size="lg" className="w-full">
-            <Link href={safeNextPath(next, roleHome[user.role])}>
+            <Link href={safeNextPath(next, user ? roleHome[user.role] : "/")}>
               {firstName ? `Continue as ${firstName}` : "Continue"}
             </Link>
           </Button>

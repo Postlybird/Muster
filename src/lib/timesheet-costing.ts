@@ -42,6 +42,22 @@ const SELECT =
  */
 const LONGEST_HOURS_MINUTES = 16 * 60;
 
+/**
+ * The local days a correction could put the start of a shift's hours on:
+ * from 4 hours before its rostered start to its rostered finish
+ * (check_timesheet_hours()), so possibly the week before or after where
+ * they are now, as pay_waits_on_earlier_hours() reads them.
+ */
+export function startDaysWithin(
+  shift: { starts_at: string; ends_at: string },
+  timeZone: string,
+): [string, string] {
+  return [
+    dateKeyIn(Date.parse(shift.starts_at) - 4 * 60 * 60_000, timeZone),
+    dateKeyIn(shift.ends_at, timeZone),
+  ];
+}
+
 /** Timesheets by id or booking: only payable ones, or any (`anyStatus`). */
 async function loadHours(
   client: Client,
@@ -146,12 +162,18 @@ export async function costTimesheetsWith(
   // as the hours were or are now, even in the next week: a later shift's
   // short rest rate comes and goes with them (Codex targeted re-check).
   // Hours found not worked count as none, so they're in no booking's day.
+  // A correction can have moved hours from one week to another (a start
+  // can be put 4 hours before the rostered start, up to the rostered
+  // finish), so both weeks they could be in (Codex pre-pilot re-check).
   const weeks = new Set(
-    asked.map((row) => {
-      const day =
-        dayOf.get(row.assignment_id) ??
-        dateKeyIn(row.start_at, zoneOf(row.jobs?.sites?.state));
-      return `${row.worker_id}:${weekStart(day)}`;
+    asked.flatMap((row) => {
+      const zone = zoneOf(row.jobs?.sites?.state);
+      const shift = row.assignments?.shifts;
+      const days = [
+        dayOf.get(row.assignment_id) ?? dateKeyIn(row.start_at, zone),
+        ...(shift ? startDaysWithin(shift, zone) : []),
+      ];
+      return days.map((day) => `${row.worker_id}:${weekStart(day)}`);
     }),
   );
   const later = new Set(

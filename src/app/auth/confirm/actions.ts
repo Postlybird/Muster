@@ -3,7 +3,7 @@
 import type { EmailOtpType } from "@supabase/supabase-js";
 import { redirect } from "next/navigation";
 
-import { getSessionUser } from "@/lib/auth";
+import { signedInHere } from "@/lib/auth";
 import { safeNextPath } from "@/lib/redirects";
 import { roleHome } from "@/lib/roles";
 import { createClient } from "@/lib/supabase/server";
@@ -20,8 +20,9 @@ export async function confirmSignIn(formData: FormData): Promise<void> {
     redirect("/login?error=link");
   }
   // Someone signed in since the page opened: they carry on or sign out
-  // first, so their notifications don't stay on this device (Codex re-check).
-  if (await getSessionUser()) {
+  // first, so their notifications don't stay on this device (Codex re-check),
+  // even if their profile couldn't be read (Codex pre-pilot re-check).
+  if ((await signedInHere()) !== null) {
     redirect(
       confirmPath({
         tokenHash,

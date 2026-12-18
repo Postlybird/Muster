@@ -116,9 +116,14 @@ export async function reviewPhoto(
     .eq("id", workerId);
   if (error) return saveFailed(error);
   if (!decision.approve) {
-    await notify("photo_rejected", worker.profile_id, {
-      reason: decision.reason,
-    });
+    // The page shows the reason, which the notification leaves off phone
+    // screens (Codex pre-pilot re-check), as do the others below.
+    await notify(
+      "photo_rejected",
+      worker.profile_id,
+      { reason: decision.reason },
+      { url: "/worker/onboarding/about" },
+    );
   }
   return done(workerId, decision.approve ? "Photo approved" : "Photo rejected");
 }
@@ -169,9 +174,12 @@ export async function reviewIdentity(
     "selfie",
   ]);
   if (!decision.approve) {
-    await notify("id_rejected", worker.profile_id, {
-      reason: decision.reason,
-    });
+    await notify(
+      "id_rejected",
+      worker.profile_id,
+      { reason: decision.reason },
+      { url: "/worker/onboarding/identity" },
+    );
   }
   return done(
     workerId,
@@ -238,9 +246,12 @@ export async function reviewRightToWork(
       .eq("id", rights.id);
     if (error) return saveFailed(error);
     const deleted = await evidenceDeleted();
-    await notify("rights_rejected", worker.profile_id, {
-      reason: decision.reason,
-    });
+    await notify(
+      "rights_rejected",
+      worker.profile_id,
+      { reason: decision.reason },
+      { url: "/worker/onboarding/right-to-work" },
+    );
     return doneAndRematch(
       worker,
       notDeletedYet("Right to work rejected", deleted, "the document"),
@@ -361,10 +372,12 @@ export async function reviewTicket(
     (await checkedFilesDeleted(workerId, ["ticket"]));
 
   if (!decision.approve) {
-    await notify("ticket_rejected", worker.profile_id, {
-      ticket: name,
-      reason: decision.reason,
-    });
+    await notify(
+      "ticket_rejected",
+      worker.profile_id,
+      { ticket: name, reason: decision.reason },
+      { url: "/worker/onboarding/tickets" },
+    );
   } else if (worker.status === "active") {
     await notify("ticket_verified", worker.profile_id, { ticket: name });
   }

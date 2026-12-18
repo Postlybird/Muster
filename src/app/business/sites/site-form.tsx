@@ -65,7 +65,7 @@ export function SiteForm({
       <FormField
         id="site-name"
         label="Site name"
-        hint="What your team calls it, like 'Parramatta depot'."
+        hint="What your team calls it, like 'Parramatta depot'. Workers see it in messages on their phone, so leave out customers' names and home addresses."
         error={errors?.name}
       >
         {(props) => <Input {...props} name="name" defaultValue={values.name} />}

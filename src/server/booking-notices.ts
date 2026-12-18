@@ -1,6 +1,7 @@
 import "server-only";
 
 import {
+  asSentence,
   dateKeyIn,
   formatDayShort,
   formatTime,
@@ -444,7 +445,6 @@ export async function notifyRemovedFromShift(
   if (!job || !worker) return;
   const shifts = job.shifts.filter((s) => shiftIds.includes(s.id));
   if (shifts.length === 0) return;
-  const said = reason.trim();
   await notify(
     "removed_from_shift",
     worker.profile_id,
@@ -453,9 +453,9 @@ export async function notifyRemovedFromShift(
       work: job.category,
       suburb: job.suburb,
       shifts: shiftSummary(shifts, job.timeZone),
-      reason: `${said.charAt(0).toUpperCase()}${said.slice(1)}${/[.!?]$/.test(said) ? "" : "."}`,
+      reason: asSentence(reason),
     },
-    { url: "/worker/my-shifts", urgent: soon(shifts) },
+    { url: `/worker/shifts/${jobId}`, urgent: soon(shifts) },
   );
   if (!job.postedBy) return;
   await notify(

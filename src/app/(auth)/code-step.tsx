@@ -7,6 +7,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { turnOffThisDevice } from "@/lib/this-device";
 
 import { verifyCode } from "./login/actions";
 
@@ -58,14 +59,19 @@ export function CodeStep({
 
   const submit = () =>
     run(async () => {
-      const result = await verifyCode({
-        method: "email",
-        destination,
-        code,
-        next,
-      });
+      const input = { method: "email" as const, destination, code, next };
+      let result = await verifyCode(input);
+      // Someone else is signed in here: as signing out does, this device
+      // turns their notifications off first (Codex pre-pilot re-check).
+      if (result && "someoneElse" in result) {
+        const devices = await turnOffThisDevice();
+        result = await verifyCode({
+          ...input,
+          device: JSON.stringify(devices),
+        });
+      }
       // Success redirects, so we only get here on failure.
-      if (result && !result.ok) setError(result.error);
+      if (result && "error" in result) setError(result.error);
     });
 
   const resend = () =>

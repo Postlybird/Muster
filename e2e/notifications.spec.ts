@@ -2,6 +2,7 @@ import { expect, test, type APIRequestContext } from "@playwright/test";
 
 import {
   bookTestWorker,
+  enterEmailedCode,
   expectAccessible,
   pageAs,
   postTestJob,
@@ -234,6 +235,52 @@ test("a sign-in link opened where someone's signed in asks them to sign out firs
     page.getByRole("button", { name: "Sign in", exact: true }),
   ).toBeVisible();
   expect(await devices()).toBe(0);
+});
+
+// Codex pre-pilot re-check: a code typed on a page opened before someone
+// else signed in signs them out first, taking this device off their
+// notifications as signing out does, rather than switching accounts under
+// them.
+test("a code typed where someone else is signed in signs them out first", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const first = await personCalled("Fatima Al-Sayed");
+  const second = await personCalled("Hannah Schmidt");
+  const devices = async () =>
+    (
+      await serviceClient()
+        .from("push_subscriptions")
+        .select("id", { count: "exact", head: true })
+        .eq("profile_id", first.id)
+    ).count;
+  await page.goto("/login");
+  await page.getByLabel("Email address").fill(second.email);
+  const sentAfter = new Date();
+  await page.getByRole("button", { name: "Email me a code" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Check your email" }),
+  ).toBeVisible();
+
+  // Meanwhile Fatima signs in on another tab and turns notifications on.
+  const other = await page.context().newPage();
+  await signInAsDemo(other, "Fatima Al-Sayed");
+  await other.goto("/worker/settings");
+  await other.getByRole("button", { name: "Turn on notifications" }).click();
+  await expect(
+    other.getByRole("button", { name: "Turn off notifications" }),
+  ).toBeVisible();
+  expect(await devices()).toBe(1);
+  await other.close();
+
+  await enterEmailedCode(page, second.email, sentAfter);
+  await expect(page).toHaveURL(/\/worker$/);
+  expect(await devices()).toBe(0);
+  expect(
+    await page.evaluate(() => localStorage.getItem("demo-push-endpoint")),
+  ).toBeNull();
+  await page.goto("/worker/settings");
+  await expect(page.getByRole("main").getByText(second.email)).toBeVisible();
 });
 
 test("a worker with the phone app gets reminders there instead of emails", async ({

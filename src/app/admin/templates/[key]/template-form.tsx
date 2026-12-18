@@ -8,7 +8,7 @@ import { SubmitButton } from "@/components/forms/submit-button";
 import { useServerForm } from "@/components/forms/use-server-form";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { renderMessage } from "@/domain/notifications";
+import { renderMessage, type OffScreen } from "@/domain/notifications";
 import type { ActionState } from "@/lib/forms";
 
 /** A message's wording, with how it will look filled in. */
@@ -17,7 +17,7 @@ export function TemplateForm({
   initial,
   examples,
   worker,
-  privateValues,
+  offScreen,
 }: {
   action: (prev: ActionState, formData: FormData) => Promise<ActionState>;
   initial: { title: string; body: string };
@@ -25,8 +25,8 @@ export function TemplateForm({
   examples: Record<string, string>;
   /** Workers see the app version too (push and the Notifications page). */
   worker: boolean;
-  /** Placeholders whose sentences the app version leaves out. */
-  privateValues: readonly string[];
+  /** Placeholders the app version leaves out. */
+  offScreen: Required<OffScreen>;
 }) {
   const { state, onSubmit, pending, fieldErrors } = useServerForm(action);
   const [title, setTitle] = useState(initial.title);
@@ -35,8 +35,10 @@ export function TemplateForm({
     { title, body },
     examples,
     examples.link ?? "",
-    privateValues,
+    offScreen,
   );
+  const names = (list: readonly string[]) =>
+    list.map((name) => `{{${name}}}`).join(" or ");
 
   return (
     <div className="grid gap-8 lg:grid-cols-2">
@@ -96,8 +98,11 @@ export function TemplateForm({
           <div className="space-y-1 rounded-lg border bg-card p-4">
             <p className="text-sm text-muted-foreground">
               In the app and as a push notification (tapping it opens the link)
-              {privateValues.length > 0
-                ? `. Sentences with ${privateValues.map((name) => `{{${name}}}`).join(" or ")} are left out, to keep them off phone screens`
+              {offScreen.privateValues.length > 0
+                ? `. Sentences with ${names(offScreen.privateValues)} are left out, to keep them off phone screens`
+                : ""}
+              {offScreen.freeText.length > 0
+                ? `. ${names(offScreen.freeText)} is left out, as it's what someone wrote; the page it opens shows it`
                 : ""}
             </p>
             <p className="font-medium">{preview.title}</p>

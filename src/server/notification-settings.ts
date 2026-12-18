@@ -159,19 +159,19 @@ async function rememberDevice(device: ThisDevice | null) {
  * notifications before the session ends, so whoever uses it next doesn't
  * see their messages. The device is the cookie's and any the page sent
  * (`turnOffThisDevice()`), and each removal is tried three times (Codex
- * re-check). Only the signed-in person's own devices can be removed.
+ * re-check). Only the signed-in person's own devices can be removed. Says
+ * whether they all went; if not, the cookie stays for another try.
  */
-export async function takeThisDeviceOff(sent: string | null): Promise<void> {
+export async function takeThisDeviceOff(sent: string | null): Promise<boolean> {
   const store = await cookies();
   const saved = store.get(THIS_DEVICE)?.value;
-  if (saved) store.delete(THIS_DEVICE);
   const devices = new Map(
     [...devicesIn(saved), ...devicesIn(sent)].map((device) => [
       JSON.stringify(device),
       device,
     ]),
   );
-  if (devices.size === 0) return;
+  let done = true;
   const supabase = await createClient();
   for (const device of devices.values()) {
     for (let attempt = 1; ; attempt++) {
@@ -185,9 +185,12 @@ export async function takeThisDeviceOff(sent: string | null): Promise<void> {
       // Not allowed (signed out already) won't change by trying again.
       if (attempt === 3 || error.code === "42501") {
         console.error("Couldn't take this device off the account", error);
+        if (error.code !== "42501") done = false;
         break;
       }
       await new Promise((resolve) => setTimeout(resolve, attempt * 300));
     }
   }
+  if (done && saved) store.delete(THIS_DEVICE);
+  return done;
 }

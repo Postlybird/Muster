@@ -2,7 +2,8 @@
 
 import { Loader2, MapPin } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -21,10 +22,14 @@ import {
 } from "@/lib/clock-queue";
 import { formatDayShort, formatTime } from "@/lib/format";
 import { currentFix } from "@/lib/phone-location";
+import { signedInNow } from "@/lib/signed-in-as";
 
 import { clockShift, type ClockInput } from "./actions";
 
 const LABELS = { clock_in: "Clock in", clock_out: "Clock out" } as const;
+
+/** How long away before the page is refreshed when shown again. */
+const STALE_MS = 10 * 60_000;
 
 /**
  * Clocking in and out on the day (brief §4.6), with a location check. With
@@ -33,7 +38,10 @@ const LABELS = { clock_in: "Clock in", clock_out: "Clock out" } as const;
  * sent by the worker app as soon as it can (`ClockSender`); a clock-out can
  * be saved while the clock-in waits. Anything saved for this job shows
  * here, also once the shift is over, so the worker can say why when the
- * server asks (Codex re-check).
+ * server asks (Codex re-check). A tap is taken only while the person the
+ * page is for is signed in, so a page left open isn't used once someone
+ * else has signed in, and the page refreshes when shown again after a
+ * while, so it's never a day out of date (Codex pre-pilot re-check).
  */
 export function ClockCard({
   jobId,
@@ -49,6 +57,7 @@ export function ClockCard({
   /** The site's, for the saved times. */
   timeZone: string;
 }) {
+  const router = useRouter();
   const [busy, setBusy] = useState(false);
   // One the server wants a reason for before it takes it, with its booking.
   const [needsReason, setNeedsReason] = useState<{
@@ -74,27 +83,67 @@ export function ClockCard({
         ? null
         : "clock_out";
 
-  function keep(assignmentId: string, input: ClockInput) {
-    if (!keepClock({ ...input, jobId, assignmentId })) {
-      toast.error(
-        `Your phone couldn't keep your ${CLOCK_NAMES[input.kind]} to send later, so it hasn't gone. Try again when you have signal.`,
-      );
-    }
+  // Back to the app or tab after a while: the page as it is now. Not after
+  // a quick look elsewhere, or without signal, as a refresh that can't reach
+  // us swaps the page for the browser's offline one, and the clock with it.
+  useEffect(() => {
+    let hiddenAt = 0;
+    const onChange = () => {
+      if (document.visibilityState === "hidden") hiddenAt = Date.now();
+      else if (
+        navigator.onLine &&
+        hiddenAt &&
+        Date.now() - hiddenAt > STALE_MS
+      ) {
+        router.refresh();
+      }
+    };
+    document.addEventListener("visibilitychange", onChange);
+    return () => document.removeEventListener("visibilitychange", onChange);
+  }, [router]);
+
+  /**
+   * Whether the person this page is for is still the one signed in. If
+   * not, the page refreshes, once there's signal (as above).
+   */
+  async function stillTheirs() {
+    const now = await signedInNow();
+    if (now === undefined || now === userId) return true;
+    setNeedsReason(null);
+    setReason("");
+    toast.error(
+      now
+        ? "Someone else is signed in now, so this page is out of date."
+        : "You've been signed out, so this page is out of date.",
+    );
+    if (navigator.onLine) router.refresh();
+    return false;
+  }
+
+  function keep(assignmentId: string, input: ClockInput): boolean {
+    if (keepClock({ ...input, jobId, assignmentId })) return true;
+    toast.error(
+      `Your phone couldn't keep your ${CLOCK_NAMES[input.kind]} to send later, so it hasn't gone. Try again when you have signal.`,
+    );
+    return false;
   }
 
   async function send(assignmentId: string, input: ClockInput) {
     const result = await clockShift(jobId, assignmentId, input).catch(
       () => null,
     );
-    // No signal, something on our side, or someone else signed in since
-    // the page loaded: it waits on the phone.
+    // No signal, something on our side, or the server couldn't tell it's
+    // them just now: it waits on the phone. Not if someone else signed in
+    // since the tap, as it's never kept for this person.
     const outcome = result ? outcomeOf(result) : "retry";
     if (outcome === "reason") {
       setNeedsReason({ assignmentId, input });
       return;
     }
+    if (outcome === "account" && !(await stillTheirs())) return;
     if (outcome === "retry" || outcome === "account") {
-      keep(assignmentId, input);
+      // Kept, or the reason typed stays to try again.
+      if (!keep(assignmentId, input)) return;
     } else if (result?.status === "error") {
       toast.error(result.message);
       return;
@@ -104,7 +153,7 @@ export function ClockCard({
   }
 
   async function onClock() {
-    if (!live || !clockNext) return;
+    if (!live || !clockNext || !(await stillTheirs())) return;
     setBusy(true);
     try {
       const fix = await currentFix();
@@ -129,7 +178,7 @@ export function ClockCard({
   async function onReason(event: React.FormEvent) {
     event.preventDefault();
     const why = reason.trim();
-    if (!why) return;
+    if (!why || !(await stillTheirs())) return;
     if (asking) {
       // The worker app sends it straight away.
       if (

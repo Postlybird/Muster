@@ -110,3 +110,13 @@ export function formatCalendarDate(isoDate: string): string {
   const [year, month, day] = isoDate.split("-");
   return year && month && day ? `${day}/${month}/${year}` : isoDate;
 }
+
+/**
+ * Something our team typed, as a sentence: a capital first and a full stop
+ * at the end ("your white card expires" → "Your white card expires.").
+ */
+export function asSentence(text: string): string {
+  const said = text.trim();
+  if (!said) return "";
+  return `${said.charAt(0).toUpperCase()}${said.slice(1)}${/[.!?]$/.test(said) ? "" : "."}`;
+}

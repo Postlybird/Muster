@@ -42,6 +42,27 @@ describe("filling in templates", () => {
     ]);
     expect(templateProblems("Hi {{name}}", ["name"])).toEqual([]);
   });
+
+  // Codex pre-pilot re-check: a placeholder broken over lines would slip
+  // past the sentences left off phone screens, so it isn't one.
+  it("takes a placeholder only on one line", () => {
+    expect(templateProblems("Go to {{\naddress\n}}.", ["address"])).toEqual([
+      "Each placeholder needs {{ and }} around its name",
+    ]);
+    expect(fillTemplate("Go to {{\naddress}}.", { address: "1 Main St" })).toBe(
+      "Go to {{\naddress}}.",
+    );
+  });
+
+  it("refuses what stays off phone screens where phones show it", () => {
+    expect(
+      templateProblems(
+        "Hours: {{note}} at {{site}}",
+        ["note", "site"],
+        ["note"],
+      ),
+    ).toEqual(["{{note}} stays off phone screens, so it can't go here"]);
+  });
 });
 
 describe("messages", () => {
@@ -95,7 +116,7 @@ describe("messages", () => {
       reminder,
       values,
       "https://example.com/worker/shifts/1",
-      ["address", "report_to"],
+      { privateValues: ["address", "report_to"] },
     );
     expect(message.short).toBe(
       "Reminder: Commercial cleaner for Westside Pty. Ltd. on Wed 4 Nov from 7:00 am.",
@@ -112,9 +133,32 @@ describe("messages", () => {
         },
         values,
         "",
-        ["address"],
+        { privateValues: ["address"] },
       ).short,
     ).toBe("Thanks.");
+  });
+
+  // Codex pre-pilot re-check: what a business or our team wrote could say
+  // anything, so phones show the rest of the message without it.
+  it("leave what someone wrote out of the app, push notifications and headings", () => {
+    const message = renderMessage(
+      {
+        title: "Hours for {{note}} {{address}}",
+        body: "Acme set your hours for {{day}}. {{note}} If that's not right, query them: {{link}}",
+      },
+      {
+        day: "Wed 4 Nov",
+        note: '"You left at 2:30. Call 0491 570 006."',
+        address: "12 Main St",
+      },
+      "https://example.com/t/1",
+      { privateValues: ["address"], freeText: ["note"] },
+    );
+    expect(message).toEqual({
+      title: "Hours for",
+      text: 'Acme set your hours for Wed 4 Nov. "You left at 2:30. Call 0491 570 006." If that\'s not right, query them: https://example.com/t/1',
+      short: "Acme set your hours for Wed 4 Nov.",
+    });
   });
 
   it("keep what follows a link in the middle", () => {

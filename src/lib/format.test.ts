@@ -114,3 +114,15 @@ describe("formatCalendarDate", () => {
     expect(formatCalendarDate("2026-07-01")).toBe("01/07/2026");
   });
 });
+
+describe("asSentence", () => {
+  it("starts with a capital and ends with a full stop, once", async () => {
+    const { asSentence } = await import("./format");
+    expect(asSentence(" your white card expires ")).toBe(
+      "Your white card expires.",
+    );
+    expect(asSentence("Is it fixed?")).toBe("Is it fixed?");
+    expect(asSentence("Done.")).toBe("Done.");
+    expect(asSentence("  ")).toBe("");
+  });
+});

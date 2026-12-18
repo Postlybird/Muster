@@ -35,11 +35,15 @@ export async function saveTemplate(
     ...Object.keys(template.values),
     ...Object.keys(SHARED_VALUES),
   ];
+  // Headings show on phone screens (Codex pre-pilot re-check).
   const titleProblems = !title
     ? ["Enter a title"]
     : title.length > 200
       ? ["Keep it to 200 characters"]
-      : templateProblems(title, allowed);
+      : templateProblems(title, allowed, [
+          ...(template.privateValues ?? []),
+          ...(template.freeText ?? []),
+        ]);
   const bodyProblems = !body
     ? ["Enter the message"]
     : body.length > 4000

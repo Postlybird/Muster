@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 
 import { isDemoEmail } from "@/config/demo";
+import { signedInHere } from "@/lib/auth";
 import { isDemoMode } from "@/lib/env";
 import { safeNextPath } from "@/lib/redirects";
 import { roleHome, signupRoleFor } from "@/lib/roles";
@@ -12,6 +13,7 @@ import { createClient } from "@/lib/supabase/server";
 import { CLOSED_ACCOUNT_MESSAGE } from "@/server/accounts";
 import { isReviewSignIn, reviewSignIn } from "@/server/app-review";
 import { cleanEmail, sendEmailCode } from "@/server/email-codes";
+import { takeThisDeviceOff } from "@/server/notification-settings";
 
 /** Everyone signs in with an email address (owner, 31/10/2026). */
 export type LoginMethod = "email";
@@ -20,7 +22,10 @@ export type SendCodeResult =
   | { ok: true; method: LoginMethod; destination: string }
   | { ok: false; error: string };
 
-export type VerifyCodeResult = { ok: false; error: string };
+export type VerifyCodeResult =
+  | { ok: false; error: string }
+  /** Someone else is signed in here: send this device's notifications. */
+  | { ok: false; someoneElse: true };
 
 const sendCodeSchema = z.object({
   method: z.literal("email"),
@@ -35,13 +40,17 @@ const verifyCodeSchema = z.object({
   destination: z.string().trim().min(1).max(254),
   code: z.string().trim(),
   next: z.string().max(500).optional(),
+  /** This device's notifications, which it turned off (`turnOffThisDevice()`). */
+  device: z.string().max(10_000).optional(),
 });
+
+const UNAVAILABLE = "We couldn't sign you in just now. Try again in a minute.";
 
 /** What the app stores' reviewers are told when their code doesn't sign in. */
 const REVIEW_ERRORS = {
   wrong: "That code didn't work. Check it and try again.",
   closed: CLOSED_ACCOUNT_MESSAGE,
-  unavailable: "We couldn't sign you in just now. Try again in a minute.",
+  unavailable: UNAVAILABLE,
 } as const;
 
 /** Step 1: email a 6-digit sign-in code and link. */
@@ -81,10 +90,25 @@ export async function verifyCode(
   if (!parsed.success) {
     return { ok: false, error: "Enter the 6-digit code." };
   }
-  const { destination, next } = parsed.data;
+  const { destination, next, device } = parsed.data;
   const code = parsed.data.code.replace(/\s/g, "");
   if (!/^\d{6}$/.test(code)) {
     return { ok: false, error: "Enter the 6-digit code." };
+  }
+
+  // Someone else is signed in on this device, on a page opened before they
+  // signed in, say. As signing out does, this browser or phone first turns
+  // their notifications off itself (`someoneElse`, then `device`), the
+  // server takes it off their account, and they're signed out here, before
+  // the code is used (Codex pre-pilot re-check).
+  const here = await signedInHere();
+  if (here === "unknown") return { ok: false, error: UNAVAILABLE };
+  if (here && here.email !== destination.toLowerCase()) {
+    if (device === undefined) return { ok: false, someoneElse: true };
+    if (!(await takeThisDeviceOff(device))) {
+      return { ok: false, error: UNAVAILABLE };
+    }
+    await (await createClient()).auth.signOut({ scope: "local" });
   }
 
   const review = await reviewSignIn(destination, code);

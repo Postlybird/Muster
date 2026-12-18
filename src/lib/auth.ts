@@ -47,6 +47,23 @@ export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
   };
 });
 
+/**
+ * Who is signed in on this device, from the verified session token alone,
+ * so a profile that can't be read doesn't count as nobody (Codex pre-pilot
+ * re-check): their id and email, null for nobody, or "unknown" when the
+ * token couldn't be checked.
+ */
+export async function signedInHere(): Promise<
+  { id: string; email: string } | null | "unknown"
+> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.auth.getClaims();
+  if (error) return "unknown";
+  const id = data?.claims?.sub;
+  if (!id) return null;
+  return { id, email: String(data.claims.email ?? "").toLowerCase() };
+}
+
 /** Redirects to sign-in if nobody is signed in. */
 async function requireUser(next?: string): Promise<SessionUser> {
   const user = await getSessionUser();

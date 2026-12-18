@@ -66,7 +66,7 @@ async function render<K extends TemplateKey>(
     await templateText(key),
     { brand: brand.name, contact: contactLine(), ...values },
     link,
-    TEMPLATES[key].privateValues,
+    TEMPLATES[key],
   );
 }
 

@@ -116,9 +116,18 @@ export type TemplateDefinition = {
   /**
    * Placeholders kept off phone screens, like an address: any sentence
    * with one is left out of push notifications and the app's list, however
-   * the wording is changed (Codex re-check). Emails and texts keep them.
+   * the wording is changed (Codex re-check), and none goes in the heading.
+   * Emails and texts keep them.
    */
   privateValues?: readonly string[];
+  /**
+   * What a business or our team wrote, like a note on changed hours, which
+   * could say anything (a customer's name or number): left out of the
+   * heading, push notifications and the app's list, which keep the rest of
+   * its sentence (Codex pre-pilot re-check). The worker reads it on the page
+   * the message opens; emails keep it.
+   */
+  freeText?: readonly string[];
   /** Email subject, or the heading of a push notification. */
   title: string;
   body: string;
@@ -196,8 +205,9 @@ export const TEMPLATES = {
       shifts: "Wed 4 Nov, 7:00 am to 3:00 pm",
       reason: "Your White Card expires before then.",
     },
+    freeText: ["reason"],
     title: "You're off a shift",
-    body: "Our team has taken you off {{work}} for {{business}} in {{suburb}}, {{shifts}}. {{reason}} It doesn't count against your reliability. Your shifts: {{link}}",
+    body: "Our team has taken you off {{work}} for {{business}} in {{suburb}}, {{shifts}}. {{reason}} It doesn't count against your reliability. Details: {{link}}",
   }),
   reminder_day_before: define({
     audience: "worker",
@@ -277,6 +287,7 @@ export const TEMPLATES = {
       hours: "7:00 am to 2:30 pm, 30 min break",
       note: '"You left at 2:30."',
     },
+    freeText: ["note"],
     title: "Your hours were changed",
     body: "{{business}} set your hours for {{day}} at {{site}} to {{hours}}. {{note}} If that's not right, query them: {{link}}",
   }),
@@ -304,6 +315,7 @@ export const TEMPLATES = {
       outcome: "the hours are 7:00 am to 2:30 pm, 30 min break",
       resolution: "The supervisor confirmed you stayed until 2:30.",
     },
+    freeText: ["resolution"],
     title: "Your query is settled",
     body: "We've settled the query about your hours for {{day}} at {{site}}: {{outcome}}. {{resolution}} {{link}}",
   }),
@@ -401,8 +413,9 @@ export const TEMPLATES = {
     label: "Photo not accepted",
     when: "Our team asks a worker for a new photo.",
     values: { reason: "Your face needs to be clearly visible." },
+    freeText: ["reason"],
     title: "Please change your photo",
-    body: "Please change your photo: {{reason}} Open the app to upload a new one.",
+    body: "Please change your photo. {{reason}} Open the app to upload a new one.",
   }),
   id_rejected: define({
     audience: "worker",
@@ -410,8 +423,9 @@ export const TEMPLATES = {
     label: "ID not accepted",
     when: "Our team couldn't check a worker's ID.",
     values: { reason: "The photo of your licence is blurry." },
+    freeText: ["reason"],
     title: "We couldn't check your ID",
-    body: "We couldn't check your ID: {{reason}} Open the app to upload new photos.",
+    body: "We couldn't check your ID. {{reason}} Open the app to upload new photos.",
   }),
   rights_rejected: define({
     audience: "worker",
@@ -419,8 +433,9 @@ export const TEMPLATES = {
     label: "Right to work not confirmed",
     when: "Our team couldn't confirm a worker's right to work.",
     values: { reason: "VEVO shows no work rights for that visa." },
+    freeText: ["reason"],
     title: "We couldn't confirm your right to work",
-    body: "We couldn't confirm your right to work: {{reason}} Open the app to fix it.",
+    body: "We couldn't confirm your right to work. {{reason}} Open the app to fix it.",
   }),
   ticket_rejected: define({
     audience: "worker",
@@ -428,8 +443,9 @@ export const TEMPLATES = {
     label: "Ticket not accepted",
     when: "Our team couldn't accept a ticket.",
     values: { ticket: "White Card", reason: "The card number is cut off." },
+    freeText: ["reason"],
     title: "We couldn't accept your ticket",
-    body: "We couldn't accept your {{ticket}}: {{reason}} Open the app to fix it.",
+    body: "We couldn't accept your {{ticket}}. {{reason}} Open the app to fix it.",
   }),
   ticket_verified: define({
     audience: "worker",

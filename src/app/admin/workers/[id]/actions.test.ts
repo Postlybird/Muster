@@ -92,9 +92,12 @@ describe("checking ID files (Audit 05)", () => {
       message:
         "ID rejected. We couldn't delete the images yet; we'll try again every hour.",
     });
-    expect(notify).toHaveBeenCalledWith("id_rejected", "p1", {
-      reason: "Blurry",
-    });
+    expect(notify).toHaveBeenCalledWith(
+      "id_rejected",
+      "p1",
+      { reason: "Blurry" },
+      { url: "/worker/onboarding/identity" },
+    );
   });
 
   it("deletes nothing when the decision isn't saved", async () => {

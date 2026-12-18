@@ -23,7 +23,13 @@ import {
 } from "@/domain/jobs";
 import { ratingSummary } from "@/domain/ratings";
 import { requireRole } from "@/lib/auth";
-import { formatCents, formatDayShort, formatTime, zoneOf } from "@/lib/format";
+import {
+  asSentence,
+  formatCents,
+  formatDayShort,
+  formatTime,
+  zoneOf,
+} from "@/lib/format";
 import { shiftHours } from "@/lib/job-format";
 import { attendanceOf, cancellable, liveShift } from "@/lib/my-shifts";
 import { distanceLabel } from "@/lib/offers";
@@ -216,6 +222,26 @@ export default async function WorkerJobPage({
   const removed = (mine ?? []).filter(
     (s) => s.assignment_status === "cancelled_by_admin",
   );
+  // Why our team took them off, which their message leaves off phone
+  // screens (Codex pre-pilot re-check).
+  const { data: removals } = removed.length
+    ? await supabase
+        .from("assignments")
+        .select("cancellation_reason")
+        .in(
+          "id",
+          removed.flatMap((s) => (s.assignment_id ? [s.assignment_id] : [])),
+        )
+    : { data: null };
+  const removedWhy = [
+    ...new Set(
+      (removals ?? []).flatMap((row) =>
+        row.cancellation_reason?.trim()
+          ? [asSentence(row.cancellation_reason)]
+          : [],
+      ),
+    ),
+  ];
   const hourly =
     open[0]?.hourly_cents ??
     booked[0]?.hourly_cents ??
@@ -254,6 +280,7 @@ export default async function WorkerJobPage({
   // shows after the shift too (Codex re-check).
   const clock = (
     <ClockCard
+      key={user.id}
       jobId={id}
       userId={user.id}
       live={
@@ -514,8 +541,8 @@ export default async function WorkerJobPage({
             {removed
               .map((s) => formatDayShort(s.starts_at, siteZone))
               .join(", ")}
-            ). It doesn&apos;t count against your reliability. We&apos;ve sent
-            you a message saying why.
+            ). {removedWhy.length > 0 ? `Why: ${removedWhy.join(" ")} ` : null}
+            It doesn&apos;t count against your reliability.
           </AlertDescription>
         </Alert>
       ) : null}
