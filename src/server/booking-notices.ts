@@ -7,7 +7,7 @@ import {
   zoneNote,
   zoneOf,
 } from "@/lib/format";
-import { shiftSummary } from "@/lib/job-format";
+import { shiftSummary, workersLabel } from "@/lib/job-format";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { workerName } from "@/lib/timesheet-format";
 
@@ -544,38 +544,75 @@ export async function notifyPossibleNoShow(jobId: string, workerId: string) {
 }
 
 /**
- * Tells the business, and every admin, that nobody has taken a call-out
- * after the wait (a setting), so our team can ring around. False if not
- * everyone could be told, to try again (their messages are once each).
+ * Tells the business, and every admin, that the call-out shift the check
+ * found still needs someone after the wait (a setting), or 10 minutes
+ * before it starts, so our team can ring around. It reads the shift as it
+ * is now (Codex targeted re-check): how many it still needs, and once it
+ * has started, that workers can't take it. False if not everyone could be
+ * told, or the shift has filled or gone since, so the next check looks
+ * again (each message goes once).
  */
 export async function notifyCalloutUnfilled(
   jobId: string,
+  shiftId: string,
   minutes: number,
   reach: number,
 ): Promise<boolean> {
-  const job = await jobFacts(jobId);
-  if (!job) return false;
-  const first = job.shifts
-    .filter((s) => s.status === "open")
-    .toSorted((a, b) => a.starts_at.localeCompare(b.starts_at))[0];
-  if (!first) return true;
+  const [job, { data: shift, error }] = await Promise.all([
+    jobFacts(jobId),
+    createAdminClient()
+      .from("shifts")
+      .select("starts_at, status, headcount, assignments(status)")
+      .eq("id", shiftId)
+      .eq("job_id", jobId)
+      .maybeSingle(),
+  ]);
+  if (error) console.error(`Couldn't read call-out shift ${shiftId}`, error);
+  if (!job || shift?.status !== "open") return false;
+  const booked = shift.assignments.filter(
+    (assignment) => assignment.status === "confirmed",
+  ).length;
+  const left = Math.max(shift.headcount - booked, 1);
   const values = {
     work: job.category,
     site: job.site,
-    when: `${formatDayShort(first.starts_at, job.timeZone)} from ${formatTime(first.starts_at, job.timeZone)}`,
+    when: `${formatDayShort(shift.starts_at, job.timeZone)} from ${formatTime(shift.starts_at, job.timeZone)}`,
+    // "2 workers", or "1 more worker" once someone's booked.
+    needed: `${left}${booked > 0 ? " more" : ""} ${left === 1 ? "worker" : "workers"}`,
+  };
+  const toBusiness = {
+    url: `/business/jobs/${jobId}`,
+    dedupeKey: `callout_unfilled:${jobId}`,
+  };
+  const dedupeKey = `admin_callout_unfilled:${jobId}`;
+  if (Date.parse(shift.starts_at) <= Date.now()) {
+    const business =
+      !job.postedBy ||
+      (await notify(
+        "callout_started_unfilled",
+        job.postedBy,
+        values,
+        toBusiness,
+      ));
+    const admins = await notifyAdmins(
+      "admin_callout_started_unfilled",
+      { business: job.business, ...values },
+      { url: `/admin/businesses/${job.businessId}`, dedupeKey },
+    );
+    return business && admins;
+  }
+  const waited = {
+    ...values,
     minutes: String(minutes),
-    reach: reach === 1 ? "1 worker" : `${reach} workers`,
+    reach: workersLabel(reach),
   };
   const business =
     !job.postedBy ||
-    (await notify("callout_unfilled", job.postedBy, values, {
-      url: `/business/jobs/${jobId}`,
-      dedupeKey: `callout_unfilled:${jobId}`,
-    }));
+    (await notify("callout_unfilled", job.postedBy, waited, toBusiness));
   const admins = await notifyAdmins(
     "admin_callout_unfilled",
-    { business: job.business, ...values },
-    { url: "/admin/shifts", dedupeKey: `admin_callout_unfilled:${jobId}` },
+    { business: job.business, ...waited },
+    { url: "/admin/shifts", dedupeKey },
   );
   return business && admins;
 }

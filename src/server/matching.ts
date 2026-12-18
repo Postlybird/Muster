@@ -1,5 +1,6 @@
 import "server-only";
 
+import type { CostRules } from "@/domain/pay";
 import { formatCents, formatDayShort, formatTime, zoneOf } from "@/lib/format";
 import { matchJob, matchWorker, type UrgentOffer } from "@/lib/matching";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -13,7 +14,11 @@ import { getAllSettings } from "./settings";
  * one message per worker, for their first offered shift. Each is marked
  * told about the shifts offered only once the message is saved, so one
  * that couldn't be is offered again by the call-out job (Audit 05); the
- * message's key stops a second copy. Returns how many were told.
+ * message's key stops a second copy. A shift whose saved price doesn't
+ * include the call-out loading isn't offered yet (Codex targeted re-check):
+ * matching that read the job before it became a call-out can save the
+ * ordinary price after the call-out's, and the five-minute job prices it
+ * again and offers it then. Returns how many were told.
  */
 async function notifyUrgentOffers(offers: UrgentOffer[]): Promise<number> {
   const byWorker = new Map<string, { profileId: string; shiftIds: string[] }>();
@@ -30,13 +35,15 @@ async function notifyUrgentOffers(offers: UrgentOffer[]): Promise<number> {
   const { data: shifts } = await admin
     .from("shifts")
     .select(
-      "id, job_id, starts_at, jobs(fill_mode, categories(name), sites(suburb, state)), shift_pay(estimate_cents)",
+      "id, job_id, starts_at, jobs(fill_mode, categories(name), sites(suburb, state)), shift_pay(estimate_cents, cost_rules)",
     )
     .in("id", [...new Set([...byWorker.values()].map((w) => w.shiftIds[0]!))]);
   const told = await Promise.all(
     [...byWorker].map(async ([workerId, { profileId, shiftIds }]) => {
       const shift = shifts?.find((s) => s.id === shiftIds[0]);
-      if (!shift) return false;
+      const rules = shift?.shift_pay?.cost_rules as
+        CostRules | null | undefined;
+      if (!shift || !rules?.urgent) return false;
       const timeZone = zoneOf(shift.jobs?.sites?.state);
       const saved = await notify(
         "urgent_offer",

@@ -23,7 +23,22 @@ const SHIFTS = [
       categories: { name: "General labourer" },
       sites: { suburb: "Manly", state: "NSW" },
     },
-    shift_pay: { estimate_cents: 30_000 },
+    shift_pay: {
+      estimate_cents: 30_000,
+      cost_rules: { urgent: { payPct: 20, billPct: 20 } },
+    },
+  },
+  // Priced by matching that read the job before it became a call-out.
+  {
+    id: "s9",
+    job_id: "j9",
+    starts_at: "2026-12-18T19:00:00Z",
+    jobs: {
+      fill_mode: "auto",
+      categories: { name: "General labourer" },
+      sites: { suburb: "Manly", state: "NSW" },
+    },
+    shift_pay: { estimate_cents: 25_000, cost_rules: { urgent: null } },
   },
 ];
 
@@ -95,6 +110,16 @@ describe("call-out offers (Audit 05)", () => {
         ],
       },
     ]);
+  });
+
+  it("waits for a price with the call-out loading before offering a shift (Codex targeted re-check)", async () => {
+    matchJob.mockResolvedValue([
+      { profileId: "p1", workerId: "w1", shiftId: "s9" },
+    ]);
+    notify.mockResolvedValue(true);
+    await matchPostedJob("j9");
+    expect(notify).not.toHaveBeenCalled();
+    expect(marked).toEqual([]);
   });
 
   it("leaves a worker untold when their message couldn't be saved, so it's offered again", async () => {

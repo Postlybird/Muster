@@ -97,9 +97,15 @@ export function TakeShiftsForm({
             <p className="text-sm text-destructive">{fieldErrors.shift[0]}</p>
           ) : null}
         </fieldset>
-      ) : (
-        <input type="hidden" name="shift" value={shifts[0]?.id} />
-      )}
+      ) : shifts[0] ? (
+        // One shift: nothing to choose, but its day and amount still show,
+        // with any call-out loading (Codex targeted re-check).
+        <p className="flex flex-wrap gap-x-2 text-sm">
+          <input type="hidden" name="shift" value={shifts[0].id} />
+          <span className="font-medium">{shifts[0].day}</span>
+          <span className="text-muted-foreground">{shifts[0].detail}</span>
+        </p>
+      ) : null}
       {mode === "pick" ? (
         <WorkerWordsField
           id="note"

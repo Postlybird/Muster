@@ -97,9 +97,9 @@ test("open work becomes a call-out, and a worker accepts it from the text", asyn
   await expect(
     page.getByRole("heading", { name: "You're booked on 1 shift" }),
   ).toBeVisible();
-  await expect(page.getByRole("region", { name: "Pay" })).toContainText(
-    "where they apply, and the urgent call-out loading.",
-  );
+  await expect(
+    page.getByRole("region", { name: "You're booked on 1 shift" }),
+  ).toContainText("with the call-out loading");
 
   // His home screen has the call-out switches.
   await page.goto("/worker");
@@ -123,10 +123,23 @@ test("a worker booked before the work became a call-out isn't promised its loadi
     headcount: 2,
   });
   posted.push(jobId);
-  await moveShift(shiftId, 40 + Math.random() * 6);
+  const hours = 40 + Math.random() * 6;
+  await moveShift(shiftId, hours);
+  // And another shift on the job, the day before (Codex targeted re-check).
+  const start = Date.now() + (hours - 20) * 3_600_000;
+  const { data: earlier } = await serviceClient()
+    .from("shifts")
+    .insert({
+      job_id: jobId,
+      starts_at: new Date(start).toISOString(),
+      ends_at: new Date(start + 2 * 3_600_000).toISOString(),
+      headcount: 1,
+    })
+    .select("id")
+    .single();
   // Liam is booked at the ordinary rate, then the business makes the place
   // still open a call-out.
-  await bookTestWorker(shiftId, "Liam O'Brien");
+  const { workerId } = await bookTestWorker(shiftId, "Liam O'Brien");
   await signInAsDemo(page, "Lisa Nguyen");
   await page.goto(`/business/jobs/${jobId}`);
   await page.getByRole("button", { name: "Make it a call-out" }).click();
@@ -137,13 +150,30 @@ test("a worker booked before the work became a call-out isn't promised its loadi
   await expect(page.getByRole("region", { name: "Call-out" })).toBeVisible();
 
   // His booking keeps the rate it was made at, so his page doesn't say
-  // his pay includes the loading.
+  // its pay includes the loading; the other shift, offered to him as a
+  // call-out, does.
+  await serviceClient()
+    .from("shift_matches")
+    .upsert(
+      {
+        shift_id: earlier!.id,
+        worker_id: workerId,
+        eligible: true,
+        visible_from: new Date(Date.now() - 3_600_000).toISOString(),
+      },
+      { onConflict: "shift_id,worker_id" },
+    );
   await page.context().clearCookies();
   await signInAsDemo(page, "Liam O'Brien");
   await page.goto(`/worker/shifts/${jobId}`);
+  const booked = page.getByRole("region", {
+    name: "You're booked on 1 shift",
+  });
+  await expect(booked).toContainText("about $");
+  await expect(booked).not.toContainText("call-out loading");
   await expect(
-    page.getByRole("heading", { name: "You're booked on 1 shift" }),
-  ).toBeVisible();
+    page.getByRole("region", { name: "More shifts you can take" }),
+  ).toContainText("with the call-out loading");
   const pay = page.getByRole("region", { name: "Pay" });
   await expect(pay).toContainText("where they apply. They're before tax.");
   await expect(pay).not.toContainText("call-out loading");
@@ -246,7 +276,7 @@ test("a call-out nobody takes in 20 minutes alerts the business and our team", a
   const { data: messages } = await serviceClient()
     .from("dev_outbox")
     .select("body")
-    .like("body", "%Nobody has accepted%call-out%");
+    .like("body", "%call-out for%still needs 1 worker%");
   const bodies = (messages ?? []).map((m) => m.body);
   expect(
     bodies.filter((body) => body.includes(`/business/jobs/${jobId}`)),
@@ -267,6 +297,63 @@ test("a call-out nobody takes in 20 minutes alerts the business and our team", a
       .getByText(
         "It isn't filled yet, so our team is looking for someone too.",
       ),
+  ).toBeVisible();
+});
+
+test("a call-out that starts unfilled says workers can't take it now (Codex targeted re-check)", async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(90_000);
+  const { jobId, shiftId } = await postTestJob({
+    business: "Harbour Restoration",
+    site: "Granville flood job",
+    category: "Restoration technician",
+    fillMode: "auto",
+  });
+  posted.push(jobId);
+  // Made a call-out 3 minutes ago; it started a minute after that.
+  await moveShift(shiftId, -2 / 60);
+  await serviceClient()
+    .from("jobs")
+    .update({
+      type: "urgent",
+      callout_started_at: new Date(Date.now() - 3 * 60_000).toISOString(),
+      callout_alerted_at: null,
+    })
+    .eq("id", jobId);
+
+  const response = await request.get("/api/cron/callouts", {
+    headers: { Authorization: `Bearer ${process.env.CRON_SECRET}` },
+  });
+  expect(response.status()).toBe(200);
+
+  const { data: messages } = await serviceClient()
+    .from("dev_outbox")
+    .select("body")
+    .like("body", "%call-out for%has started and still needs 1 worker%");
+  const bodies = (messages ?? []).map((m) => m.body);
+  expect(
+    bodies.filter(
+      (body) =>
+        body.includes(`/business/jobs/${jobId}`) &&
+        body.includes("Workers can't accept it once it has started"),
+    ),
+  ).toHaveLength(1);
+  expect(
+    bodies.some(
+      (body) =>
+        body.includes("Harbour Restoration's call-out") &&
+        body.includes("/admin/businesses/"),
+    ),
+  ).toBe(true);
+
+  await signInAsDemo(page, "Lisa Nguyen");
+  await page.goto(`/business/jobs/${jobId}`);
+  await expect(
+    page
+      .getByRole("region", { name: "Call-out" })
+      .getByText("It's past the start time, and no one took it."),
   ).toBeVisible();
 });
 

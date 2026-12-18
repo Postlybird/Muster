@@ -4166,6 +4166,7 @@ export type Database = {
         Returns: {
           job_id: string;
           reach: number;
+          shift_id: string;
           waited_minutes: number;
         }[];
       };

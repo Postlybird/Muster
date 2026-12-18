@@ -40,7 +40,12 @@ export async function checkCallouts() {
   if (error) throw new Error(`Couldn't check call-outs: ${error.message}`);
   for (const row of data ?? []) {
     if (
-      !(await notifyCalloutUnfilled(row.job_id, row.waited_minutes, row.reach))
+      !(await notifyCalloutUnfilled(
+        row.job_id,
+        row.shift_id,
+        row.waited_minutes,
+        row.reach,
+      ))
     ) {
       const { error: undone } = await admin
         .from("jobs")

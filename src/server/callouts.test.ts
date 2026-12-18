@@ -10,7 +10,12 @@ const {
   priceUnpricedWork,
   sendMissedJobEmails,
 } = vi.hoisted(() => ({
-  flagged: [] as { job_id: string; waited_minutes: number; reach: number }[],
+  flagged: [] as {
+    job_id: string;
+    shift_id: string;
+    waited_minutes: number;
+    reach: number;
+  }[],
   reset: vi.fn(),
   notifyCalloutUnfilled: vi.fn(),
   offerOpenCallouts: vi.fn(),
@@ -49,8 +54,8 @@ beforeEach(() => {
 describe("checkCallouts", () => {
   it("flags a call-out again when not everyone could be told (Audit 04)", async () => {
     flagged.push(
-      { job_id: "j1", waited_minutes: 20, reach: 4 },
-      { job_id: "j2", waited_minutes: 25, reach: 0 },
+      { job_id: "j1", shift_id: "s1", waited_minutes: 20, reach: 4 },
+      { job_id: "j2", shift_id: "s2", waited_minutes: 25, reach: 0 },
     );
     notifyCalloutUnfilled
       .mockResolvedValueOnce(true)
@@ -61,8 +66,8 @@ describe("checkCallouts", () => {
       emailed: 0,
       flagged: 2,
     });
-    expect(notifyCalloutUnfilled).toHaveBeenCalledWith("j1", 20, 4);
-    expect(notifyCalloutUnfilled).toHaveBeenCalledWith("j2", 25, 0);
+    expect(notifyCalloutUnfilled).toHaveBeenCalledWith("j1", "s1", 20, 4);
+    expect(notifyCalloutUnfilled).toHaveBeenCalledWith("j2", "s2", 25, 0);
     expect(reset).toHaveBeenCalledTimes(1);
     expect(reset).toHaveBeenCalledWith("j2", { callout_alerted_at: null });
   });
@@ -79,7 +84,12 @@ describe("checkCallouts", () => {
 
   it("still flags call-outs when they couldn't be offered again", async () => {
     offerOpenCallouts.mockRejectedValue(new Error("down"));
-    flagged.push({ job_id: "j1", waited_minutes: 20, reach: 1 });
+    flagged.push({
+      job_id: "j1",
+      shift_id: "s1",
+      waited_minutes: 20,
+      reach: 1,
+    });
     notifyCalloutUnfilled.mockResolvedValue(true);
     expect(await checkCallouts()).toEqual({
       priced: 0,
@@ -87,7 +97,7 @@ describe("checkCallouts", () => {
       emailed: 0,
       flagged: 1,
     });
-    expect(notifyCalloutUnfilled).toHaveBeenCalledWith("j1", 20, 1);
+    expect(notifyCalloutUnfilled).toHaveBeenCalledWith("j1", "s1", 20, 1);
   });
 
   it("prices posted work matching missed, and goes on if it can't (Codex review)", async () => {
@@ -107,7 +117,12 @@ describe("checkCallouts", () => {
     sendMissedJobEmails.mockResolvedValue(2);
     expect(await checkCallouts()).toMatchObject({ emailed: 2 });
     sendMissedJobEmails.mockRejectedValue(new Error("down"));
-    flagged.push({ job_id: "j1", waited_minutes: 20, reach: 1 });
+    flagged.push({
+      job_id: "j1",
+      shift_id: "s1",
+      waited_minutes: 20,
+      reach: 1,
+    });
     notifyCalloutUnfilled.mockResolvedValue(true);
     expect(await checkCallouts()).toEqual({
       priced: 0,

@@ -91,6 +91,8 @@ type ShiftTimes = {
   ends_at: string;
   break_minutes: number;
   estimate_cents: number | null;
+  /** Whether its amount includes the call-out loading (Codex targeted re-check). */
+  callout_loading: boolean | null;
 };
 
 /** The hours (in the site's time zone), break and estimated pay. */
@@ -98,7 +100,9 @@ function shiftDetail(shift: ShiftTimes, timeZone: string): string {
   const parts = [shiftHours(shift, timeZone)];
   if (shift.break_minutes) parts.push(`${shift.break_minutes}-minute break`);
   if (shift.estimate_cents !== null) {
-    parts.push(`about ${formatCents(shift.estimate_cents)}`);
+    parts.push(
+      `about ${formatCents(shift.estimate_cents)}${shift.callout_loading ? " with the call-out loading" : ""}`,
+    );
   }
   return parts.join(" · ");
 }
@@ -169,7 +173,13 @@ export default async function WorkerJobPage({
   if (!job) return <Gone />;
   // Times are the site's local time, wherever the worker is.
   const siteZone = zoneOf(job.state);
-  const open = offers ?? [];
+  // An open shift on a call-out is offered at the call-out price; a
+  // booking's or application's amount says for itself, as work made a
+  // call-out after a booking keeps that booking's (Codex re-check).
+  const open = (offers ?? []).map((shift) => ({
+    ...shift,
+    callout_loading: shift.job_type === "urgent",
+  }));
   const booked = (mine ?? []).filter(
     (s) => s.assignment_status === "confirmed",
   );
@@ -213,12 +223,6 @@ export default async function WorkerJobPage({
     null;
   const distance = distanceLabel(open[0]?.distance_km ?? null, "from home");
   const urgent = job.job_type === "urgent";
-  // Whether the amounts shown include the call-out loading: an open shift's
-  // on a call-out, and a booking's or application's from its own terms, as
-  // work made a call-out after a booking keeps that booking's (Codex re-check).
-  const calloutLoading =
-    (urgent && open.length > 0) ||
-    [...booked, ...applied].some((shift) => shift.callout_loading);
   const address = [
     job.address_line1,
     [job.suburb, job.state, job.postcode].filter(Boolean).join(" "),
@@ -576,9 +580,7 @@ export default async function WorkerJobPage({
         </p>
         <p className="text-sm text-muted-foreground">
           The amounts for each shift include weekend, night and overtime rates
-          where they apply
-          {calloutLoading ? ", and the urgent call-out loading" : ""}.
-          They&apos;re before tax.
+          where they apply. They&apos;re before tax.
         </p>
       </Section>
 

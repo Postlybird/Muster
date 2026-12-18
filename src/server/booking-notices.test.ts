@@ -1,15 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  notifyCalloutUnfilled,
   notifyFirstApplicant,
   notifyIfFilled,
   sendMissedJobEmails,
 } from "./booking-notices";
 
-// A stand-in for the database: the job is `job.current`, and every update
-// is kept, with its filters, in `updates`.
+// A stand-in for the database: the job is `job.current`, a shift read on
+// its own `shift.current`, and every update is kept, with its filters, in
+// `updates`.
 type Update = { values: Record<string, unknown>; filters: unknown[][] };
-const { due, job, notify, updates } = vi.hoisted(() => ({
+const { due, job, notify, notifyAdmins, shift, updates } = vi.hoisted(() => ({
   due: {
     current: { data: [], error: null } as {
       data: { job_id: string; kind: string }[] | null;
@@ -18,10 +20,12 @@ const { due, job, notify, updates } = vi.hoisted(() => ({
   },
   job: { current: null as Record<string, unknown> | null },
   notify: vi.fn(),
+  notifyAdmins: vi.fn(),
+  shift: { current: null as Record<string, unknown> | null },
   updates: [] as Update[],
 }));
 
-function table() {
+function table(name: string) {
   const filters: unknown[][] = [];
   const chain = {
     select: () => chain,
@@ -37,7 +41,10 @@ function table() {
       filters.push([column, value]);
       return chain;
     },
-    maybeSingle: async () => ({ data: job.current, error: null }),
+    maybeSingle: async () => ({
+      data: name === "shifts" ? shift.current : job.current,
+      error: null,
+    }),
     then: (done: (value: unknown) => unknown) =>
       done({ data: null, error: null }),
   };
@@ -51,7 +58,7 @@ vi.mock("@/lib/supabase/admin", () => ({
       name === "job_emails_due" ? due.current : { data: null, error: null },
   }),
 }));
-vi.mock("./notifications", () => ({ notify, notifyAdmins: vi.fn() }));
+vi.mock("./notifications", () => ({ notify, notifyAdmins }));
 vi.mock("./settings", () => ({ getAllSettings: vi.fn() }));
 
 /** A job at a Sydney site, with one shift on Friday 18 Dec at 9:00 am. */
@@ -92,9 +99,12 @@ beforeEach(() => {
   vi.setSystemTime(new Date("2026-12-16T00:00:00Z"));
   due.current = { data: [], error: null };
   job.current = null;
+  shift.current = null;
   updates.length = 0;
   notify.mockReset();
   notify.mockResolvedValue(true);
+  notifyAdmins.mockReset();
+  notifyAdmins.mockResolvedValue(true);
 });
 
 afterEach(() => {
@@ -250,5 +260,104 @@ describe("emails missed when the worker applied or accepted (Codex re-check)", (
     due.current = { data: null, error: { message: "down" } };
     await expect(sendMissedJobEmails()).rejects.toThrow("down");
     expect(notify).not.toHaveBeenCalled();
+  });
+});
+
+describe("a call-out that still needs someone (Codex targeted re-check)", () => {
+  /** Two open call-out shifts: Friday 18 Dec at 9 am and Saturday's. */
+  function calloutJob() {
+    postedJob({
+      shifts: [
+        filled[0]!,
+        {
+          id: "s2",
+          starts_at: "2026-12-18T22:00:00Z",
+          ends_at: "2026-12-19T06:00:00Z",
+          status: "open",
+        },
+      ].map((s) => ({ ...s, status: "open" })),
+    });
+  }
+
+  it("names the shift the check found, and how many more it needs", async () => {
+    calloutJob();
+    shift.current = {
+      starts_at: "2026-12-18T22:00:00Z",
+      status: "open",
+      headcount: 2,
+      assignments: [{ status: "confirmed" }, { status: "cancelled_by_worker" }],
+    };
+    expect(await notifyCalloutUnfilled("j1", "s2", 20, 4)).toBe(true);
+    const values = {
+      work: "Commercial cleaner",
+      site: "Depot",
+      when: "Sat 19 Dec from 9:00 am",
+      needed: "1 more worker",
+      minutes: "20",
+      reach: "4 workers",
+    };
+    expect(notify).toHaveBeenCalledWith("callout_unfilled", "p1", values, {
+      url: "/business/jobs/j1",
+      dedupeKey: "callout_unfilled:j1",
+    });
+    expect(notifyAdmins).toHaveBeenCalledWith(
+      "admin_callout_unfilled",
+      { business: "Westside Cleaning", ...values },
+      { url: "/admin/shifts", dedupeKey: "admin_callout_unfilled:j1" },
+    );
+  });
+
+  it("says once it has started that workers can't take it", async () => {
+    vi.setSystemTime(new Date("2026-12-17T22:05:00Z"));
+    calloutJob();
+    shift.current = {
+      starts_at: "2026-12-17T22:00:00Z",
+      status: "open",
+      headcount: 1,
+      assignments: [],
+    };
+    expect(await notifyCalloutUnfilled("j1", "s1", 8, 3)).toBe(true);
+    const values = {
+      work: "Commercial cleaner",
+      site: "Depot",
+      when: "Fri 18 Dec from 9:00 am",
+      needed: "1 worker",
+    };
+    expect(notify).toHaveBeenCalledWith(
+      "callout_started_unfilled",
+      "p1",
+      values,
+      { url: "/business/jobs/j1", dedupeKey: "callout_unfilled:j1" },
+    );
+    expect(notifyAdmins).toHaveBeenCalledWith(
+      "admin_callout_started_unfilled",
+      { business: "Westside Cleaning", ...values },
+      { url: "/admin/businesses/b1", dedupeKey: "admin_callout_unfilled:j1" },
+    );
+  });
+
+  it("tells no one once the shift has filled, so the next check looks again", async () => {
+    calloutJob();
+    shift.current = {
+      starts_at: "2026-12-18T22:00:00Z",
+      status: "filled",
+      headcount: 1,
+      assignments: [{ status: "confirmed" }],
+    };
+    expect(await notifyCalloutUnfilled("j1", "s2", 20, 4)).toBe(false);
+    expect(notify).not.toHaveBeenCalled();
+    expect(notifyAdmins).not.toHaveBeenCalled();
+  });
+
+  it("says when not everyone could be told", async () => {
+    calloutJob();
+    shift.current = {
+      starts_at: "2026-12-18T22:00:00Z",
+      status: "open",
+      headcount: 1,
+      assignments: [],
+    };
+    notifyAdmins.mockResolvedValue(false);
+    expect(await notifyCalloutUnfilled("j1", "s2", 20, 4)).toBe(false);
   });
 });

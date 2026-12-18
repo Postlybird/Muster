@@ -27,7 +27,7 @@ against a site that's already running instead.
 | Before we open for shifts   | `launch-notice` (the notice on every page and the sign-up pages, what workers hear straight after signing up and businesses on their dashboard, and the email to everyone once we're open, with how many really went) |
 | 4.1 Worker onboarding       | `worker-onboarding` (registering, the quick sign-up, shifts near them before they're checked, getting ready to work through to submitted, the emailed Fair Work statements, rejected checks, profile and availability), `admin-verification` (checks, activation, rejections, VEVO) |
 | 4.2 Business onboarding     | `business-onboarding` (registering to submitted on one screen, the alert to our team, the first shift and site while we check them, ABNs we can't use), `admin-businesses` (approval, account terms, cancelled ABNs), `business-account` (sites, team and roles, an invite that can't be emailed, agreement) |
-| 4.3 Posting work            | `post-work` (cost before posting, posting again from the dashboard, templates, favourites' head start, urgent call-outs, who can post, no shifts after the date our rates are in for), `callouts` (making open work a call-out, accepting from the text, counting only the workers it reached, the 20-minute alert, the loading promised only where a worker's pay includes it), `state-tickets` (each state's own working with children check for workers and for work)                                               |
+| 4.3 Posting work            | `post-work` (cost before posting, posting again from the dashboard, templates, favourites' head start, urgent call-outs, who can post, no shifts after the date our rates are in for), `callouts` (making open work a call-out, accepting from the text, counting only the workers it reached, the 20-minute alert, one that starts unfilled, the loading shown against each shift whose pay includes it), `state-tickets` (each state's own working with children check for workers and for work)                                               |
 | 4.4 Filling work            | `find-shifts` (what workers see, without the address), `bookings` (picking applicants, notes with applications, first in, workers the business has had before ranking higher, a first applicant's email that couldn't be saved going at the next check, and one no longer true when it's due not going), `reminders`, `overtime` (overtime from a worker's other shifts: shown before picking, held back from first-in shifts unless allowed, and charged to the later booking; 10 hours between shifts: a business can't book a worker closer and is told why, and a shift that ran late raises a matter for our team, then the next shift is paid the short rest rate, which the business isn't charged), `admin-queues` (a worker whose visa limits their hours is booked, and admins are asked to check)                                                                        |
 | 4.5 Cancellations, no-shows | `cancellations` (worker and business cancellations, holds after no-shows)                                                                                                            |
 | 4.6 On the day              | `on-the-day` (clocking in and out on site, without signal, with a reason once back online, on a shared phone, kept for its worker when someone else signs in on a page left open, sent again without a tap, answered after the shift, a late clock-out telling the worker and the next business what start gives the rest, safety reports, arrivals), `timesheets` (approving, changing, queries, auto-approval, missed clock-outs, each worker's pay at each rate with overtime, the meal allowance for more than 2 hours of overtime)                  |
@@ -339,6 +339,21 @@ the key that stops an invoice being emailed twice
   and signing out takes their device off. `e2e/bookings.spec.ts`: a first
   applicant's email that's no longer true when it's due isn't sent, and its
   job can be emailed again.
+- `supabase/tests/database/50_codex_targeted_stage2.test.sql` (targeted
+  re-check, Stage 2): a shift that started before its work became a
+  call-out isn't flagged as one; the alert is about the call-out shift, not
+  an earlier one still open; a call-out posted just before it started is
+  the shift flagged. Fails against the earlier check.
+- `src/server/booking-notices.test.ts` (Stage 2): the late call-out alert
+  names the shift the check found and how many more workers it needs, says
+  once it has started that workers can't take it, and tells no one once the
+  shift has filled. `src/server/matching.test.ts`: a call-out isn't offered
+  until its saved price includes the loading. Each fails against the
+  earlier code.
+- `e2e/callouts.spec.ts` (Stage 2): a call-out that starts unfilled tells
+  the business workers can't accept it now, and gives our team the
+  business's details; on a job with an ordinary booking and a call-out
+  shift, only the call-out shift's amount says it includes the loading.
 
 ## The Phase 1 acceptance run
 
