@@ -61,7 +61,7 @@ test("booked workers are reminded the day before, once", async ({
       .like("body", `%Reminder: %/worker/shifts/${jobId}`);
     expect(emails).toHaveLength(1);
     expect(emails![0]!.body).toMatch(
-      /Commercial cleaner for Westside Cleaning on \w{3} \d+ \w{3} from .* at .*, Blacktown\./,
+      /Commercial cleaner for Westside Cleaning on \w{3} \d+ \w{3} from [^.]*\. Go to .*, Blacktown\./,
     );
   } finally {
     // Out of the way of later runs.

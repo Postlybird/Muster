@@ -27,6 +27,8 @@ function report(result: ClockResult) {
  * worker app: when one is saved, once there's a connection again, and
  * every 30 seconds while any wait (Codex re-check). One the server wants a
  * reason for waits for the worker, and this says so on every other page.
+ * If someone else has signed in since the page loaded, it refreshes, so
+ * theirs are sent instead and this worker's wait for them.
  */
 export function ClockSender({ userId }: { userId: string }) {
   const router = useRouter();
@@ -37,8 +39,8 @@ export function ClockSender({ userId }: { userId: string }) {
 
   const run = useCallback(() => {
     void sendSaved(userId, clockShift, report)
-      .then((settled) => {
-        if (settled) router.refresh();
+      .then((refresh) => {
+        if (refresh) router.refresh();
       })
       .catch(() => undefined);
   }, [userId, router]);

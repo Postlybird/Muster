@@ -3,11 +3,12 @@
 import type { EmailOtpType } from "@supabase/supabase-js";
 import { redirect } from "next/navigation";
 
+import { getSessionUser } from "@/lib/auth";
 import { safeNextPath } from "@/lib/redirects";
 import { roleHome } from "@/lib/roles";
 import { createClient } from "@/lib/supabase/server";
 
-import { isEmailOtpType } from "./otp-types";
+import { confirmPath, isEmailOtpType } from "./otp-types";
 
 /** Uses the one-time link token. Only runs when the person presses the button. */
 export async function confirmSignIn(formData: FormData): Promise<void> {
@@ -17,6 +18,17 @@ export async function confirmSignIn(formData: FormData): Promise<void> {
 
   if (!tokenHash || !isEmailOtpType(type)) {
     redirect("/login?error=link");
+  }
+  // Someone signed in since the page opened: they carry on or sign out
+  // first, so their notifications don't stay on this device (Codex re-check).
+  if (await getSessionUser()) {
+    redirect(
+      confirmPath({
+        tokenHash,
+        type,
+        next: typeof next === "string" ? next : "",
+      }),
+    );
   }
 
   const supabase = await createClient();

@@ -311,3 +311,64 @@ test("a first applicant's email that couldn't be saved goes at the next check (C
     .single();
   expect(told?.first_applicant_emailed_at).toEqual(expect.any(String));
 });
+
+// Codex re-check: an email held for quiet hours went out after the job had
+// changed.
+test("a first applicant's email that's no longer true when it's due isn't sent", async ({
+  request,
+}) => {
+  const { jobId, shiftId } = await postTestJob({
+    business: "Harbour Restoration",
+    site: "Granville flood job",
+    category: "Restoration technician",
+    fillMode: "pick",
+  });
+  posted.push(jobId);
+  // Saved while someone had applied, and held for quiet hours; nobody's
+  // applied now.
+  const service = serviceClient();
+  const { data: job } = await service
+    .from("jobs")
+    .update({ first_applicant_emailed_at: new Date().toISOString() })
+    .eq("id", jobId)
+    .select("posted_by")
+    .single();
+  const { data: held } = await service
+    .from("notifications")
+    .insert({
+      profile_id: job!.posted_by!,
+      template: "first_applicant",
+      title:
+        "Your first applicant: Restoration technician at Granville flood job",
+      body: "Someone has applied for Restoration technician.",
+      message: "Someone has applied for Restoration technician.",
+      url: `/business/jobs/${jobId}`,
+      send_after: new Date(Date.now() - 60_000).toISOString(),
+      dedupe_key: `first_applicant:${jobId}`,
+      shift_ids: [shiftId],
+    })
+    .select("id")
+    .single();
+
+  const response = await request.get("/api/cron/notifications", {
+    headers: { Authorization: `Bearer ${process.env.CRON_SECRET}` },
+  });
+  expect(response.status()).toBe(200);
+  const { data: after } = await service
+    .from("notifications")
+    .select("withdrawn_reason, dedupe_key, delivered_at")
+    .eq("id", held!.id)
+    .single();
+  expect(after).toEqual({
+    withdrawn_reason: "job_changed",
+    dedupe_key: null,
+    delivered_at: null,
+  });
+  // The next to apply is the first the business hears of.
+  const { data: told } = await service
+    .from("jobs")
+    .select("first_applicant_emailed_at")
+    .eq("id", jobId)
+    .single();
+  expect(told?.first_applicant_emailed_at).toBeNull();
+});

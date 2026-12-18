@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { shiftsLabel, takeOutcome } from "@/domain/bookings";
 import type { FillMode } from "@/domain/jobs";
 import { workerWordsProblem } from "@/domain/worker-words";
+import { getSessionUser } from "@/lib/auth";
 import { formatTime, zoneOf } from "@/lib/format";
 import { failure, success, type ActionState } from "@/lib/forms";
 import { createClient } from "@/lib/supabase/server";
@@ -195,10 +196,16 @@ export type ClockInput = {
   reason: string;
   /** Sent later from the phone (no signal, or a failure on our side). */
   offline: boolean;
+  /** Who was signed in when it happened; none on ones saved before we noted it. */
+  userId?: string;
 };
 
-/** Clocking in or out; `retry` when it may go through later, as it's on our side. */
-export type ClockResult = ActionState & { retry?: true };
+/**
+ * Clocking in or out; `retry` when it may go through later, as it's on our
+ * side, and `otherAccount` when someone else is signed in now, so it waits
+ * for the person it's from (Codex re-check).
+ */
+export type ClockResult = ActionState & { retry?: true; otherAccount?: true };
 
 function finiteOrNull(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
@@ -210,6 +217,13 @@ export async function clockShift(
   assignmentId: string,
   input: ClockInput,
 ): Promise<ClockResult> {
+  // Never sent as whoever is signed in now, which would lose it.
+  if (input.userId && (await getSessionUser())?.id !== input.userId) {
+    return {
+      ...failure("Someone else is signed in, so this waits for you."),
+      otherAccount: true,
+    };
+  }
   const { worker } = await getMyWorker();
   if (!UUID.test(assignmentId)) return failure("That shift isn't available.");
   const occurredAt = new Date(input.occurredAt);

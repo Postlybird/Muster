@@ -75,7 +75,7 @@ export function ClockCard({
         : "clock_out";
 
   function keep(assignmentId: string, input: ClockInput) {
-    if (!keepClock({ ...input, jobId, assignmentId, userId })) {
+    if (!keepClock({ ...input, jobId, assignmentId })) {
       toast.error(
         `Your phone couldn't keep your ${CLOCK_NAMES[input.kind]} to send later, so it hasn't gone. Try again when you have signal.`,
       );
@@ -86,14 +86,16 @@ export function ClockCard({
     const result = await clockShift(jobId, assignmentId, input).catch(
       () => null,
     );
-    // No signal, or something on our side: it waits on the phone.
+    // No signal, something on our side, or someone else signed in since
+    // the page loaded: it waits on the phone.
     const outcome = result ? outcomeOf(result) : "retry";
     if (outcome === "reason") {
       setNeedsReason({ assignmentId, input });
       return;
     }
-    if (outcome === "retry") keep(assignmentId, input);
-    else if (result?.status === "error") {
+    if (outcome === "retry" || outcome === "account") {
+      keep(assignmentId, input);
+    } else if (result?.status === "error") {
       toast.error(result.message);
       return;
     } else if (result?.status === "success") toast.success(result.message);
@@ -114,6 +116,7 @@ export function ClockCard({
         accuracy: fix?.accuracy ?? null,
         reason: "",
         offline: false,
+        userId,
       };
       // After what's already saved, in order.
       if (ours.length > 0 || !navigator.onLine) keep(live.assignmentId, input);
@@ -129,8 +132,11 @@ export function ClockCard({
     if (!why) return;
     if (asking) {
       // The worker app sends it straight away.
-      replaceSaved(asking, { ...asking, reason: why, needsReason: false });
-      setReason("");
+      if (
+        replaceSaved(asking, { ...asking, reason: why, needsReason: false })
+      ) {
+        setReason("");
+      } else toast.error("Your phone couldn't save that. Try again.");
       return;
     }
     if (!needsReason) return;

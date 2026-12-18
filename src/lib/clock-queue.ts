@@ -5,17 +5,17 @@ import type {
 
 /**
  * Clock-ins and clock-outs kept on the phone, with the time they happened,
- * until the server takes them (brief §4.6): saved when there's no signal,
- * or when something on our side stopped one going through. Each belongs to
- * the worker who saved it, so on a shared phone nobody else's are sent or
- * lost, and the worker app sends them from any page, trying again while
- * any wait (Codex re-check). Runs only in the browser.
+ * until the server takes them or turns them down for good, however long
+ * that takes (brief §4.6): saved when there's no signal, or when something
+ * on our side stopped one going through. Each belongs to the worker who
+ * saved it (`userId`) and goes only while they're signed in, so on a shared
+ * phone nobody else's are sent or lost, and the worker app sends them from
+ * any page, trying again while any wait (Codex re-checks). Runs only in the
+ * browser.
  */
 export type SavedClock = ClockInput & {
   jobId: string;
   assignmentId: string;
-  /** Whose it is, the signed-in person's id; none on ones saved before. */
-  userId?: string;
   /** The server wants a reason: no location, or away from the site. */
   needsReason?: boolean;
 };
@@ -34,13 +34,24 @@ export const CLOCK_NAMES = {
 /** How often saved ones are tried again while any wait. */
 export const RETRY_MS = 30_000;
 
-/** None is kept longer: its shift's hours are in and approved by then. */
-const KEPT_MS = 7 * 24 * 3_600_000;
-
 const QUEUE_KEY = "clock-queue";
 
 // Read through a tiny store, so screens show what's saved straight away.
 const listeners = new Set<() => void>();
+
+function tellListeners() {
+  for (const listener of listeners) listener();
+}
+
+/**
+ * Ones the server settled that the phone then couldn't take off: this tab
+ * neither sends nor shows them again (Codex re-check).
+ */
+const settledHere = new Set<string>();
+
+function keyOf(item: SavedClock): string {
+  return `${item.assignmentId} ${item.kind} ${item.occurredAt}`;
+}
 
 export function subscribe(listener: () => void) {
   listeners.add(listener);
@@ -52,11 +63,16 @@ export function subscribe(listener: () => void) {
 }
 
 export function queueSnapshot(): string {
+  let stored: string;
   try {
-    return localStorage.getItem(QUEUE_KEY) ?? "[]";
+    stored = localStorage.getItem(QUEUE_KEY) ?? "[]";
   } catch {
     return "[]";
   }
+  if (settledHere.size === 0) return stored;
+  return JSON.stringify(
+    parse(stored).filter((item) => !settledHere.has(keyOf(item))),
+  );
 }
 
 function parse(snapshot: string): SavedClock[] {
@@ -88,7 +104,7 @@ function writeQueue(items: SavedClock[]): boolean {
   } catch {
     kept = false;
   }
-  for (const listener of listeners) listener();
+  tellListeners();
   return kept;
 }
 
@@ -140,9 +156,16 @@ export function nextToSend(
   return undefined;
 }
 
-/** What the server's answer means: ask why, try again later, or done (taken, or turned down for good). */
-export function outcomeOf(result: ClockResult): "reason" | "retry" | "done" {
+/**
+ * What the server's answer means: ask why, try again later, wait for the
+ * person it's from to sign in again, or done (taken, or turned down for
+ * good).
+ */
+export function outcomeOf(
+  result: ClockResult,
+): "reason" | "retry" | "account" | "done" {
   if (result.status !== "error") return "done";
+  if (result.otherAccount) return "account";
   if (result.fieldErrors?.reason) return "reason";
   return result.retry ? "retry" : "done";
 }
@@ -152,9 +175,11 @@ let again = false;
 
 /**
  * Sends this person's saved clock-ins and clock-outs, one run at a time,
- * reporting each one the server settles, and says whether any was. A call
- * made meanwhile has the run go again, for anything saved since, and gets
- * false, as the run's own caller refreshes.
+ * reporting each one the server settles, and says whether the page should
+ * refresh: one was settled, or someone else is signed in now, so the rest
+ * wait for this person (Codex re-check). A call made meanwhile has the run
+ * go again, for anything saved since, and gets false, as the run's own
+ * caller refreshes.
  */
 export function sendSaved(
   userId: string,
@@ -172,11 +197,6 @@ export function sendSaved(
     const waiting = new Set<string>();
     let settled = false;
     try {
-      const all = parse(queueSnapshot());
-      const kept = all.filter(
-        (item) => Date.now() - Date.parse(item.occurredAt) < KEPT_MS,
-      );
-      if (kept.length < all.length) writeQueue(kept);
       do {
         again = false;
         for (;;) {
@@ -193,9 +213,11 @@ export function sendSaved(
             accuracy,
             reason,
             offline: true,
+            userId: item.userId,
           }).catch(() => null);
           if (!result) return settled; // Still no signal.
           const outcome = outcomeOf(result);
+          if (outcome === "account") return true;
           if (outcome === "retry") waiting.add(item.assignmentId);
           else {
             const changed = replaceSaved(
@@ -206,8 +228,14 @@ export function sendSaved(
               settled = true;
               report(result);
             }
-            // Never sent twice: the phone couldn't change what's saved.
-            if (!changed) return settled;
+            if (!changed) {
+              // The phone couldn't change what's saved: never sent twice.
+              if (outcome === "done") {
+                settledHere.add(keyOf(item));
+                tellListeners();
+              }
+              return settled;
+            }
           }
         }
       } while (again);

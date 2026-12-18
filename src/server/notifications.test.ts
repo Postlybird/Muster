@@ -456,6 +456,119 @@ describe("a message that no longer applies when it's due", () => {
     expect(messages()[0]).toMatchObject({ withdrawn_reason: "offer_closed" });
   });
 
+  // Codex re-check: a business's email held for quiet hours went out after
+  // the job had changed.
+  describe("a business's email about its job", () => {
+    const BUSINESS = {
+      ...WORKER,
+      id: "p2",
+      email: "owner@example.com",
+      workers: null,
+    };
+    /** Job j1's two shifts, s1 and s2, as the check reads them. */
+    function jobOf(
+      shifts: { id: string; status: string; applications?: string[] }[],
+    ) {
+      const job = {
+        status: "posted",
+        shifts: shifts.map(({ id, status, applications = [] }, day) => ({
+          id,
+          status,
+          starts_at: `2026-12-1${8 + day}T22:00:00Z`,
+          applications: applications.map((state) => ({ status: state })),
+        })),
+      };
+      db.set(
+        "shifts",
+        shifts.map(({ id }) => ({ id, job_id: "j1", jobs: job })),
+      );
+      return job;
+    }
+    const filled = () =>
+      notify(
+        "job_filled",
+        "p2",
+        { work: "Cleaner", site: "Ryde", start: "Sat 19 Dec at 9:00 am" },
+        { dedupeKey: "job_filled:j1", shiftIds: ["s1"] },
+      );
+
+    beforeEach(() => {
+      vi.setSystemTime(new Date("2026-12-16T11:00:00Z")); // 10 pm in Sydney
+      db.set("profiles", [{ ...BUSINESS }]);
+      db.set("jobs", [
+        {
+          id: "j1",
+          first_applicant_emailed_at: "2026-12-16T11:00:00Z",
+          filled_emailed_at: "2026-12-16T11:00:00Z",
+        },
+      ]);
+    });
+
+    it("says all booked only while every shift still is, and again once it is", async () => {
+      const job = jobOf([
+        { id: "s1", status: "filled" },
+        { id: "s2", status: "filled" },
+      ]);
+      await filled();
+      // A worker cancels Sunday's shift, which reopens, overnight.
+      job.shifts[1]!.status = "open";
+      await jobAfter(9 * 3600);
+      expect(sendEmail).not.toHaveBeenCalled();
+      expect(messages()[0]).toMatchObject({
+        withdrawn_reason: "job_changed",
+        dedupe_key: null,
+      });
+      expect(db.get("jobs")![0]!.filled_emailed_at).toBeNull();
+
+      // Booked again, it goes, once.
+      job.shifts[1]!.status = "filled";
+      await filled();
+      await filled();
+      expect(sendEmail).toHaveBeenCalledTimes(1);
+      expect(sendEmail.mock.calls[0]![0]).toMatchObject({
+        to: "owner@example.com",
+        subject: "All booked: Cleaner at Ryde",
+      });
+    });
+
+    it("isn't sent when the shift it starts with won't go ahead", async () => {
+      const job = jobOf([
+        { id: "s1", status: "filled" },
+        { id: "s2", status: "filled" },
+      ]);
+      await filled();
+      job.shifts[0]!.status = "cancelled";
+      await jobAfter(9 * 3600);
+      expect(sendEmail).not.toHaveBeenCalled();
+      expect(messages()[0]).toMatchObject({ withdrawn_reason: "job_changed" });
+    });
+
+    it("tells of a first applicant only while someone's still applied", async () => {
+      const job = jobOf([
+        { id: "s1", status: "open", applications: ["applied"] },
+        { id: "s2", status: "open" },
+      ]);
+      const applicant = () =>
+        notify(
+          "first_applicant",
+          "p2",
+          { work: "Cleaner", site: "Ryde", shifts: "Sat 19 Dec – Sun 20 Dec" },
+          { dedupeKey: "first_applicant:j1", shiftIds: ["s1", "s2"] },
+        );
+      await applicant();
+      job.shifts[0]!.applications[0]!.status = "withdrawn";
+      await jobAfter(9 * 3600);
+      expect(sendEmail).not.toHaveBeenCalled();
+      expect(messages()[0]).toMatchObject({ withdrawn_reason: "job_changed" });
+      expect(db.get("jobs")![0]!.first_applicant_emailed_at).toBeNull();
+
+      // The next to apply is the first the business hears of.
+      job.shifts[1]!.applications.push({ status: "applied" });
+      await applicant();
+      expect(sendEmail).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it("is withdrawn for someone who closed their account after it was made", async () => {
     vi.setSystemTime(new Date("2026-12-16T11:00:00Z")); // 10 pm, held
     await notify("activated", "p1", {}, {});

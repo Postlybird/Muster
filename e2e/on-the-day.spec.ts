@@ -280,6 +280,55 @@ test("a clock-in saved on a shared phone waits for its own worker", async ({
   expect(await onPhone(page)).toBe("[]");
 });
 
+// Codex re-check: a page left open from before someone else signed in sent
+// the first worker's saved clock-in as the second, and it was lost.
+test("a page left open after someone else signs in keeps its worker's clock-in", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const shift = await shiftOnNow("Fatima Al-Sayed");
+  const assignmentId = (await assignmentOf(shift.shiftId, shift.workerId))!;
+  const at = Date.now() - 60_000;
+  const saved = [
+    savedClock(
+      shift,
+      assignmentId,
+      await profileOf(shift.workerId),
+      "clock_in",
+      at,
+      "No signal at the gate",
+    ),
+  ];
+  await signInAsDemo(page, "Fatima Al-Sayed");
+  await expect(page.getByRole("heading", { name: "Hi Fatima" })).toBeVisible();
+
+  // Hannah signs in from another tab, where Fatima's clock-in is saved.
+  await page.context().clearCookies();
+  const other = await page.context().newPage();
+  await signInAsDemo(other, "Hannah Schmidt");
+  await putOnPhone(other, saved);
+
+  // Fatima's page tries it, finds Hannah signed in, and refreshes as her.
+  await expect(page.getByRole("heading", { name: "Hi Hannah" })).toBeVisible();
+  expect(await onPhone(page)).toBe(JSON.stringify(saved));
+  expect(await eventsOf(assignmentId)).toEqual([]);
+  await other.close();
+
+  // Back on it, Fatima's goes once, with its time.
+  await page.context().clearCookies();
+  await signInAsDemo(page, "Fatima Al-Sayed");
+  await expect(page.getByText(/^Clocked in at/).first()).toBeVisible();
+  expect(await eventsOf(assignmentId)).toEqual([
+    {
+      kind: "clock_in",
+      occurred_at: at,
+      offline: true,
+      reason: "No signal at the gate",
+    },
+  ]);
+  expect(await onPhone(page)).toBe("[]");
+});
+
 // Codex re-check: one that couldn't go while the phone had signal waited
 // for the next tap or for the signal to drop and come back.
 test("a clock-in that couldn't go is tried again without another tap", async ({

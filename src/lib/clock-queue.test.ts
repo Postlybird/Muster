@@ -46,6 +46,11 @@ const why: ClockResult = {
   message: "Say why you're not at the site.",
   fieldErrors: { reason: ["Say why you're not at the site"] },
 };
+const elsewhere: ClockResult = {
+  status: "error",
+  message: "Someone else is signed in, so this waits for you.",
+  otherAccount: true,
+};
 
 describe("which saved clock-in or clock-out goes next (Codex re-check)", () => {
   it("sends only the signed-in worker's own, and ones saved before we noted whose", () => {
@@ -84,6 +89,7 @@ describe("which saved clock-in or clock-out goes next (Codex re-check)", () => {
     expect(outcomeOf(done)).toBe("done");
     expect(outcomeOf(why)).toBe("reason");
     expect(outcomeOf(retry)).toBe("retry");
+    expect(outcomeOf(elsewhere)).toBe("account");
     expect(outcomeOf({ status: "error", message: "Too late." })).toBe("done");
   });
 });
@@ -181,8 +187,27 @@ describe("sending what's saved (Codex re-check)", () => {
     expect(back.sent).toEqual(["h1 clock_in"]);
   });
 
+  it("stops, keeping everything, once someone else is signed in", async () => {
+    const first = item("hannah", "h1", "clock_in");
+    const other = item("hannah", "h2", "clock_in");
+    save(first, other);
+    const owners: (string | undefined)[] = [];
+    const send: SendClock = async (_job, _assignment, input) => {
+      owners.push(input.userId);
+      return elsewhere;
+    };
+    const report = vi.fn();
+    // The page refreshes, for whoever is signed in now.
+    expect(await sendSaved("hannah", send, report)).toBe(true);
+    expect(owners).toEqual(["hannah"]);
+    expect(report).not.toHaveBeenCalled();
+    expect(saved()).toEqual([first, other]);
+  });
+
   it("never sends one twice when the phone can't change what's saved", async () => {
-    save(item("hannah", "h1", "clock_in"));
+    // Its own booking, as this tab remembers it was sent.
+    const stuck = item("hannah", "h5", "clock_in");
+    save(stuck);
     vi.stubGlobal("localStorage", {
       getItem: (key: string) => stored[key] ?? null,
       setItem: () => {
@@ -192,20 +217,24 @@ describe("sending what's saved (Codex re-check)", () => {
     const { send, sent } = by({});
     const report = vi.fn();
     expect(await sendSaved("hannah", send, report)).toBe(true);
-    expect(sent).toEqual(["h1 clock_in"]);
+    // Not on the next tries either, and this tab stops showing it.
+    expect(await sendSaved("hannah", send, report)).toBe(false);
+    expect(await sendSaved("hannah", send, report)).toBe(false);
+    expect(sent).toEqual(["h5 clock_in"]);
     expect(report).toHaveBeenCalledTimes(1);
+    expect(saved()).toEqual([]);
+    expect(JSON.parse(stored["clock-queue"]!)).toEqual([stuck]);
   });
 
-  it("drops any more than a week old, unsent", async () => {
-    const old = item("fatima", "f1", "clock_in", {
-      occurredAt: new Date(Date.now() - 8 * 24 * HOUR).toISOString(),
-    });
-    const recent = item("fatima", "f2", "clock_in");
-    save(old, recent);
-    const { send, sent } = by({ "f2 clock_in": retry });
-    await sendSaved("hannah", send, vi.fn());
-    expect(sent).toEqual([]);
-    expect(saved()).toEqual([recent]);
+  it("keeps them however old, each for its own worker", async () => {
+    const longAgo = new Date(Date.now() - 9 * 24 * HOUR).toISOString();
+    const fatima = item("fatima", "f1", "clock_in", { occurredAt: longAgo });
+    const hannah = item("hannah", "h1", "clock_in", { occurredAt: longAgo });
+    save(fatima, hannah);
+    const { send, sent } = by({});
+    expect(await sendSaved("hannah", send, vi.fn())).toBe(true);
+    expect(sent).toEqual(["h1 clock_in"]);
+    expect(saved()).toEqual([fatima]);
   });
 
   it("runs once at a time, going again for one saved meanwhile", async () => {

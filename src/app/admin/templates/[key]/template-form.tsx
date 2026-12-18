@@ -17,6 +17,7 @@ export function TemplateForm({
   initial,
   examples,
   worker,
+  privateValues,
 }: {
   action: (prev: ActionState, formData: FormData) => Promise<ActionState>;
   initial: { title: string; body: string };
@@ -24,11 +25,18 @@ export function TemplateForm({
   examples: Record<string, string>;
   /** Workers see the app version too (push and the Notifications page). */
   worker: boolean;
+  /** Placeholders whose sentences the app version leaves out. */
+  privateValues: readonly string[];
 }) {
   const { state, onSubmit, pending, fieldErrors } = useServerForm(action);
   const [title, setTitle] = useState(initial.title);
   const [body, setBody] = useState(initial.body);
-  const preview = renderMessage({ title, body }, examples, examples.link ?? "");
+  const preview = renderMessage(
+    { title, body },
+    examples,
+    examples.link ?? "",
+    privateValues,
+  );
 
   return (
     <div className="grid gap-8 lg:grid-cols-2">
@@ -88,6 +96,9 @@ export function TemplateForm({
           <div className="space-y-1 rounded-lg border bg-card p-4">
             <p className="text-sm text-muted-foreground">
               In the app and as a push notification (tapping it opens the link)
+              {privateValues.length > 0
+                ? `. Sentences with ${privateValues.map((name) => `{{${name}}}`).join(" or ")} are left out, to keep them off phone screens`
+                : ""}
             </p>
             <p className="font-medium">{preview.title}</p>
             <p className="text-sm [overflow-wrap:anywhere] whitespace-pre-line">

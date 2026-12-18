@@ -11,7 +11,19 @@ import { turnOffThisDevice } from "@/lib/this-device";
  * it, this browser or phone first turns its own notifications off and sends
  * which device it was (Codex re-check).
  */
-export function SignOutButton({ className }: { className?: string }) {
+export function SignOutButton({
+  className,
+  next,
+  label = "Sign out",
+  prominent = false,
+}: {
+  className?: string;
+  /** Where to go once signed out, instead of the home page. */
+  next?: string;
+  label?: string;
+  /** A full-width button, for a page whose choice it is. */
+  prominent?: boolean;
+}) {
   const [busy, setBusy] = useState(false);
   const going = useRef(false);
 
@@ -37,13 +49,20 @@ export function SignOutButton({ className }: { className?: string }) {
       onSubmit={onSubmit}
     >
       <input type="hidden" name="device" defaultValue="" />
-      <Button type="submit" variant="ghost" size="sm" disabled={busy}>
+      {next ? <input type="hidden" name="next" value={next} /> : null}
+      <Button
+        type="submit"
+        variant={prominent ? "outline" : "ghost"}
+        size={prominent ? "lg" : "sm"}
+        className={prominent ? "w-full" : undefined}
+        disabled={busy}
+      >
         {busy ? (
           <Loader2 className="animate-spin" aria-hidden />
         ) : (
           <LogOut aria-hidden />
         )}
-        Sign out
+        {label}
       </Button>
     </form>
   );

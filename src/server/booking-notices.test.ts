@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   notifyFirstApplicant,
@@ -87,11 +87,18 @@ const filled = [
 ];
 
 beforeEach(() => {
+  // Two days before the shift: the all-booked email names a shift to come.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-16T00:00:00Z"));
   due.current = { data: [], error: null };
   job.current = null;
   updates.length = 0;
   notify.mockReset();
   notify.mockResolvedValue(true);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe("the first applicant's message (Codex review)", () => {
@@ -106,7 +113,11 @@ describe("the first applicant's message (Codex review)", () => {
       "first_applicant",
       "p1",
       expect.objectContaining({ work: "Commercial cleaner", site: "Depot" }),
-      { url: "/business/jobs/j1", dedupeKey: "first_applicant:j1" },
+      {
+        url: "/business/jobs/j1",
+        dedupeKey: "first_applicant:j1",
+        shiftIds: ["s1"],
+      },
     );
     expect(updates).toEqual([
       {
@@ -140,6 +151,30 @@ describe("the message that every shift is booked (Codex review)", () => {
     expect(notify).not.toHaveBeenCalled();
   });
 
+  it("starts with the first booked shift still to come (Codex targeted re-check)", async () => {
+    const started = {
+      ...filled[0]!,
+      id: "s0",
+      starts_at: "2026-12-15T22:00:00Z",
+      ends_at: "2026-12-16T06:00:00Z",
+    };
+    postedJob({ shifts: [started, ...filled] });
+    await notifyIfFilled("j1");
+    expect(notify).toHaveBeenCalledWith(
+      "job_filled",
+      "p1",
+      expect.objectContaining({ start: "Fri 18 Dec at 9:00 am" }),
+      expect.objectContaining({ shiftIds: ["s1"] }),
+    );
+  });
+
+  it("isn't made once every booked shift has started", async () => {
+    vi.setSystemTime(new Date("2026-12-17T23:00:00Z"));
+    postedJob({ shifts: filled });
+    await notifyIfFilled("j1");
+    expect(notify).not.toHaveBeenCalled();
+  });
+
   it("is saved with a key before the job is marked told", async () => {
     postedJob({ shifts: filled });
     notify.mockImplementation(async () => {
@@ -151,7 +186,11 @@ describe("the message that every shift is booked (Codex review)", () => {
       "job_filled",
       "p1",
       expect.objectContaining({ start: "Fri 18 Dec at 9:00 am" }),
-      { url: "/business/jobs/j1", dedupeKey: "job_filled:j1" },
+      {
+        url: "/business/jobs/j1",
+        dedupeKey: "job_filled:j1",
+        shiftIds: ["s1"],
+      },
     );
     expect(updates).toEqual([
       {
@@ -190,8 +229,16 @@ describe("emails missed when the worker applied or accepted (Codex re-check)", (
     };
     expect(await sendMissedJobEmails()).toBe(2);
     expect(notify.mock.calls.map((call) => call[3])).toEqual([
-      { url: "/business/jobs/j1", dedupeKey: "first_applicant:j1" },
-      { url: "/business/jobs/j1", dedupeKey: "job_filled:j1" },
+      {
+        url: "/business/jobs/j1",
+        dedupeKey: "first_applicant:j1",
+        shiftIds: ["s1"],
+      },
+      {
+        url: "/business/jobs/j1",
+        dedupeKey: "job_filled:j1",
+        shiftIds: ["s1"],
+      },
     ]);
     expect(updates.map((update) => Object.keys(update.values))).toEqual([
       ["first_applicant_emailed_at"],

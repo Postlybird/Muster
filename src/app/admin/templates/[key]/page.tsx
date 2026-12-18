@@ -74,6 +74,7 @@ export default async function TemplatePage({
         initial={override ?? { title: template.title, body: template.body }}
         examples={examples}
         worker={template.audience === "worker"}
+        privateValues={template.privateValues ?? []}
       />
 
       <section aria-labelledby="placeholders" className="space-y-3">

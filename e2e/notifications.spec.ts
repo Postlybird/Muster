@@ -123,8 +123,15 @@ test("a worker who turns notifications on gets them in the app instead of emails
 
   const { jobId } = await shiftTomorrow(name);
   await runJob(request, "reminders");
+  // The work, business and time, but never the address or who to call,
+  // which stay off the phone's screen (Codex re-check).
   expect(await sent("push", email, jobId)).toEqual([
-    expect.objectContaining({ subject: "Upcoming shift" }),
+    expect.objectContaining({
+      subject: "Upcoming shift",
+      body: expect.stringMatching(
+        /^Reminder: Commercial cleaner for Westside Cleaning on [^.]+\.$/,
+      ),
+    }),
   ]);
   expect(await sent("email", email, jobId)).toEqual([]);
 
@@ -188,6 +195,45 @@ test("signing out takes this device's notifications off the account", async ({
   expect(
     await page.evaluate(() => localStorage.getItem("demo-push-endpoint")),
   ).toBeNull();
+});
+
+// Codex re-check: someone else's sign-in link opened on this device doesn't
+// switch accounts behind the back of the person signed in, whose
+// notifications would otherwise keep coming here.
+test("a sign-in link opened where someone's signed in asks them to sign out first", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const { id } = await personCalled("Fatima Al-Sayed");
+  const devices = async () =>
+    (
+      await serviceClient()
+        .from("push_subscriptions")
+        .select("id", { count: "exact", head: true })
+        .eq("profile_id", id)
+    ).count;
+  await signInAsDemo(page, "Fatima Al-Sayed");
+  await page.goto("/worker/settings");
+  await page.getByRole("button", { name: "Turn on notifications" }).click();
+  await expect(
+    page.getByRole("button", { name: "Turn off notifications" }),
+  ).toBeVisible();
+  expect(await devices()).toBe(1);
+
+  await page.goto("/auth/confirm?token_hash=e2e-someone-else&type=magiclink");
+  await expect(
+    page.getByRole("heading", { name: "Already signed in" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Continue as Fatima" }),
+  ).toBeVisible();
+  await expectAccessible(page);
+  await page.getByRole("button", { name: "Sign out first" }).click();
+  await page.waitForURL((url) => url.pathname === "/auth/confirm");
+  await expect(
+    page.getByRole("button", { name: "Sign in", exact: true }),
+  ).toBeVisible();
+  expect(await devices()).toBe(0);
 });
 
 test("a worker with the phone app gets reminders there instead of emails", async ({

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { BrandMark } from "@/components/layout/brand-mark";
+import { SignOutButton } from "@/components/layout/sign-out-button";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -11,9 +12,12 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { brand } from "@/config/brand";
+import { getSessionUser } from "@/lib/auth";
+import { safeNextPath } from "@/lib/redirects";
+import { roleHome } from "@/lib/roles";
 
 import { confirmSignIn } from "./actions";
-import { isEmailOtpType } from "./otp-types";
+import { confirmPath, isEmailOtpType } from "./otp-types";
 
 export const metadata: Metadata = {
   title: "Sign in",
@@ -25,6 +29,10 @@ export const metadata: Metadata = {
  * itself; the person presses "Sign in". Email security scanners and link
  * previews open links automatically, and would otherwise use up the
  * one-time sign-in link before the person gets to it.
+ *
+ * If someone is already signed in on this device, they carry on, or sign
+ * out first: signing out takes the device off their notifications, so the
+ * next person doesn't get them (Codex re-check).
  */
 export default async function ConfirmPage({
   searchParams,
@@ -35,7 +43,67 @@ export default async function ConfirmPage({
   const type = typeof params.type === "string" ? params.type : "";
   const next = typeof params.next === "string" ? params.next : "";
   const valid = tokenHash !== "" && isEmailOtpType(type);
+  const user = valid ? await getSessionUser() : null;
 
+  if (user) {
+    const firstName = user.fullName?.trim().split(/\s+/)[0] || null;
+    return (
+      <ConfirmCard
+        title="Already signed in"
+        description={`${firstName ?? "Someone"} is signed in on this device. If that's you, carry on. If not, sign out first, then sign in with this link.`}
+      >
+        <div className="space-y-3">
+          <Button asChild size="lg" className="w-full">
+            <Link href={safeNextPath(next, roleHome[user.role])}>
+              {firstName ? `Continue as ${firstName}` : "Continue"}
+            </Link>
+          </Button>
+          <SignOutButton
+            prominent
+            label="Sign out first"
+            next={confirmPath({ tokenHash, type, next })}
+          />
+        </div>
+      </ConfirmCard>
+    );
+  }
+
+  return (
+    <ConfirmCard
+      title={valid ? `Sign in to ${brand.name}` : "This link doesn't work"}
+      description={
+        valid
+          ? "Press the button to finish signing in."
+          : "It may be incomplete or out of date. Send yourself a new code instead."
+      }
+    >
+      {valid ? (
+        <form action={confirmSignIn}>
+          <input type="hidden" name="token_hash" value={tokenHash} />
+          <input type="hidden" name="type" value={type} />
+          <input type="hidden" name="next" value={next} />
+          <Button type="submit" size="lg" className="w-full">
+            Sign in
+          </Button>
+        </form>
+      ) : (
+        <Button asChild size="lg" className="w-full">
+          <Link href="/login">Get a new code</Link>
+        </Button>
+      )}
+    </ConfirmCard>
+  );
+}
+
+function ConfirmCard({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description: string;
+  children: React.ReactNode;
+}) {
   return (
     <div className="flex flex-1 flex-col bg-muted/40">
       <header className="mx-auto flex w-full max-w-md items-center px-4 pt-6">
@@ -45,32 +113,11 @@ export default async function ConfirmPage({
         <Card>
           <CardHeader>
             <CardTitle>
-              <h1 className="text-2xl font-bold">
-                {valid ? `Sign in to ${brand.name}` : "This link doesn't work"}
-              </h1>
+              <h1 className="text-2xl font-bold">{title}</h1>
             </CardTitle>
-            <CardDescription>
-              {valid
-                ? "Press the button to finish signing in."
-                : "It may be incomplete or out of date. Send yourself a new code instead."}
-            </CardDescription>
+            <CardDescription>{description}</CardDescription>
           </CardHeader>
-          <CardContent>
-            {valid ? (
-              <form action={confirmSignIn}>
-                <input type="hidden" name="token_hash" value={tokenHash} />
-                <input type="hidden" name="type" value={type} />
-                <input type="hidden" name="next" value={next} />
-                <Button type="submit" size="lg" className="w-full">
-                  Sign in
-                </Button>
-              </form>
-            ) : (
-              <Button asChild size="lg" className="w-full">
-                <Link href="/login">Get a new code</Link>
-              </Button>
-            )}
-          </CardContent>
+          <CardContent>{children}</CardContent>
         </Card>
       </main>
     </div>

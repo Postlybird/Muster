@@ -23,18 +23,18 @@ against a site that's already running instead.
 | Flow                        | Browser tests                                                                                                                                                                        |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Moving between pages        | `navigation` (the loading bar while the next page loads)                                                                                                                 |
-| Signing in and registering  | `auth` (registering from the home page, emailed codes only, the email link, wrong codes, who can open what), `public` (the phone menu's Sign in and Register), `demo`, `admin-mfa` |
+| Signing in and registering  | `auth` (registering from the home page, emailed codes only, the email link, wrong codes, who can open what), `notifications` (a sign-in link opened where someone's signed in asks them to sign out first), `public` (the phone menu's Sign in and Register), `demo`, `admin-mfa` |
 | Before we open for shifts   | `launch-notice` (the notice on every page and the sign-up pages, what workers hear straight after signing up and businesses on their dashboard, and the email to everyone once we're open, with how many really went) |
 | 4.1 Worker onboarding       | `worker-onboarding` (registering, the quick sign-up, shifts near them before they're checked, getting ready to work through to submitted, the emailed Fair Work statements, rejected checks, profile and availability), `admin-verification` (checks, activation, rejections, VEVO) |
 | 4.2 Business onboarding     | `business-onboarding` (registering to submitted on one screen, the alert to our team, the first shift and site while we check them, ABNs we can't use), `admin-businesses` (approval, account terms, cancelled ABNs), `business-account` (sites, team and roles, an invite that can't be emailed, agreement) |
 | 4.3 Posting work            | `post-work` (cost before posting, posting again from the dashboard, templates, favourites' head start, urgent call-outs, who can post, no shifts after the date our rates are in for), `callouts` (making open work a call-out, accepting from the text, counting only the workers it reached, the 20-minute alert, the loading promised only where a worker's pay includes it), `state-tickets` (each state's own working with children check for workers and for work)                                               |
-| 4.4 Filling work            | `find-shifts` (what workers see, without the address), `bookings` (picking applicants, notes with applications, first in, workers the business has had before ranking higher, a first applicant's email that couldn't be saved going at the next check), `reminders`, `overtime` (overtime from a worker's other shifts: shown before picking, held back from first-in shifts unless allowed, and charged to the later booking; 10 hours between shifts: a business can't book a worker closer and is told why, and a shift that ran late raises a matter for our team, then the next shift is paid the short rest rate, which the business isn't charged), `admin-queues` (a worker whose visa limits their hours is booked, and admins are asked to check)                                                                        |
+| 4.4 Filling work            | `find-shifts` (what workers see, without the address), `bookings` (picking applicants, notes with applications, first in, workers the business has had before ranking higher, a first applicant's email that couldn't be saved going at the next check, and one no longer true when it's due not going), `reminders`, `overtime` (overtime from a worker's other shifts: shown before picking, held back from first-in shifts unless allowed, and charged to the later booking; 10 hours between shifts: a business can't book a worker closer and is told why, and a shift that ran late raises a matter for our team, then the next shift is paid the short rest rate, which the business isn't charged), `admin-queues` (a worker whose visa limits their hours is booked, and admins are asked to check)                                                                        |
 | 4.5 Cancellations, no-shows | `cancellations` (worker and business cancellations, holds after no-shows)                                                                                                            |
-| 4.6 On the day              | `on-the-day` (clocking in and out on site, without signal, with a reason once back online, on a shared phone, sent again without a tap, answered after the shift, a late clock-out telling the worker and the next business what start gives the rest, safety reports, arrivals), `timesheets` (approving, changing, queries, auto-approval, missed clock-outs, each worker's pay at each rate with overtime, the meal allowance for more than 2 hours of overtime)                  |
+| 4.6 On the day              | `on-the-day` (clocking in and out on site, without signal, with a reason once back online, on a shared phone, kept for its worker when someone else signs in on a page left open, sent again without a tap, answered after the shift, a late clock-out telling the worker and the next business what start gives the rest, safety reports, arrivals), `timesheets` (approving, changing, queries, auto-approval, missed clock-outs, each worker's pay at each rate with overtime, the meal allowance for more than 2 hours of overtime)                  |
 | 4.7 Ratings and reliability | `ratings` (rating each other, favourites, blocks), `worker-profiles` (what a business sees of a worker, and who can see it)                                                                                                                                    |
 | 4.8 Pay and billing         | `pay-runs` (the weekly run, issuing only the lines an admin checked, pay held up and why, with the run day's email, catch-up runs, payroll file, hours dated by the day they started, invoices with a row per rate, the job and PO numbers and the award, an invoice that couldn't be emailed and the morning resend for what's left after a credit, overdue reminders, credit notes and a second press of one, the sales and GST report), `admin-rates` (rate cards with their award rules, allowances and the rate types priced without super, bill rules, public holidays), `admin-rate-calculator` (splitting a shift, award overtime on a long weekday)                                                                                          |
 | 4.9 Compliance              | `compliance` (ticket warnings and expiry, bookings at risk, VEVO re-checks), `admin-agreements-licences`, `admin-reports` (audit log)                                                |
-| 5 Notifications             | `notifications` (push instead of emails, in a browser and on the phone app, signing out takes the device off, preferences, quiet hours, a held reminder for a cancelled shift, a busy email service, editing templates), `launch-notice` (unsent messages and trying one again), `outbox`                                                                                       |
+| 5 Notifications             | `notifications` (push instead of emails, in a browser and on the phone app, a reminder's push notification without the address, signing out takes the device off, preferences, quiet hours, a held reminder for a cancelled shift, a busy email service, editing templates), `launch-notice` (unsent messages and trying one again), `outbox`                                                                                       |
 | 6 Admin console             | `admin-lists` (workers, businesses, shift board), `admin-queues`, `admin-reports` (reports, dashboard), `admin-catalogues`, `admin-settings`                                         |
 | 7 Public pages (home and industry pages) | `public`, `a11y`                                                                                                                                                                 |
 | The app stores' reviewers (owner 14/11/2026) | `app-review` (the fixed code only while switched on, no emailed code, an unchecked worker, ten wrong codes switch it off) |
@@ -276,10 +276,10 @@ the key that stops an invoice being emailed twice
   worker's saved clock-ins are sent, and ones saved before we noted whose;
   a clock-out waits behind a clock-in that needs a reason or couldn't go;
   one that couldn't go on our side is kept and tried again; without signal
-  everything stays; a run with nothing to do doesn't stop the next; any
-  more than a week old are dropped; one run at a time, going again for one
-  saved meanwhile; anything else stored there is left out; and one the
-  phone can't take off once it's gone isn't sent again.
+  everything stays; a run with nothing to do doesn't stop the next; one
+  run at a time, going again for one saved meanwhile; anything else stored
+  there is left out; and one the phone can't take off once it's gone isn't
+  sent again.
 - `src/lib/this-device.test.ts`: a sign-out reads the cookie's device and
   the page's list, at most three, and ignores anything else.
 - `e2e/on-the-day.spec.ts` (Codex re-check): a clock-in saved on a shared
@@ -309,6 +309,36 @@ the key that stops an invoice being emailed twice
   once. `e2e/callouts.spec.ts`: a worker who accepts a call-out is told
   their pay includes its loading, and one booked before the work became a
   call-out isn't. Each fails against the earlier code.
+- `src/domain/notifications.test.ts` (Codex targeted re-check): a
+  reminder's push notification and app message leave out the sentences
+  with the address and who to report to, however an admin words them; its
+  email keeps them (fails against the earlier code).
+  `e2e/reminders.spec.ts` and `e2e/notifications.spec.ts` check the same
+  in the messages a worker gets.
+- `src/lib/clock-queue.test.ts` (targeted re-check): when someone else is
+  signed in now, a saved clock stays on the phone untouched and the page
+  refreshes; one the phone can't take off once it's gone is sent once, even
+  with the tab left open; saved clocks are kept however old, each for its
+  own worker. `src/lib/my-shifts.test.ts`: where two shifts' clock times
+  overlap (day shifts on following days, night shifts, and across the
+  change to daylight saving), the later shift is the one to clock. Each
+  fails against the earlier code.
+- `src/server/notifications.test.ts` (targeted re-check): the business's
+  all-booked email goes only while every shift is still booked, and again
+  once it is; it isn't sent when its first shift won't go ahead; a first
+  applicant's email goes only while someone's still applied; one that
+  isn't sent lets its key and its job's mark go. Each fails against the
+  earlier code. `src/server/booking-notices.test.ts`: the all-booked email
+  names the first booked shift still to come, and isn't made once they've
+  all started.
+- `e2e/on-the-day.spec.ts` (targeted re-check): a page left open after
+  someone else signs in on the phone keeps its worker's clock-in there, and
+  it goes once, with its time, when they sign in again.
+  `e2e/notifications.spec.ts`: someone's sign-in link opened where another
+  person is signed in asks whether to carry on as them or sign out first,
+  and signing out takes their device off. `e2e/bookings.spec.ts`: a first
+  applicant's email that's no longer true when it's due isn't sent, and its
+  job can be emailed again.
 
 ## The Phase 1 acceptance run
 

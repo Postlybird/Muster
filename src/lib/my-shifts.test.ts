@@ -149,6 +149,68 @@ describe("on the day", () => {
     expect(at("2026-11-03T16:31:00Z")).toBeUndefined();
   });
 
+  // Codex re-check: on a job with shifts on following days, Monday's
+  // window hid Tuesday morning's clock-in.
+  it("takes the later shift where two windows overlap", () => {
+    const at = (rows: MyShift[], iso: string) =>
+      liveShift(rows, new Date(iso))?.shift_id;
+    const second = { ...booked, assignment_id: "x2" };
+    // 7 am to 8 pm in Sydney two days running, however Monday ended.
+    const days = [
+      shift({
+        ...booked,
+        shift_id: "mon",
+        starts_at: "2026-11-01T20:00:00Z",
+        ends_at: "2026-11-02T09:00:00Z",
+      }),
+      shift({
+        ...second,
+        shift_id: "tue",
+        starts_at: "2026-11-02T20:00:00Z",
+        ends_at: "2026-11-03T09:00:00Z",
+      }),
+    ];
+    expect(at(days, "2026-11-02T08:59:00Z")).toBe("mon"); // 7:59 pm Monday
+    expect(at(days, "2026-11-02T17:59:00Z")).toBe("mon"); // 4:59 am Tuesday
+    expect(at(days, "2026-11-02T18:00:00Z")).toBe("tue"); // 5 am
+    expect(at(days, "2026-11-02T20:00:00Z")).toBe("tue"); // 7 am
+    // 7 pm to 7 am two nights running.
+    const nights = [
+      shift({
+        ...booked,
+        shift_id: "n1",
+        starts_at: "2026-11-02T08:00:00Z",
+        ends_at: "2026-11-02T20:00:00Z",
+      }),
+      shift({
+        ...second,
+        shift_id: "n2",
+        starts_at: "2026-11-03T08:00:00Z",
+        ends_at: "2026-11-03T20:00:00Z",
+      }),
+    ];
+    expect(at(nights, "2026-11-03T05:59:00Z")).toBe("n1"); // 4:59 pm Tuesday
+    expect(at(nights, "2026-11-03T06:00:00Z")).toBe("n2"); // 5 pm
+    // 9 pm to 7 am as the clocks go forward on 4 October, then again:
+    // the windows are real hours.
+    const change = [
+      shift({
+        ...booked,
+        shift_id: "d1",
+        starts_at: "2026-10-03T11:00:00Z",
+        ends_at: "2026-10-03T20:00:00Z",
+      }),
+      shift({
+        ...second,
+        shift_id: "d2",
+        starts_at: "2026-10-04T10:00:00Z",
+        ends_at: "2026-10-04T20:00:00Z",
+      }),
+    ];
+    expect(at(change, "2026-10-04T07:59:00Z")).toBe("d1"); // 6:59 pm Sunday
+    expect(at(change, "2026-10-04T08:00:00Z")).toBe("d2"); // 7 pm
+  });
+
   it("knows whether to clock in or out next", () => {
     expect(attendanceOf([]).next).toBe("clock_in");
     const inEvent = { kind: "clock_in", occurred_at: "2026-11-02T20:02:00Z" };

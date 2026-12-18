@@ -193,7 +193,12 @@ export async function notifyFirstApplicant(jobId: string) {
       site: job.site,
       shifts: shiftSummary(job.shifts, job.timeZone),
     },
-    { url: `/business/jobs/${jobId}`, dedupeKey: `first_applicant:${jobId}` },
+    {
+      url: `/business/jobs/${jobId}`,
+      dedupeKey: `first_applicant:${jobId}`,
+      // Withdrawn if nobody's still applied when it's due (Codex re-check).
+      shiftIds: job.shifts.map((shift) => shift.id),
+    },
   );
   if (saved) await markTold(jobId, "first_applicant_emailed_at");
 }
@@ -202,12 +207,14 @@ export async function notifyFirstApplicant(jobId: string) {
 export async function notifyIfFilled(jobId: string) {
   const job = await jobFacts(jobId);
   if (!job?.postedBy || job.told.filled_emailed_at) return;
-  if (job.shifts.length === 0 || job.shifts.some((s) => s.status === "open")) {
-    return;
-  }
-  const first = [...job.shifts].sort((a, b) =>
-    a.starts_at.localeCompare(b.starts_at),
-  )[0]!;
+  if (job.shifts.some((s) => s.status === "open")) return;
+  // It starts with the first booked shift still to come (Codex re-check).
+  const first = job.shifts
+    .filter(
+      (s) => s.status === "filled" && Date.parse(s.starts_at) > Date.now(),
+    )
+    .sort((a, b) => a.starts_at.localeCompare(b.starts_at))[0];
+  if (!first) return;
   const saved = await notify(
     "job_filled",
     job.postedBy,
@@ -216,7 +223,13 @@ export async function notifyIfFilled(jobId: string) {
       site: job.site,
       start: `${formatDayShort(first.starts_at, job.timeZone)} at ${formatTime(first.starts_at, job.timeZone)}`,
     },
-    { url: `/business/jobs/${jobId}`, dedupeKey: `job_filled:${jobId}` },
+    {
+      url: `/business/jobs/${jobId}`,
+      dedupeKey: `job_filled:${jobId}`,
+      // Withdrawn if a shift reopens, or that one won't go ahead, before
+      // it's sent.
+      shiftIds: [first.id],
+    },
   );
   if (saved) await markTold(jobId, "filled_emailed_at");
 }

@@ -100,14 +100,17 @@ const HOUR = 3_600_000;
 /**
  * The booked shift on now, for clocking in and out: from two hours before
  * the start until twelve hours after the finish (the database allows the
- * same window).
+ * same window). Rows come soonest first, as my_shifts() gives them. Where
+ * two shifts' windows overlap, as on a job with shifts on following days,
+ * it's the later one: a worker has at least the rest between shifts, so
+ * the earlier one finished hours before (Codex re-check).
  */
 export function liveShift(
   rows: readonly MyShift[],
   now: Date,
 ): MyShift | undefined {
   const at = now.getTime();
-  return rows.find(
+  return rows.findLast(
     (row) =>
       row.assignment_status === "confirmed" &&
       at >= Date.parse(row.starts_at) - 2 * HOUR &&

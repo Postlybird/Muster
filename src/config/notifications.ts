@@ -113,6 +113,12 @@ export type TemplateDefinition = {
   urgent?: boolean;
   /** Its own placeholders, each with an example for previews. */
   values: Record<string, string>;
+  /**
+   * Placeholders kept off phone screens, like an address: any sentence
+   * with one is left out of push notifications and the app's list, however
+   * the wording is changed (Codex re-check). Emails and texts keep them.
+   */
+  privateValues?: readonly string[];
   /** Email subject, or the heading of a push notification. */
   title: string;
   body: string;
@@ -205,8 +211,9 @@ export const TEMPLATES = {
       address: "12 Main St, Blacktown",
       report_to: "Report to Sam Lee on 0491 570 006.",
     },
+    privateValues: ["address", "report_to"],
     title: "Upcoming shift",
-    body: "Reminder: {{work}} for {{business}} {{when}} at {{address}}. {{report_to}} Details: {{link}}",
+    body: "Reminder: {{work}} for {{business}} {{when}}. Go to {{address}}. {{report_to}} Details: {{link}}",
   }),
   reminder_soon: define({
     audience: "worker",
@@ -221,8 +228,9 @@ export const TEMPLATES = {
       address: "12 Main St, Blacktown",
       report_to: "Report to Sam Lee on 0491 570 006.",
     },
+    privateValues: ["address", "report_to"],
     title: "Starting soon",
-    body: "Starting soon: {{work}} for {{business}} {{when}} at {{address}}. {{report_to}} Details: {{link}}",
+    body: "Starting soon: {{work}} for {{business}} {{when}}. Go to {{address}}. {{report_to}} Details: {{link}}",
   }),
   urgent_offer: define({
     audience: "worker",

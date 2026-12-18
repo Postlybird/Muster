@@ -77,6 +77,46 @@ describe("messages", () => {
     ).toBe('They set your hours. "You left early."');
   });
 
+  // Codex re-check: a shared or locked phone mustn't show where a shift is
+  // or who to call, whatever wording an admin gives the reminder.
+  it("leave sentences with a private value out of the app and push notifications", () => {
+    const reminder = {
+      title: "Upcoming shift",
+      body: "Reminder: {{work}} for {{business}} {{when}}. Go to {{address}}. {{report_to}} Details: {{link}}",
+    };
+    const values = {
+      work: "Commercial cleaner",
+      business: "Westside Pty. Ltd.",
+      when: "on Wed 4 Nov from 7:00 am",
+      address: "12 Main St, Blacktown",
+      report_to: "Report to Sam Lee on 0491 570 006.",
+    };
+    const message = renderMessage(
+      reminder,
+      values,
+      "https://example.com/worker/shifts/1",
+      ["address", "report_to"],
+    );
+    expect(message.short).toBe(
+      "Reminder: Commercial cleaner for Westside Pty. Ltd. on Wed 4 Nov from 7:00 am.",
+    );
+    expect(message.text).toBe(
+      "Reminder: Commercial cleaner for Westside Pty. Ltd. on Wed 4 Nov from 7:00 am. Go to 12 Main St, Blacktown. Report to Sam Lee on 0491 570 006. Details: https://example.com/worker/shifts/1",
+    );
+    // An address in the middle of a sentence takes the sentence with it.
+    expect(
+      renderMessage(
+        {
+          title: "Upcoming shift",
+          body: "See you at {{address}} {{when}}!\nThanks.",
+        },
+        values,
+        "",
+        ["address"],
+      ).short,
+    ).toBe("Thanks.");
+  });
+
   it("keep what follows a link in the middle", () => {
     expect(
       renderMessage(

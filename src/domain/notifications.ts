@@ -56,17 +56,46 @@ export function templateProblems(
 
 const LINK_MARK = "\u0000";
 
+/** A template's sentences (each with its space after) on each line. */
+const SENTENCE = /[^.!?\n]*(?:[.!?]+["'”’)]*|$)[ \t]*/g;
+
+/**
+ * A template without the sentences that have any of these placeholders,
+ * decided on its wording, before anything is filled in.
+ */
+function withoutSentencesUsing(body: string, names: readonly string[]): string {
+  if (names.length === 0) return body;
+  return body
+    .split("\n")
+    .map((line) =>
+      (line.match(SENTENCE) ?? [])
+        .filter(
+          (sentence) =>
+            ![...sentence.matchAll(PLACEHOLDER)].some((match) =>
+              names.includes(match[1]!),
+            ),
+        )
+        .join(""),
+    )
+    .join("\n");
+}
+
 /**
  * A message as text and email show it (with the link), and as the app and
  * push notifications show it, where tapping opens the link: the sentence
- * with the link is left out.
+ * with the link is left out, and so is any with a private value, like an
+ * address, which stays off phone screens (Codex re-check).
  */
 export function renderMessage(
   template: { title: string; body: string },
   values: Readonly<Record<string, string>>,
   link: string,
+  privateValues: readonly string[] = [],
 ): { title: string; text: string; short: string } {
-  const marked = fillTemplate(template.body, { ...values, link: LINK_MARK });
+  const marked = fillTemplate(
+    withoutSentencesUsing(template.body, privateValues),
+    { ...values, link: LINK_MARK },
+  );
   const at = marked.indexOf(LINK_MARK);
   let short = marked;
   if (at >= 0) {

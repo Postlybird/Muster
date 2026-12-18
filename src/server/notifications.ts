@@ -66,6 +66,7 @@ async function render<K extends TemplateKey>(
     await templateText(key),
     { brand: brand.name, contact: contactLine(), ...values },
     link,
+    TEMPLATES[key].privateValues,
   );
 }
 
@@ -77,8 +78,9 @@ export type NotifyOptions = {
   /** Sends it now, even in quiet hours (urgent templates always go). */
   urgent?: boolean;
   /**
-   * The shifts a booking message, reminder or call-out offer is about: if
-   * it no longer applies when it's due, it isn't sent (STANDS_WHILE).
+   * The shifts a booking message, reminder, call-out offer or email about a
+   * job is about: if it no longer applies when it's due, it isn't sent
+   * (STANDS_WHILE).
    */
   shiftIds?: readonly string[];
 };
@@ -331,14 +333,28 @@ function errorText(error: unknown): string {
  * Messages that no longer apply once the booking or shift they're about
  * has changed (Audit 04): a booking message or reminder needs the worker
  * still booked on one of its shifts that hasn't started, and a call-out
- * offer a shift still open.
+ * offer a shift still open. A business's email about its job needs it
+ * still true (Codex re-check): the first applicant's, someone still applied
+ * for a shift to come, and the all-booked one, no shift open and the one
+ * it gives as the start still booked and to come.
  */
-const STANDS_WHILE: Partial<Record<TemplateKey, "booked" | "open">> = {
+const STANDS_WHILE: Partial<
+  Record<TemplateKey, "booked" | "open" | "applied" | "filled">
+> = {
   booked: "booked",
   reminder_day_before: "booked",
   reminder_soon: "booked",
   short_rest_worker: "booked",
   urgent_offer: "open",
+  first_applicant: "applied",
+  job_filled: "filled",
+};
+
+type Standing = {
+  ids: string[];
+  ended: "booking_ended" | "offer_closed" | "job_changed";
+  /** For an email about a job, the job. */
+  jobId?: string;
 };
 
 /**
@@ -350,9 +366,12 @@ async function standingShifts(
   admin: Admin,
   row: Claimed,
   now: Date,
-): Promise<{ ids: string[]; ended: "booking_ended" | "offer_closed" } | null> {
+): Promise<Standing | null> {
   const needs = STANDS_WHILE[row.template as TemplateKey];
   if (!needs || row.shift_ids.length === 0) return null;
+  if (needs === "applied" || needs === "filled") {
+    return jobStillTrue(admin, row, needs, now);
+  }
   if (needs === "booked") {
     const { data, error } = await admin
       .from("assignments")
@@ -373,6 +392,60 @@ async function standingShifts(
     .gt("starts_at", now.toISOString());
   if (error) throw new Error(`Couldn't check its shifts: ${error.message}`);
   return { ids: (data ?? []).map((shift) => shift.id), ended: "offer_closed" };
+}
+
+/** A business's email about its job, checked against the job as it is now. */
+async function jobStillTrue(
+  admin: Admin,
+  row: Claimed,
+  needs: "applied" | "filled",
+  now: Date,
+): Promise<Standing> {
+  const { data, error } = await admin
+    .from("shifts")
+    .select(
+      "job_id, jobs!inner(status, shifts(id, status, starts_at, applications(status)))",
+    )
+    .eq("id", row.shift_ids[0]!)
+    .maybeSingle();
+  if (error) throw new Error(`Couldn't check its job: ${error.message}`);
+  const job = data?.jobs;
+  const toCome = (job?.shifts ?? []).filter(
+    (shift) => Date.parse(shift.starts_at) > now.getTime(),
+  );
+  const stands =
+    job?.status === "posted" &&
+    (needs === "applied"
+      ? toCome.some((shift) =>
+          shift.applications.some(
+            (application) => application.status === "applied",
+          ),
+        )
+      : !job.shifts.some((shift) => shift.status === "open") &&
+        row.shift_ids.every((id) =>
+          toCome.some((shift) => shift.id === id && shift.status === "filled"),
+        ));
+  return {
+    ids: stands ? row.shift_ids : [],
+    ended: "job_changed",
+    jobId: data?.job_id,
+  };
+}
+
+/**
+ * After a business's email about its job is withdrawn, it can go again once
+ * it's true again: its key is free and the job is no longer marked told.
+ */
+async function untell(admin: Admin, row: Claimed, jobId: string) {
+  const { error } = await admin
+    .from("jobs")
+    .update(
+      row.template === "job_filled"
+        ? { filled_emailed_at: null }
+        : { first_applicant_emailed_at: null },
+    )
+    .eq("id", jobId);
+  if (error) console.error(`Couldn't reopen job ${jobId}'s email`, error);
 }
 
 /**
@@ -445,10 +518,13 @@ async function deliver(
         ? shifts.ended
         : null;
   if (!contact || withdrawn) {
+    const jobChanged = withdrawn === "job_changed";
     await finish(admin, claimed, {
       withdrawn_at: now.toISOString(),
       withdrawn_reason: withdrawn ?? "account_closed",
+      ...(jobChanged && { dedupe_key: null }),
     });
+    if (jobChanged && shifts?.jobId) await untell(admin, claimed, shifts.jobId);
     return "withdrawn";
   }
   const row =
