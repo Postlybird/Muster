@@ -414,6 +414,13 @@ the key that stops an invoice being emailed twice
   column can't be left without its grant. Fails against the earlier rules.
   `e2e/admin-queues.spec.ts` checks the worker's shift page still gives our
   team's reason.
+- `supabase/tests/database/54_clock_in_position_private.test.sql`: a worker
+  clocks in away from the site with a reason; the business's owner and site
+  supervisor see the clock-in, how far away it was and why, but can't read
+  where the phone was, by column or whole row, and nor can the worker; the
+  position is still saved; and signed-in people can read every other column
+  of a clock-in, so a new column can't be left without its grant. Fails
+  against the earlier rules.
 
 ## The Phase 1 acceptance run
 

@@ -118,7 +118,7 @@ select is(
 select set_config('request.jwt.claims', '{"sub": "22222222-2222-2222-2222-222222222222", "role": "authenticated"}', true);
 select is_empty($$ select * from public.safety_reports $$, 'other workers don''t see it');
 select is_empty(
-  $$ select * from public.attendance_events
+  $$ select id from public.attendance_events
      where assignment_id = '91111111-0000-0000-0000-000000000001' $$,
   'or anyone else''s clock-ins'
 );
