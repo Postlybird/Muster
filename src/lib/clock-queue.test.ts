@@ -3,9 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ClockResult } from "@/app/worker/(app)/shifts/[id]/actions";
 
 import {
+  keepClock,
   nextToSend,
   outcomeOf,
   queueSnapshot,
+  replaceSaved,
   savedBy,
   sendSaved,
   type SavedClock,
@@ -224,6 +226,78 @@ describe("sending what's saved (Codex re-check)", () => {
     expect(report).toHaveBeenCalledTimes(1);
     expect(saved()).toEqual([]);
     expect(JSON.parse(stored["clock-queue"]!)).toEqual([stuck]);
+  });
+
+  // Codex re-check: one the server wanted a reason for, which the phone
+  // couldn't mark, was sent again every 30 seconds without asking why, and
+  // held up the rest.
+  it("asks why in this tab when the phone can't save that, and the rest still go", async () => {
+    const asked = item("hannah", "h6", "clock_in", { reason: "" });
+    const other = item("hannah", "h7", "clock_in");
+    save(asked, other);
+    const full = () => {
+      throw new DOMException("Full", "QuotaExceededError");
+    };
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => stored[key] ?? null,
+      setItem: full,
+    });
+    const { send, sent } = by({ "h6 clock_in": why });
+    const report = vi.fn();
+    expect(await sendSaved("hannah", send, report)).toBe(true);
+    expect(sent).toEqual(["h6 clock_in", "h7 clock_in"]);
+    expect(report).toHaveBeenCalledWith(done);
+    expect(saved()).toEqual([{ ...asked, needsReason: true, unsaved: true }]);
+    // It waits for the worker, not sent again.
+    expect(await sendSaved("hannah", send, report)).toBe(false);
+    expect(sent).toHaveLength(2);
+
+    // Answered on the shift's page, it goes with the reason, once.
+    const [waiting] = saved();
+    expect(
+      replaceSaved(waiting!, {
+        ...waiting!,
+        reason: "The gate was locked",
+        needsReason: false,
+      }),
+    ).toBe(false);
+    const reasons: string[] = [];
+    const answered: SendClock = async (_job, _assignment, input) => {
+      reasons.push(input.reason);
+      return done;
+    };
+    expect(await sendSaved("hannah", answered, report)).toBe(true);
+    expect(await sendSaved("hannah", answered, report)).toBe(false);
+    expect(reasons).toEqual(["The gate was locked"]);
+    expect(saved()).toEqual([]);
+    // The phone still has both as first saved.
+    expect(JSON.parse(stored["clock-queue"]!)).toEqual([asked, other]);
+  });
+
+  it("saves what this tab kept once the phone can save again", async () => {
+    const asked = item("hannah", "h8", "clock_in", { reason: "" });
+    save(asked);
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => stored[key] ?? null,
+      setItem: () => {
+        throw new DOMException("Full", "QuotaExceededError");
+      },
+    });
+    const { send } = by({ "h8 clock_in": why });
+    await sendSaved("hannah", send, vi.fn());
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => stored[key] ?? null,
+      setItem: (key: string, value: string) => {
+        stored[key] = value;
+      },
+    });
+    const out = item("hannah", "h8", "clock_out");
+    expect(keepClock(out)).toBe(true);
+    expect(JSON.parse(stored["clock-queue"]!)).toEqual([
+      { ...asked, needsReason: true },
+      out,
+    ]);
+    expect(saved()).toEqual([{ ...asked, needsReason: true }, out]);
   });
 
   it("keeps them however old, each for its own worker", async () => {

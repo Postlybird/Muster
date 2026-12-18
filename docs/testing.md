@@ -386,6 +386,26 @@ the key that stops an invoice being emailed twice
   that can't be read doesn't stop the tap. `e2e/admin-queues.spec.ts`: taking a worker off
   a shift leaves our team's reason off their phone's screen, emails it,
   and their shift's page gives it.
+- `supabase/tests/database/52_paid_costs_and_recosting.test.sql` (Codex's
+  re-check of findings 27 to 39, Stage 2): a costing written after the
+  hours were paid leaves the run's costing as it was; a costing that read
+  the hours before the one saved is skipped, and a newer one is saved; the
+  timesheets job costs a worker's hours again after another of their
+  shifts nearby changes, but not paid hours, cancelled bookings or shifts
+  further away. Fails against the earlier code.
+- `src/app/admin/timesheets/[id]/actions.test.ts` (the same Stage 2):
+  settling queried hours costs them, then tells both sides, and still tells
+  them when costing fails. `src/lib/clock-queue.test.ts`: a saved clock-in
+  the server wants a reason for, which the phone can't save, is asked about
+  in the tab and sent once answered, the rest going meanwhile, and saved
+  once the phone can. Each fails against the earlier code.
+- `e2e/overtime.spec.ts` (the same Stage 2): settling a query as "They
+  didn't work" tells the worker and the business once each, and the
+  timesheets job takes the top-up off the next shift if a costing missed
+  it (fails against the earlier job). `e2e/on-the-day.spec.ts`: with the
+  phone unable to save anything, a saved clock-in's reason is asked for on
+  the page, which says to keep it open, and the clock-in goes once
+  answered.
 
 ## The Phase 1 acceptance run
 

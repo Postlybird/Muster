@@ -547,11 +547,44 @@ test("correcting a shift's hours takes the short rest top-up off the next one, e
     .from("timesheet_costs")
     .delete()
     .eq("timesheet_id", mondaySheet);
-  const response = await page.request.get("/api/cron/timesheets", {
-    headers: { Authorization: `Bearer ${process.env.CRON_SECRET}` },
-  });
-  expect(response.status()).toBe(200);
+  const timesheetsJob = async () => {
+    const response = await page.request.get("/api/cron/timesheets", {
+      headers: { Authorization: `Bearer ${process.env.CRON_SECRET}` },
+    });
+    expect(response.status()).toBe(200);
+  };
+  await timesheetsJob();
   expect(await topUp()).not.toBeNull();
+  const { data: before } = await service
+    .from("timesheet_costs")
+    .select("*")
+    .eq("timesheet_id", mondaySheet)
+    .single();
+  const settledFrom = new Date().toISOString();
   await settle("not worked");
+  expect(await topUp()).toBeNull();
+
+  // Each side is told once.
+  const { data: told } = await service
+    .from("notifications")
+    .select("template")
+    .in("template", ["query_settled_worker", "query_settled_business"])
+    .like("url", `%/timesheets/${sundaySheet}`)
+    .gte("created_at", settledFrom);
+  expect(told!.map((row) => row.template).sort()).toEqual([
+    "query_settled_business",
+    "query_settled_worker",
+  ]);
+
+  // Had costing Monday again failed just then, Monday would keep its
+  // top-up; the timesheets job costs it again (Codex re-check).
+  await service
+    .from("timesheet_costs")
+    .delete()
+    .eq("timesheet_id", mondaySheet);
+  const { error } = await service.from("timesheet_costs").insert(before!);
+  expect(error).toBeNull();
+  expect(await topUp()).not.toBeNull();
+  await timesheetsJob();
   expect(await topUp()).toBeNull();
 });

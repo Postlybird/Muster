@@ -180,12 +180,10 @@ export function ClockCard({
     const why = reason.trim();
     if (!why || !(await stillTheirs())) return;
     if (asking) {
-      // The worker app sends it straight away.
-      if (
-        replaceSaved(asking, { ...asking, reason: why, needsReason: false })
-      ) {
-        setReason("");
-      } else toast.error("Your phone couldn't save that. Try again.");
+      // The worker app sends it straight away. If the phone can't save the
+      // reason, this page keeps it, and says so (Codex re-check).
+      replaceSaved(asking, { ...asking, reason: why, needsReason: false });
+      setReason("");
       return;
     }
     if (!needsReason) return;
@@ -210,6 +208,9 @@ export function ClockCard({
   const savedList = saved
     .map((item) => `${CLOCK_NAMES[item.kind]} at ${at(item)}`)
     .join(" and ");
+  // What the phone couldn't save goes only while this page is open.
+  const keepOpen = (them: boolean) =>
+    ` Your phone can't save anything more just now, so keep this page open until ${them ? "they're" : "it's"} sent.`;
 
   return (
     <div className="space-y-3">
@@ -218,7 +219,7 @@ export function ClockCard({
           <Alert variant="warning">
             <AlertDescription>
               {asking
-                ? `Your ${CLOCK_NAMES[asking.kind]} at ${at(asking)} is saved on your phone. Your phone couldn't tell where you were, or says you weren't at the site, so say why to send it.`
+                ? `Your ${CLOCK_NAMES[asking.kind]} at ${at(asking)} is saved on your phone. Your phone couldn't tell where you were, or says you weren't at the site, so say why to send it.${asking.unsaved ? keepOpen(false) : ""}`
                 : `Your phone says you're not at the site, or it couldn't tell where you are. You can still ${LABELS[pending.kind].toLowerCase()}: just say why.`}
             </AlertDescription>
           </Alert>
@@ -247,6 +248,9 @@ export function ClockCard({
                 {savedList.charAt(0).toUpperCase() + savedList.slice(1)} saved
                 on your phone. We&apos;ll keep trying to send{" "}
                 {saved.length > 1 ? "them" : "it"}.
+                {saved.some((item) => item.unsaved)
+                  ? keepOpen(saved.length > 1)
+                  : null}
               </AlertDescription>
             </Alert>
           ) : null}

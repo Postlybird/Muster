@@ -146,6 +146,46 @@ test("a reason typed for a clock-in the phone can't keep stays to try again", as
   ).toEqual([]);
 });
 
+// Codex re-check: when the phone couldn't save that a saved clock-in needs a
+// reason, it was sent again and again without the worker being asked.
+test("a saved clock-in asks why even when the phone can't save that", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const shift = await shiftOnNow("Fatima Al-Sayed");
+  // No location permission: the phone can't say where it is.
+  await signInAsDemo(page, "Fatima Al-Sayed");
+  await page.goto(`/worker/shifts/${shift.jobId}`);
+  await page.context().setOffline(true);
+  await page.getByRole("button", { name: "Clock in" }).click();
+  await expect(
+    page.getByText(/^Clock-in at \d+:\d\d [ap]m saved on your phone\./),
+  ).toBeVisible();
+
+  // The phone's storage fills up, then the signal comes back.
+  await page.evaluate(() => {
+    Storage.prototype.setItem = () => {
+      throw new Error("QuotaExceededError");
+    };
+  });
+  await page.context().setOffline(false);
+  await expect(
+    page.getByText(
+      /^Your clock-in at .+ is saved on your phone\. .+ Your phone can't save anything more just now, so keep this page open until it's sent\.$/,
+    ),
+  ).toBeVisible();
+  await page.getByLabel("Why?").fill("No signal in the basement");
+  await page.getByRole("button", { name: "Send clock-in" }).click();
+  await expect(page.getByText(/^Clocked in at/).first()).toBeVisible();
+  expect(
+    (await eventsOf((await assignmentOf(shift.shiftId, shift.workerId))!)).map(
+      ({ kind, offline, reason }) => ({ kind, offline, reason }),
+    ),
+  ).toEqual([
+    { kind: "clock_in", offline: true, reason: "No signal in the basement" },
+  ]);
+});
+
 // Codex review: a saved clock-in the server wants a reason for was lost, and
 // a clock-out couldn't be saved behind it.
 test("without signal or location, a clock-in and clock-out keep their times and ask why once back online", async ({

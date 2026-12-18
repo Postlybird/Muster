@@ -105,6 +105,11 @@ export async function costTimesheetsWith(
   settings: HoursSettings & { rest_between_shifts_hours?: number },
   ids?: readonly string[],
 ): Promise<{ costed: number; shortRests: WorkerShortRest[] }> {
+  // When the hours were read: a costing that read them before the one saved
+  // is skipped (timesheet_costs_guard()), and one that read them before
+  // another of the worker's shifts changed is done again by the timesheets
+  // job (timesheets_to_cost(); Codex re-check).
+  const costedAt = new Date().toISOString();
   let wanted = ids ? [...new Set(ids)] : null;
   if (!wanted) {
     const { data, error } = await client.rpc("timesheets_to_cost");
@@ -209,7 +214,7 @@ export async function costTimesheetsWith(
       loaded.set(row.id, row);
     }
   }
-  // Paid hours are locked.
+  // Paid hours are locked (and their costing, by timesheet_costs_guard()).
   const rows = [...loaded.values()].filter((row) =>
     Array.isArray(row.pay_run_lines)
       ? row.pay_run_lines.length === 0
@@ -234,7 +239,6 @@ export async function costTimesheetsWith(
     ]),
   );
 
-  const costedAt = new Date().toISOString();
   const costs = rows.flatMap((row) => {
     const rules = row.assignments?.assignment_rates?.cost_rules as
       CostRules | undefined;

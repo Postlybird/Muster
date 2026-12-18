@@ -18,6 +18,8 @@ export type SavedClock = ClockInput & {
   assignmentId: string;
   /** The server wants a reason: no location, or away from the site. */
   needsReason?: boolean;
+  /** As this tab changed it, which the phone couldn't save. */
+  unsaved?: boolean;
 };
 
 export type SendClock = (
@@ -44,10 +46,13 @@ function tellListeners() {
 }
 
 /**
- * Ones the server settled that the phone then couldn't take off: this tab
- * neither sends nor shows them again (Codex re-check).
+ * Changes this tab made that the phone couldn't save: one the server
+ * settled (null), which this tab neither sends nor shows again, or one it
+ * wants a reason for, or that the worker answered, which this tab asks for
+ * and sends while it's open, the rest going meanwhile. Saved with the rest
+ * once the phone can save again (Codex re-checks).
  */
-const settledHere = new Set<string>();
+const keptHere = new Map<string, SavedClock | null>();
 
 function keyOf(item: SavedClock): string {
   return `${item.assignmentId} ${item.kind} ${item.occurredAt}`;
@@ -69,9 +74,13 @@ export function queueSnapshot(): string {
   } catch {
     return "[]";
   }
-  if (settledHere.size === 0) return stored;
+  if (keptHere.size === 0) return stored;
   return JSON.stringify(
-    parse(stored).filter((item) => !settledHere.has(keyOf(item))),
+    parse(stored).flatMap((item) => {
+      const kept = keptHere.get(keyOf(item));
+      if (kept === undefined) return [item];
+      return kept ? [{ ...kept, unsaved: true }] : [];
+    }),
   );
 }
 
@@ -100,7 +109,12 @@ function isSaved(item: unknown): item is SavedClock {
 function writeQueue(items: SavedClock[]): boolean {
   let kept = true;
   try {
-    localStorage.setItem(QUEUE_KEY, JSON.stringify(items));
+    localStorage.setItem(
+      QUEUE_KEY,
+      JSON.stringify(items.map((item) => ({ ...item, unsaved: undefined }))),
+    );
+    // Saved, with what this tab kept.
+    keptHere.clear();
   } catch {
     kept = false;
   }
@@ -123,9 +137,12 @@ export function keepClock(item: SavedClock): boolean {
   return writeQueue([...parse(queueSnapshot()), item]);
 }
 
-/** Changes a saved one, or takes it off the phone (null); false when the phone couldn't. */
+/**
+ * Changes a saved one, or takes it off the phone (null). False when the
+ * phone couldn't, and this tab keeps the change instead.
+ */
 export function replaceSaved(item: SavedClock, by: SavedClock | null): boolean {
-  return writeQueue(
+  const saved = writeQueue(
     parse(queueSnapshot()).flatMap((other) =>
       other.assignmentId === item.assignmentId && other.kind === item.kind
         ? by
@@ -134,6 +151,11 @@ export function replaceSaved(item: SavedClock, by: SavedClock | null): boolean {
         : [other],
     ),
   );
+  if (!saved) {
+    keptHere.set(keyOf(item), by);
+    tellListeners();
+  }
+  return saved;
 }
 
 /**
@@ -220,21 +242,15 @@ export function sendSaved(
           if (outcome === "account") return true;
           if (outcome === "retry") waiting.add(item.assignmentId);
           else {
-            const changed = replaceSaved(
+            // Kept in this tab if the phone can't save it, so it's never
+            // sent twice, and a reason is still asked for.
+            replaceSaved(
               item,
               outcome === "reason" ? { ...item, needsReason: true } : null,
             );
             if (outcome === "done") {
               settled = true;
               report(result);
-            }
-            if (!changed) {
-              // The phone couldn't change what's saved: never sent twice.
-              if (outcome === "done") {
-                settledHere.add(keyOf(item));
-                tellListeners();
-              }
-              return settled;
             }
           }
         }

@@ -31,6 +31,20 @@ export async function costTimesheets(ids?: readonly string[]) {
 }
 
 /**
+ * Costs hours someone has just approved, changed, entered or settled. The
+ * change is saved already, so if costing fails, the caller still tells
+ * people, and the timesheets job costs them again (timesheets_to_cost();
+ * Codex re-check).
+ */
+export async function costChangedTimesheets(ids: readonly string[]) {
+  try {
+    await costTimesheets(ids);
+  } catch (error) {
+    console.error("Couldn't cost hours just changed; the job will", error);
+  }
+}
+
+/**
  * The timesheets job, run on a schedule like the reminders: timesheets
  * for anyone who didn't clock out, the "ready to approve" emails, hours
  * nobody approved in time (brief §4.6), then costing.

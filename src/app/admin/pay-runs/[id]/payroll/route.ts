@@ -34,7 +34,7 @@ export async function GET(
     supabase
       .from("pay_run_lines")
       .select(
-        "kind, work_date, start_at, finish_at, break_minutes, hours, work_type, site_name, allowance_cents, pay_cents, workers(legal_first_name, legal_last_name, payroll_employee_id), businesses(legal_name, trading_name), assignments(shifts(jobs(sites(state)))), timesheets(timesheet_costs(cost))",
+        "kind, work_date, start_at, finish_at, break_minutes, hours, work_type, site_name, allowance_cents, pay_cents, workers(legal_first_name, legal_last_name, payroll_employee_id), businesses(legal_name, trading_name), assignments(shifts(jobs(sites(state)))), timesheets(timesheet_costs(cost, pay_cents))",
       )
       .eq("pay_run_id", id)
       .order("id")
@@ -44,6 +44,21 @@ export async function GET(
     return new Response(
       "Couldn't load all of the run's lines, so the file wasn't made. Try again in a moment.",
       { status: 502 },
+    );
+  }
+  // Allowances come from the hours' costing, which can't change once paid
+  // (timesheet_costs_guard()). One that doesn't match what the run paid
+  // means something's wrong, so no file (Codex re-check).
+  if (
+    rows.some(
+      (row) =>
+        row.kind === "hours" &&
+        row.timesheets?.timesheet_costs?.pay_cents !== row.pay_cents,
+    )
+  ) {
+    return new Response(
+      "Some hours were costed again after this run was issued, so the file wasn't made: its allowances might not match what the run paid.",
+      { status: 409 },
     );
   }
   const logged = await logAccess("export_payroll", "pay_runs", id, null, {

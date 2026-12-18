@@ -10,11 +10,12 @@ import { hoursFromForm, type ShiftDay } from "@/lib/timesheets";
 import { saveFailed } from "@/server/errors";
 import { refreshReliability } from "@/server/reliability";
 import { notifyResolved } from "@/server/timesheet-notices";
-import { costTimesheets } from "@/server/timesheets";
+import { costChangedTimesheets } from "@/server/timesheets";
 
 /**
  * Settles a query (brief §4.6): the hours to pay and bill, or none. Both
- * sides are told.
+ * sides are told, once the decision is saved, whatever happens after
+ * (Codex re-check).
  */
 export async function resolveTimesheet(
   id: string,
@@ -52,14 +53,14 @@ export async function resolveTimesheet(
   }
   // Hours found not worked cost nothing, but the worker's other hours can
   // change with them (Codex targeted re-check).
-  await costTimesheets([id]);
+  await costChangedTimesheets([id]);
+  await notifyResolved(id);
   const { data: sheet } = await supabase
     .from("timesheets")
     .select("worker_id")
     .eq("id", id)
     .maybeSingle();
   if (sheet) await refreshReliability([sheet.worker_id]);
-  await notifyResolved(id);
   revalidatePath("/admin/queues");
   revalidatePath(`/admin/timesheets/${id}`);
   redirect("/admin/queues?resolved=1");

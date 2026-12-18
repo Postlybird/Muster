@@ -16,7 +16,7 @@ import {
   notifyHoursChanged,
   notifyHoursQueried,
 } from "@/server/timesheet-notices";
-import { costTimesheets } from "@/server/timesheets";
+import { costChangedTimesheets } from "@/server/timesheets";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -49,7 +49,7 @@ async function approve(ids: string[]): Promise<ActionState> {
   if (approved.length === 0) {
     return failure("Those hours have already been dealt with.");
   }
-  await costTimesheets(approved);
+  await costChangedTimesheets(approved);
   refresh(ids.length === 1 ? ids[0] : undefined);
   return success(
     approved.length === 1
@@ -110,10 +110,10 @@ export async function adjustTimesheet(
     p_note: parsed.note,
   });
   if (error) return refused(error);
-  await costTimesheets([id]);
+  await costChangedTimesheets([id]);
+  await notifyHoursChanged(id);
   const workerId = await workerOf(id);
   if (workerId) await refreshReliability([workerId]);
-  await notifyHoursChanged(id);
   refresh(id);
   return success("Hours changed and approved. We've told the worker.");
 }
@@ -140,10 +140,10 @@ export async function addTimesheet(
     p_note: parsed.note || undefined,
   });
   if (error) return refused(error);
-  await costTimesheets([id]);
+  await costChangedTimesheets([id]);
+  await notifyHoursChanged(id);
   const workerId = await workerOf(id);
   if (workerId) await refreshReliability([workerId]);
-  await notifyHoursChanged(id);
   refresh(id);
   redirect(`/business/timesheets/${id}`);
 }
