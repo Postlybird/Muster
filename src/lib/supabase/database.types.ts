@@ -4286,6 +4286,13 @@ export type Database = {
         Args: Record<PropertyKey, never>;
         Returns: Database["public"]["Enums"]["business_role"];
       };
+      my_cancellation_reasons: {
+        Args: { p_assignment_ids: string[] };
+        Returns: {
+          assignment_id: string;
+          reason: string;
+        }[];
+      };
       my_job: {
         Args: { p_job_id: string };
         Returns: {

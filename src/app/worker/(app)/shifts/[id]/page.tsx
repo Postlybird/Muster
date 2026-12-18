@@ -223,22 +223,19 @@ export default async function WorkerJobPage({
     (s) => s.assignment_status === "cancelled_by_admin",
   );
   // Why our team took them off, which their message leaves off phone
-  // screens (Codex pre-pilot re-check).
+  // screens (Codex pre-pilot re-check). Only the worker and our team can
+  // read a booking's reason.
   const { data: removals } = removed.length
-    ? await supabase
-        .from("assignments")
-        .select("cancellation_reason")
-        .in(
-          "id",
-          removed.flatMap((s) => (s.assignment_id ? [s.assignment_id] : [])),
-        )
+    ? await supabase.rpc("my_cancellation_reasons", {
+        p_assignment_ids: removed.flatMap((s) =>
+          s.assignment_id ? [s.assignment_id] : [],
+        ),
+      })
     : { data: null };
   const removedWhy = [
     ...new Set(
       (removals ?? []).flatMap((row) =>
-        row.cancellation_reason?.trim()
-          ? [asSentence(row.cancellation_reason)]
-          : [],
+        row.reason.trim() ? [asSentence(row.reason)] : [],
       ),
     ),
   ];

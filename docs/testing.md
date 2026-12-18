@@ -406,6 +406,14 @@ the key that stops an invoice being emailed twice
   phone unable to save anything, a saved clock-in's reason is asked for on
   the page, which says to keep it open, and the clock-in goes once
   answered.
+- `supabase/tests/database/53_cancellation_reasons_private.test.sql`: the
+  business's owner and site supervisor see its bookings and that they were
+  cancelled, but can't read why, by column, whole row or the workers'
+  function; a worker reads the reasons on their own bookings only; and
+  signed-in people can read every other column of a booking, so a new
+  column can't be left without its grant. Fails against the earlier rules.
+  `e2e/admin-queues.spec.ts` checks the worker's shift page still gives our
+  team's reason.
 
 ## The Phase 1 acceptance run
 
