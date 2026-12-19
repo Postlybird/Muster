@@ -487,6 +487,31 @@ the key that stops an invoice being emailed twice
   finishing more than an hour off the roster are marked, up to an hour
   either side isn't, and our team's Hours to check list shows a missed
   clock-out and hours a business entered, each linking to the hours.
+- `src/domain/hours-to-check.test.ts` and `e2e/timesheets.spec.ts` (Codex's
+  review of the follow-up): hours our team settled are marked "Settled by
+  our team" (or "not paid" for hours found not worked), and the list shows
+  an older shift's hours typed in this week.
+- `e2e/cancellations.spec.ts` (the same review): cancelling late, the Cancel
+  box says to ring the worker first, as their number goes from the job's
+  page once it's cancelled.
+- `src/server/timesheet-notices.test.ts` (the same review): hours whose
+  ready-to-approve message couldn't be saved, or whose business's team
+  couldn't be looked up, are put back for the next run, and each message is
+  keyed by its person and hours (fails against the earlier code).
+- `src/server/notifications.test.ts` (the same review): a message for
+  someone who has left the business, isn't an owner or manager there now,
+  or has closed their account goes to its owners instead, as it goes, and
+  an owner who already has their own copy isn't sent another (fails
+  against the earlier code).
+- `e2e/notifications.spec.ts` (the same review): a device check that fails
+  is tried again on the same page, then again after longer, until it gets
+  through (fails against the earlier code).
+- `e2e/on-the-day.spec.ts` (the same review): a page that can't tell who's
+  signed in offers "Sign out and sign in again", which leads to signing in;
+  a shift page brought back without signal after signing in again, and one
+  that starts late, move on to the shift on now once there's signal, and
+  the clock-in goes on that shift's booking (each fails against the earlier
+  code).
 
 ## The Phase 1 acceptance run
 

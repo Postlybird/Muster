@@ -1,5 +1,6 @@
 import "server-only";
 
+import { randomUUID } from "node:crypto";
 import { cache } from "react";
 
 import { getEmailSender, type EmailAttachment } from "@/adapters/email";
@@ -83,6 +84,13 @@ export type NotifyOptions = {
    * (STANDS_WHILE).
    */
   shiftIds?: readonly string[];
+  /**
+   * For a message to an owner or manager about their business's work or
+   * account: the business. If they're no longer an owner or manager there
+   * when it goes, or have closed their account, it goes to the business's
+   * owners instead (Codex's review of the follow-up, 73).
+   */
+  businessId?: string;
 };
 
 /**
@@ -171,8 +179,21 @@ export async function notifyBusinessOwners<K extends TemplateKey>(
     key,
     owners.flatMap((owner) => (owner.profile_id ? [owner.profile_id] : [])),
     values,
-    options,
+    forBusiness(options, businessId),
   );
+}
+
+/**
+ * A business's message carries the business, to check its person is still
+ * there as it goes, and a key, so an owner it's passed on to who already
+ * has it isn't sent it again (73).
+ */
+function forBusiness(options: NotifyOptions, businessId: string) {
+  return {
+    ...options,
+    businessId,
+    dedupeKey: options.dedupeKey ?? randomUUID(),
+  };
 }
 
 /** A job, for finding who looks after it now. */
@@ -218,11 +239,12 @@ export async function notifyJobContact<K extends TemplateKey>(
     console.error(`Nobody at business ${job.businessId} to tell (${key})`);
   }
   if (!contacts?.length) return false;
+  const withBusiness = forBusiness(options, job.businessId);
   // Whoever posted it keeps the job's own key, as before they could leave.
   if (contacts[0] === job.postedBy) {
-    return notify(key, contacts[0], values, options);
+    return notify(key, contacts[0], values, withBusiness);
   }
-  return notifyEach(key, contacts, values, options);
+  return notifyEach(key, contacts, values, withBusiness);
 }
 
 /** Tells each person, once each with a key (`<key>:<person>`). True if each message was saved. */
@@ -331,6 +353,7 @@ async function createNotification<K extends TemplateKey>(
         send_after: sendAfter.toISOString(),
         dedupe_key: options.dedupeKey ?? null,
         shift_ids: [...(options.shiftIds ?? [])],
+        business_id: options.businessId ?? null,
       },
       { onConflict: "dedupe_key", ignoreDuplicates: true },
     )
@@ -560,12 +583,90 @@ async function rewriteBooked(
 }
 
 /**
+ * Whether someone a business's message is for is still an owner or manager
+ * there. A lookup that fails throws, so it's tried again rather than taken
+ * as gone.
+ */
+async function stillThere(admin: Admin, row: Claimed): Promise<boolean> {
+  const { data, error } = await admin
+    .from("business_users")
+    .select("id")
+    .eq("business_id", row.business_id!)
+    .eq("profile_id", row.profile_id)
+    .in("role", ["owner", "manager"])
+    .is("archived_at", null);
+  if (error) throw new Error(`Couldn't check the team: ${error.message}`);
+  return (data ?? []).length > 0;
+}
+
+/**
+ * A business's message for someone who has left its team, or closed their
+ * account, goes to its owners instead, as it was written (Codex's review of
+ * the follow-up, 73). Each copy has a key of its own, so trying again makes
+ * no second one, and waits out the owner's quiet hours.
+ */
+async function passOn(admin: Admin, row: Claimed, now: Date) {
+  const owners = await lookUp("the business's owners", () =>
+    admin
+      .from("business_users")
+      .select("profile_id")
+      .eq("business_id", row.business_id!)
+      .eq("role", "owner")
+      .is("archived_at", null)
+      .not("profile_id", "is", null),
+  );
+  if (!owners) throw new Error("Couldn't find the business's owners");
+  // The business's key for it: an owner's own copy has their id on the end
+  // (`notifyEach()`), so another owner who already has theirs isn't sent it
+  // again.
+  const theirs = `:${row.profile_id}`;
+  const key = row.dedupe_key?.endsWith(theirs)
+    ? row.dedupe_key.slice(0, -theirs.length)
+    : (row.dedupe_key ?? `passed_on/${row.id}`);
+  let passed = false;
+  for (const { profile_id: person } of owners) {
+    if (!person || person === row.profile_id) continue;
+    const contact = await contactOf(admin, person);
+    if (!contact || contact.archived_at) continue;
+    const { error } = await admin.from("notifications").upsert(
+      {
+        profile_id: person,
+        template: row.template,
+        title: row.title,
+        body: row.body,
+        message: row.message,
+        url: row.url,
+        channels: channelsNow(row.template as TemplateKey, contact),
+        urgent: row.urgent,
+        send_after: (row.urgent
+          ? now
+          : await afterQuietHours(now, contact)
+        ).toISOString(),
+        dedupe_key: `${key}:${person}`,
+        shift_ids: row.shift_ids,
+        business_id: row.business_id,
+      },
+      { onConflict: "dedupe_key", ignoreDuplicates: true },
+    );
+    if (error) throw new Error(`Couldn't pass it on: ${error.message}`);
+    passed = true;
+  }
+  if (!passed) {
+    console.error(
+      `Nobody at business ${row.business_id} to pass ${row.id} on to`,
+    );
+  }
+}
+
+/**
  * One try at a claimed message (Audit 04): withdrawn if it no longer
  * applies, and a booking confirmation lists only the shifts still booked
- * (Audit 05); otherwise sent each way that reaches them now. It's done once
- * any service accepts it. A failure that may pass is tried again later,
- * while it's still worth it (`retryAt()`); any other is given up. A
- * worker whose devices all turned push off gets an email instead.
+ * (Audit 05); a business's message for someone no longer on its team goes
+ * to its owners instead (73); otherwise sent each way that reaches them
+ * now. It's done once any service accepts it. A failure that may pass is
+ * tried again later, while it's still worth it (`retryAt()`); any other is
+ * given up. A worker whose devices all turned push off gets an email
+ * instead.
  */
 async function deliver(
   admin: Admin,
@@ -574,17 +675,22 @@ async function deliver(
 ): Promise<Outcome> {
   const now = new Date();
   const contact = await contactOf(admin, claimed.profile_id);
+  const open = !!contact && !contact.archived_at;
+  // A closed account's business message still goes on, if it applies.
   const shifts =
-    contact && !contact.archived_at
+    open || claimed.business_id
       ? await standingShifts(admin, claimed, now)
       : null;
+  const ended = shifts?.ids.length === 0 ? shifts.ended : null;
   const withdrawn =
-    !contact || contact.archived_at
+    ended ??
+    (!open
       ? "account_closed"
-      : shifts?.ids.length === 0
-        ? shifts.ended
-        : null;
+      : claimed.business_id && !(await stillThere(admin, claimed))
+        ? "left_business"
+        : null);
   if (!contact || withdrawn) {
+    if (claimed.business_id && !ended) await passOn(admin, claimed, now);
     const jobChanged = withdrawn === "job_changed";
     await finish(admin, claimed, {
       withdrawn_at: now.toISOString(),

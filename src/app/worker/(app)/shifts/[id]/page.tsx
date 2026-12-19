@@ -287,8 +287,10 @@ export default async function WorkerJobPage({
   ]
     .filter(Boolean)
     .join(", ");
-  // The shift on now, for clocking in and out (brief §4.6).
-  const live = liveShift(booked, new Date());
+  // The shift on now, for clocking in and out (brief §4.6), and when that
+  // was, so the clock card can tell when it's out of date (77).
+  const readAt = new Date();
+  const live = liveShift(booked, readAt);
   const [{ data: events }, { data: timesheet }] = live?.assignment_id
     ? await Promise.all([
         supabase
@@ -324,6 +326,7 @@ export default async function WorkerJobPage({
             }
           : null
       }
+      renderedAt={readAt.getTime()}
       timeZone={siteZone}
     />
   );

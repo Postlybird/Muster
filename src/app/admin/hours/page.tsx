@@ -27,8 +27,11 @@ const DAYS = 7;
 
 /**
  * The last week's hours worth a second look, for our team's daily check
- * (Codex follow-up): no clock-out, typed in by hand, or paid more than an
- * hour off the roster (`hoursMarks()`). Queried hours are in Queues.
+ * (Codex follow-up): no clock-out, typed in by hand, paid more than an hour
+ * off the roster, or a query our team settled (`hoursMarks()`). The week
+ * counts hours worked, typed in or settled in it, so hours entered late
+ * for an older shift show too (Codex's review of the follow-up). Hours
+ * being queried are in Queues, and so are shifts nobody clocked in to.
  */
 export default async function HoursToCheckPage() {
   await requireAdmin();
@@ -39,10 +42,14 @@ export default async function HoursToCheckPage() {
     supabase
       .from("timesheets")
       .select(
-        "id, status, start_at, finish_at, break_minutes, recorded_start, recorded_finish, adjusted_at, workers(preferred_name, legal_first_name, legal_last_name), jobs(sites(state), businesses(trading_name, legal_name)), assignments(shifts(starts_at, ends_at))",
+        "id, status, start_at, finish_at, break_minutes, recorded_start, recorded_finish, adjusted_at, resolved_at, workers(preferred_name, legal_first_name, legal_last_name), jobs(sites(state), businesses(trading_name, legal_name)), assignments(shifts(starts_at, ends_at))",
       )
-      .gte("start_at", since)
-      .not("status", "in", "(disputed,rejected)")
+      .or(
+        ["start_at", "created_at", "adjusted_at", "resolved_at"]
+          .map((column) => `${column}.gte."${since}"`)
+          .join(","),
+      )
+      .neq("status", "disputed")
       .order("start_at", { ascending: false })
       .order("id")
       .range(from, to),
@@ -57,14 +64,22 @@ export default async function HoursToCheckPage() {
     <div className="space-y-6">
       <PageHeader
         title="Hours to check"
-        description={`Hours from the last ${DAYS} days with no clock-out, typed in by hand, or more than an hour off the roster. Look over them each day. Queried hours are in Queues.`}
+        description={`The last ${DAYS} days' hours worth a second look: no clock-out, typed in by hand, more than an hour off the roster, or settled by our team, with older shifts' hours typed in or settled in that time. Look over them each day. Hours being queried, and shifts nobody clocked in to, are in Queues.`}
       />
-      <p className="max-w-3xl text-sm">
-        If some look wrong, ring the business. Until it approves them, it can
-        change them or query them with us; once they&apos;re approved, the
-        worker can query them. Either way, the query comes to Queues for you to
-        settle.
-      </p>
+      <div className="max-w-3xl space-y-2 text-sm">
+        <p>
+          If some look wrong, ring the business. Until it approves them, it can
+          change them or query them with us; once they&apos;re approved, the
+          worker can query them. Either way, the query comes to Queues for you
+          to settle.
+        </p>
+        <p>
+          For hours settled by our team, check that the worker and the business
+          both heard the outcome. Hours we&apos;ve settled, or that have been
+          paid, can&apos;t be changed or queried again in Shifta: pay anything
+          owed as back pay, and credit anything overcharged with a credit note.
+        </p>
+      </div>
       {marked.length ? (
         <Table>
           <TableHeader>

@@ -304,6 +304,14 @@ test("the business changes hours, the worker queries them, and an admin settles 
   );
   expect(settled?.timesheet_costs?.pay_cents).toBeGreaterThan(0);
 
+  // On our team's daily list, to check both sides heard (Codex's review of
+  // the follow-up).
+  await page.goto("/admin/hours");
+  const listed = page.locator(`[href="/admin/timesheets/${sheet!.id}"]`);
+  await expect(
+    page.getByRole("row").filter({ has: listed }).getByRole("listitem"),
+  ).toHaveText(["Typed in by hand", "Settled by our team"]);
+
   // Codex focused re-check: had a message not been saved, the page says who
   // to tell (src/server/timesheet-notices.test.ts makes it happen).
   await page.goto("/admin/queues?resolved=1&untold=business");
@@ -410,6 +418,39 @@ test("a missed clock-out uses the roster, and the business enters hours for some
     ).toHaveText([mark]);
   }
   await expectAccessible(page);
+
+  // Hours typed in this week for a shift from longer ago are on it too
+  // (Codex's review of the follow-up): the shift and its hours, moved back
+  // nine days for a moment.
+  const service = serviceClient();
+  const moveBack = async (days: number) => {
+    const by = (at: string | Date) =>
+      new Date(new Date(at).getTime() - days * 86_400_000).toISOString();
+    const [shiftMoved, hoursMoved] = await Promise.all([
+      service
+        .from("shifts")
+        .update({ starts_at: by(shift.startsAt), ends_at: by(shift.endsAt) })
+        .eq("id", shift.shiftId),
+      service
+        .from("timesheets")
+        .update({
+          start_at: by(entered!.start_at),
+          finish_at: by(entered!.finish_at),
+        })
+        .eq("id", entered!.id),
+    ]);
+    expect(shiftMoved.error ?? hoursMoved.error).toBeNull();
+  };
+  await moveBack(9);
+  try {
+    await page.reload();
+    const old = page.locator(`[href="/admin/timesheets/${entered!.id}"]`);
+    await expect(
+      page.getByRole("row").filter({ has: old }).getByRole("listitem"),
+    ).toHaveText(["Typed in by hand"]);
+  } finally {
+    await moveBack(0);
+  }
 });
 
 /** "07:30" in Sydney, as a time input takes it. */

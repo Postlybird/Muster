@@ -701,4 +701,115 @@ describe("telling a business about its job", () => {
     );
     logged.mockRestore();
   });
+
+  it("doesn't send an owner a second copy when another owner leaves before theirs goes", async () => {
+    vi.setSystemTime(new Date("2026-12-16T11:00:00Z")); // 10 pm, held
+    db.get("business_users")![0]!.archived_at = "2026-12-15T00:00:00Z";
+    const told = await notifyJobContact("query_settled_business", job, {
+      worker: "Priya Patel",
+      day: "Wed 16 Dec",
+      site: "Ryde",
+      outcome: "the hours are 7:00 am to 2:30 pm",
+      resolution: "Checked with the supervisor.",
+    });
+    expect(told).toBe(true);
+    expect(recipients()).toEqual(["o1", "o2"]);
+
+    // One owner leaves overnight: theirs isn't sent, and the other owner
+    // gets only their own.
+    db.get("business_users")![1]!.archived_at = MORNING.toISOString();
+    await jobAfter(9 * 3600);
+    expect(
+      sendEmail.mock.calls.map(([email]) => (email as { to: string }).to),
+    ).toEqual(["o2@example.com"]);
+    expect(messages()).toHaveLength(2);
+    expect(messages()[0]).toMatchObject({
+      profile_id: "o1",
+      withdrawn_reason: "left_business",
+    });
+  });
+
+  // Codex's review of the follow-up (73): a message that waits, here for
+  // quiet hours, is checked again as it goes, as the team can change.
+  describe("when whoever it's for has changed by the time it goes", () => {
+    const settled = {
+      worker: "Priya Patel",
+      day: "Wed 16 Dec",
+      site: "Ryde",
+      outcome: "the hours are 7:00 am to 2:30 pm",
+      resolution: "Checked with the supervisor.",
+    };
+    const emailedTo = () =>
+      sendEmail.mock.calls.map(([email]) => (email as { to: string }).to);
+
+    beforeEach(async () => {
+      vi.setSystemTime(new Date("2026-12-16T11:00:00Z")); // 10 pm, held
+      const told = await notifyJobContact(
+        "query_settled_business",
+        job,
+        settled,
+        { dedupeKey: "settled:t1" },
+      );
+      expect(told).toBe(true);
+      expect(messages()[0]).toMatchObject({
+        profile_id: "m1",
+        business_id: "b1",
+      });
+    });
+
+    it("goes to them while they're still a manager there", async () => {
+      await jobAfter(9 * 3600);
+      expect(emailedTo()).toEqual(["m1@example.com"]);
+    });
+
+    it.each([
+      [
+        "they've left the team",
+        () =>
+          (db.get("business_users")![0]!.archived_at = MORNING.toISOString()),
+        "left_business",
+      ],
+      [
+        "they're now a supervisor",
+        () => (db.get("business_users")![0]!.role = "supervisor"),
+        "left_business",
+      ],
+      [
+        "they've closed their account",
+        () => (db.get("profiles")![0]!.archived_at = MORNING.toISOString()),
+        "account_closed",
+      ],
+    ])("goes to the owners instead when %s", async (_, change, reason) => {
+      change();
+      await jobAfter(9 * 3600);
+      expect(emailedTo()).toEqual(["o1@example.com", "o2@example.com"]);
+      expect(messages()[0]).toMatchObject({ withdrawn_reason: reason });
+      expect(messages().slice(1)).toMatchObject([
+        {
+          profile_id: "o1",
+          dedupe_key: "settled:t1:o1",
+          title: messages()[0]!.title,
+        },
+        {
+          profile_id: "o2",
+          dedupe_key: "settled:t1:o2",
+          title: messages()[0]!.title,
+        },
+      ]);
+      // Run again, nothing more goes.
+      await jobAfter(3600);
+      expect(sendEmail).toHaveBeenCalledTimes(2);
+    });
+
+    it("tries again later, rather than taking a team it couldn't check as gone", async () => {
+      const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+      failures.set("business_users.select", 1);
+      await jobAfter(9 * 3600);
+      expect(sendEmail).not.toHaveBeenCalled();
+      expect(messages()).toHaveLength(1);
+      await jobAfter(180); // Its claim has run out.
+      expect(emailedTo()).toEqual(["m1@example.com"]);
+      logged.mockRestore();
+    });
+  });
 });

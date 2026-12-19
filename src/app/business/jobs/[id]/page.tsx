@@ -127,8 +127,10 @@ export default async function JobPage({
         new Date(shift.starts_at).getTime() - now.getTime() < lateMs,
     );
     const told = `We'll tell the ${people === 1 ? "worker who's" : `${people} workers who are`} booked.`;
+    // They may be on their way, and their number goes from this page with
+    // the booking (Codex's review of the follow-up).
     return late
-      ? `${told} It's less than ${settings?.business_late_cancel_hours} hours to the start, so each booking is charged ${settings?.business_late_cancel_charge_hours} hours at the shift's rate.`
+      ? `${told} It's less than ${settings?.business_late_cancel_hours} hours to the start, so each booking is charged ${settings?.business_late_cancel_charge_hours} hours at the shift's rate. Ring them first: ${people === 1 ? "their number comes" : "their numbers come"} off this page once it's cancelled.`
       : told;
   };
   const title = jobTitle(details.categoryName, details.site?.name);

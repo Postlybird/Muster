@@ -590,10 +590,41 @@ test("a page that can't tell who's signed in hides itself, and a tap the server 
   ).toBeVisible();
   await expect(onNow).toBeHidden();
   await expect(clockIn).toBeHidden();
-  await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
   await expectAccessible(page);
   expect(await onPhone(page)).toBeNull();
   expect(await eventsOf(assignmentId)).toEqual([]);
+
+  // Signing in alone could bring this page straight back, as our server
+  // still knows Hannah here, so it's signing out first, which works while
+  // the phone still can't read who's signed in, on any page (Codex's
+  // review of the follow-up, 76).
+  await expect(page.getByRole("link", { name: "Sign in" })).toHaveCount(0);
+  const unreadable = await page.addInitScript((name) => {
+    Object.defineProperty(document, "cookie", {
+      configurable: true,
+      get: () => `${name}=not-a-session`,
+      set: () => {},
+    });
+  }, name);
+  await page
+    .getByRole("button", { name: "Sign out and sign in again" })
+    .click();
+  await page.waitForURL(
+    (url) =>
+      url.pathname === "/login" &&
+      url.searchParams.get("next") === `/worker/shifts/${shift.jobId}`,
+  );
+  await expect(page.getByLabel("Email address")).toBeEditable();
+  await expect(
+    page.getByRole("button", { name: "Email me a code" }),
+  ).toBeEnabled();
+
+  // Signing out cleared what the phone couldn't read, and she's back.
+  await unreadable.dispose();
+  await signInAsDemo(page, "Fatima Al-Sayed");
+  await page.goto(`/worker/shifts/${shift.jobId}`);
+  await expect(onNow).toBeVisible();
+  await expect(clockIn).toBeEnabled();
 });
 
 // Codex follow-up (70): a page hidden when its worker signed out in
@@ -747,6 +778,155 @@ test("a page away a while refreshes once there's signal, and its button names th
   release();
   await expect(page.getByText(/Clocked out at \d+:\d\d [ap]m\./)).toBeVisible();
   await expect(clockOut).toBeHidden();
+});
+
+/**
+ * Fatima's shifts at the Blacktown office on two days running, the first
+ * started an hour ago, with "overnight" to make the second the one on now.
+ */
+async function twoDaysRunning() {
+  const job = await postTestJob({
+    business: "Westside Cleaning",
+    site: "Blacktown office tower",
+    category: "Commercial cleaner",
+    fillMode: "auto",
+    days: 2,
+  });
+  posted.push(job.jobId);
+  const [first, second] = job.shiftIds as [string, string];
+  const { workerId } = await bookTestWorker(first, "Fatima Al-Sayed");
+  await bookTestWorker(second, "Fatima Al-Sayed");
+  await moveShift(first, -1);
+  await moveShift(second, 23);
+  const service = serviceClient();
+  const heading = async (shiftId: string) => {
+    const { data } = await service
+      .from("shifts")
+      .select("starts_at, ends_at")
+      .eq("id", shiftId)
+      .single();
+    const zone = "Australia/Sydney";
+    return `On now: ${formatDayShort(data!.starts_at, zone)}, ${formatTime(data!.starts_at, zone)} – ${formatTime(data!.ends_at, zone)}`;
+  };
+  const { data: site } = await service
+    .from("sites")
+    .select("lat, lng")
+    .eq("name", "Blacktown office tower")
+    .single();
+  return {
+    jobId: job.jobId,
+    first: (await assignmentOf(first, workerId))!,
+    second: (await assignmentOf(second, workerId))!,
+    firstHeading: await heading(first),
+    site: { latitude: Number(site!.lat), longitude: Number(site!.lng) },
+    /** A day on: the first finished yesterday, the second started now. */
+    overnight: async () => {
+      await moveShift(first, -25);
+      await moveShift(second, -0.1);
+      return heading(second);
+    },
+  };
+}
+
+// Codex's review of the follow-up (77): a page hidden when its worker
+// signed out elsewhere, and brought back without signal after they'd signed
+// in again, kept the clock button of the shift it was loaded with, even
+// once the signal came back the next day.
+test("a page brought back without signal moves on to the shift on now once there's signal", async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const days = await twoDaysRunning();
+  await standAt(page, days.site);
+  await page.clock.install();
+  await signInAsDemo(page, "Fatima Al-Sayed");
+  await page.goto(`/worker/shifts/${days.jobId}`);
+  const clockIn = page.getByRole("button", { name: /^Clock in/ });
+  await expect(
+    page.getByRole("heading", { name: days.firstHeading }),
+  ).toBeVisible();
+  await expect(clockIn).toBeEnabled();
+
+  // She signs out in another tab, and this page hides.
+  const signedOut = await page
+    .context()
+    .request.post(new URL("/auth/sign-out", page.url()).toString(), {
+      maxRedirects: 0,
+    });
+  expect(signedOut.status()).toBe(303);
+  await expect(
+    page.getByRole("heading", { name: "You've signed out on this device" }),
+  ).toBeVisible();
+
+  // She signs in again there, the phone puts this tab away overnight, and
+  // she opens it the next day without signal: it comes back as it was, and
+  // its button still works.
+  await page.clock.pauseAt(Date.now() + 1_000);
+  await page.context().addCookies(await sessionOf(browser, "Fatima Al-Sayed"));
+  const secondHeading = await days.overnight();
+  await page.context().setOffline(true);
+  await page.clock.fastForward("11:00");
+  await page.clock.resume();
+  await expect(
+    page.getByRole("heading", { name: days.firstHeading }),
+  ).toBeVisible();
+  await expect(clockIn).toBeEnabled();
+
+  // The signal comes back: the page moves on to today's shift, and that's
+  // the one she clocks in to.
+  await page.context().setOffline(false);
+  await expect(
+    page.getByRole("heading", { name: secondHeading }),
+  ).toBeVisible();
+  await clockIn.click();
+  await expect(page.getByText(/^Clocked in at/).first()).toBeVisible();
+  expect((await eventsOf(days.second)).map((event) => event.kind)).toEqual([
+    "clock_in",
+  ]);
+  expect(await eventsOf(days.first)).toEqual([]);
+});
+
+// Codex's review of the follow-up (77): a page whose code started late, as
+// when the phone puts it away while it's still loading, didn't know how old
+// it was.
+test("a page that starts late moves on to the shift on now", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const days = await twoDaysRunning();
+  await page.clock.install();
+  await signInAsDemo(page, "Fatima Al-Sayed");
+
+  // The page arrives, but its code waits while the phone is put away for
+  // eleven minutes, overnight here.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(
+    (url) =>
+      url.pathname.startsWith("/_next/static/") && url.pathname.endsWith(".js"),
+    async (route) => {
+      await held;
+      await route.continue();
+    },
+  );
+  await page.goto(`/worker/shifts/${days.jobId}`, { waitUntil: "commit" });
+  await expect(
+    page.getByRole("heading", { name: days.firstHeading }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Clock in/ })).toBeDisabled();
+  const secondHeading = await days.overnight();
+  await page.clock.fastForward("11:00");
+
+  // Its code starts, and the page moves on to today's shift.
+  release();
+  await expect(
+    page.getByRole("heading", { name: secondHeading }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: days.firstHeading }),
+  ).toBeHidden();
+  await expect(page.getByRole("button", { name: /^Clock in/ })).toBeEnabled();
 });
 
 // Codex re-check: one saved on the phone that the server wanted a reason

@@ -2172,6 +2172,7 @@ export type Database = {
         Row: {
           attempts: number;
           body: string;
+          business_id: string | null;
           channels: string[];
           claimed_until: string | null;
           created_at: string;
@@ -2200,6 +2201,7 @@ export type Database = {
         Insert: {
           attempts?: number;
           body: string;
+          business_id?: string | null;
           channels?: string[];
           claimed_until?: string | null;
           created_at?: string;
@@ -2227,6 +2229,7 @@ export type Database = {
         Update: {
           attempts?: number;
           body?: string;
+          business_id?: string | null;
           channels?: string[];
           claimed_until?: string | null;
           created_at?: string;
@@ -2252,6 +2255,13 @@ export type Database = {
           withdrawn_reason?: string | null;
         };
         Relationships: [
+          {
+            foreignKeyName: "notifications_business_id_fkey";
+            columns: ["business_id"];
+            isOneToOne: false;
+            referencedRelation: "businesses";
+            referencedColumns: ["id"];
+          },
           {
             foreignKeyName: "notifications_profile_id_fkey";
             columns: ["profile_id"];
@@ -4024,6 +4034,7 @@ export type Database = {
         Returns: {
           attempts: number;
           body: string;
+          business_id: string | null;
           channels: string[];
           claimed_until: string | null;
           created_at: string;

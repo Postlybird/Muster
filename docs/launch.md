@@ -111,19 +111,39 @@ The workflows also refuse to run from any branch but `main`.
 The first four weekly pay runs are a pilot (owner, 16/12/2026, after ChatGPT's re-check):
 
 - **Who:** two or three businesses you trust, and 10 to 20 workers you've checked. Agree with the businesses which few work types they'll post: ones you know well. Approve only those businesses and workers (Admin → Businesses, Admin → Verification); everyone else who signs up waits.
+- **One owner each:** each pilot business has one owner on Shifta, who gets its messages. Ask them not to add, remove or change anyone on their Shifta team during the pilot without telling you first (owner, 19/12/2026, after Codex's review of the follow-up). If someone does leave, messages waiting for them go to the business's owners instead.
 - **What the pilot sees:** while the launch notice is on, the pilot businesses' dashboards still say we'll email them when they can post, so tell them they can post already. The bar at the top of the app says when shifts start. To keep it true for the pilot, change "When shifts start" in Admin → Settings to something like "for everyone on 15 February".
 - **Every pay run checked by hand:** leave "Issue the weekly pay run automatically" off (Admin → Settings → Pay and billing). Check each invoice's lines on Admin → Pay runs before issuing the run. Then load the payroll file into the provider, and before anyone is paid, check each worker's pay there against Shifta's: hours, rates, allowances and super. Hours held back (Pay runs says how many) go in a catch-up once they're settled, which you can issue until the Sunday. On the Monday, Pay runs moves on to the next week, so hours settled on the Monday or Tuesday go in that week's run on Wednesday instead, dated by the day they were worked: nothing is missed, but those workers are paid a day or two later than a catch-up would have paid them.
 - **Site names:** a site's name shows in workers' messages, on their phone's screen too, so check with the pilot businesses that none of their sites' names gives a customer's name or home address. A suburb or the job does ("Granville flood job").
-- **Their own phones:** ask the pilot workers to clock in on their own phone, and to sign out of Shifta before anyone else uses it.
+- **Their own phones:** ask the pilot workers to clock in on their own phone, and to sign out of Shifta before anyone else uses it. Before they tap Clock in or Clock out, they check the button names today's shift, especially on a page left open overnight.
 - **Their own browser:** business users and our team each use Shifta in their own browser profile or computer login (owner, 19/12/2026, after Codex's follow-up review). Someone signing in where another person is signed in signs that person out first, even if they then type the wrong code, and a shared browser passes notifications from one person to the next.
-- **Hours checked each day:** look over Admin → Hours to check. It lists the last week's hours with no clock-out, typed in by hand, or more than an hour off the roster, which is how a clock-in on the wrong day's booking shows up. If some look wrong, ring the business: until it approves them, it can change them or query them with us, and once they're approved, the worker can query them. Either way the query comes to Admin → Queues.
-- **Every hours decision passed on:** when you settle a query in Queues, both sides are told. If a message couldn't be saved, the page says who: tell them yourself.
-- **Late cancellations rung through:** ask the pilot businesses to ring the worker as well when they cancel within about 3 hours of the start, as the worker may already be on their way. The worker's mobile is on the job's page once they're booked.
+- **Timesheets checked each day by the business:** ask each pilot business to open Timesheets every day, approve or change what's under "To approve", and add hours under "No hours yet", rather than waiting for our emails. Hours nobody approves in time approve themselves.
+- **Hours checked each day by us:** look over Admin → Hours to check. It lists the last week's hours with no clock-out, typed in by hand, more than an hour off the roster (which is how a clock-in on the wrong day's booking shows up) or settled by our team, and older shifts' hours typed in or settled that week. If some look wrong, ring the business: until it approves them, it can change them or query them with us, and once they're approved, the worker can query them. Either way the query comes to Admin → Queues. Shifts nobody clocked in to are in Queues as possible no-shows. Hours we've settled, or that have been paid, can't be changed or queried again in Shifta: pay anything owed as below, and credit anything overcharged with a credit note.
+- **Every hours decision confirmed:** when you settle a query in Queues, both sides are told by message. Ring or message the worker and the business as well, to check each heard the outcome, even when Queues says they were told, and keep a simple list: the date, the worker, the business, the outcome and who you spoke to. If a message couldn't be saved, Queues says who.
+- **Late cancellations rung through:** ask the pilot businesses to ring the worker before they press Cancel within about 3 hours of the start, as the worker may already be on their way. The worker's mobile is on the job's page only while they're booked, so it's gone once the booking is cancelled (the Cancel box says so). If they've already cancelled, they ring you, and you ring the worker.
 - **Hours left alone during a pay run:** don't settle or correct hours while a pay run is being issued. If it happens, reload Admin → Pay runs and check that worker's lines again before issuing.
 - **Every call-out watched:** ask the pilot businesses to tell you when they post one. Follow it on Admin → Shift board (marked Urgent) until someone's booked, and check how many workers it reached. If nobody takes it, you're emailed after the "Call-out not taken after" time: ring the business.
 - **Every invoice confirmed:** after each run, check its page on Admin → Pay runs says Done, then confirm with each business that the invoice arrived, and that it's paid by its due date.
 - **Payment records kept:** from the first pay run, keep every payroll file, the provider's pay reports and payslips, and the bank records of what was paid, for 7 years.
 - **Anything wrong:** tell me before the next pay run. A worker paid too little is put right as below.
+
+### What to tell them
+
+Before their first shift, send each pilot business and worker these points, in your own words.
+
+**Businesses:**
+
+- Your owner is your business's one Shifta login for our messages. Tell us before you add, remove or change anyone on your Shifta team.
+- Use Shifta in your own browser profile or computer login, not one someone else uses.
+- Open Timesheets every day: approve or change the hours under "To approve", and add any under "No hours yet". Don't wait for our email: hours nobody approves in time approve themselves.
+- To cancel within 3 hours of the start, ring the worker before you press Cancel: their number goes from the job's page once it's cancelled. If you've already cancelled, ring us.
+- Tell us when you post a call-out.
+
+**Workers:**
+
+- Use Shifta on your own phone, and sign out before anyone else uses it.
+- Before you tap Clock in or Clock out, check the button names today's shift.
+- If your hours look wrong once the business has approved them, query them in Timesheets.
 
 After four weeks without a problem, open for everyone (step 12).
 

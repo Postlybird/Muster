@@ -8,11 +8,13 @@ const SHIFT = {
 };
 
 const CLOCKED = {
+  status: "approved",
   start_at: SHIFT.starts_at,
   finish_at: SHIFT.ends_at,
   recorded_start: "2026-12-14T19:55:00Z",
   recorded_finish: "2026-12-15T04:02:00Z",
   adjusted_at: null,
+  resolved_at: null,
 };
 
 describe("hoursMarks", () => {
@@ -80,5 +82,22 @@ describe("hoursMarks", () => {
         SHIFT,
       ),
     ).toEqual(["Finished more than an hour late"]);
+  });
+
+  it("marks a query our team settled, so both sides can be asked if they heard", () => {
+    const settled = {
+      ...CLOCKED,
+      finish_at: "2026-12-15T02:30:00Z",
+      adjusted_at: "2026-12-15T05:00:00Z",
+      resolved_at: "2026-12-16T01:00:00Z",
+    };
+    expect(hoursMarks(settled, SHIFT)).toEqual([
+      "Typed in by hand",
+      "Finished more than an hour early",
+      "Settled by our team",
+    ]);
+    expect(hoursMarks({ ...settled, status: "rejected" }, SHIFT)).toEqual([
+      "Settled by our team: not paid",
+    ]);
   });
 });

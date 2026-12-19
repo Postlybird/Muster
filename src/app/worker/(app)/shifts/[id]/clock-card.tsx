@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import {
   useEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
   useTransition,
@@ -35,7 +36,7 @@ import { clockShift, type ClockInput } from "./actions";
 
 const LABELS = { clock_in: "Clock in", clock_out: "Clock out" } as const;
 
-/** How long away before the page is refreshed when shown again. */
+/** How old the page can be before it's refreshed. */
 const STALE_MS = 10 * 60_000;
 
 /**
@@ -47,20 +48,23 @@ const STALE_MS = 10 * 60_000;
  * here, also once the shift is over, so the worker can say why when the
  * server asks (Codex re-check). A tap is taken only while the person the
  * page is for is signed in, so a page left open isn't used once someone
- * else has signed in, and the page refreshes when shown again after a
- * while, so it's never a day out of date (Codex pre-pilot re-check): if
- * there's no signal then, as soon as there is, and the button waits for
- * it, naming the shift's day (Codex focused re-check).
+ * else has signed in, and the page refreshes once it's more than 10
+ * minutes old, so it's never a day out of date (Codex pre-pilot re-check,
+ * 77): if there's no signal then, as soon as there is, and the button
+ * waits for it, naming the shift's day (Codex focused re-check).
  */
 export function ClockCard({
   jobId,
   userId,
   live,
+  renderedAt,
   timeZone,
 }: {
   jobId: string;
   /** The signed-in worker's, so only their own saved ones show. */
   userId: string;
+  /** When our server read the shift on now, in milliseconds. */
+  renderedAt: number;
   /** The booking on now, its start and what the worker can do, or null. */
   live: {
     assignmentId: string;
@@ -100,37 +104,38 @@ export function ClockCard({
         ? null
         : "clock_out";
 
-  // Back to the app or tab after a while: the page as it is now. Not after
-  // a quick look elsewhere. Without signal, as a refresh that can't reach us
-  // swaps the page for the browser's offline one, and the clock with it, it
-  // waits for the signal to come back (Codex focused re-check). A page put
-  // away while it was still starting, as on a slow phone, counts from then.
+  // The page as it is now, once what's on it is more than 10 minutes old,
+  // counted from when our server read it: when it's shown again after a
+  // while, brought back after being hidden for a change of account, or
+  // started late on a slow phone (Codex's review of the follow-up, 77).
+  // Without signal, as a refresh that can't reach us swaps the page for the
+  // browser's offline one, and the clock with it, it waits for the signal
+  // to come back, and the button still works meanwhile (Codex focused
+  // re-check). At most once in 10 minutes, so a phone whose clock is out
+  // can't keep refreshing it.
+  const refreshedAt = useRef(0);
   useEffect(() => {
-    let hiddenAt = document.visibilityState === "hidden" ? Date.now() : 0;
-    let missed = false;
-    const refresh = () => {
-      missed = false;
-      startRefresh(() => router.refresh());
-    };
-    const onChange = () => {
-      if (document.visibilityState === "hidden") {
-        hiddenAt = Date.now();
+    const check = () => {
+      const now = Date.now();
+      if (
+        document.visibilityState === "hidden" ||
+        !navigator.onLine ||
+        now - renderedAt <= STALE_MS ||
+        now - refreshedAt.current <= STALE_MS
+      ) {
         return;
       }
-      if (hiddenAt && Date.now() - hiddenAt > STALE_MS) missed = true;
-      hiddenAt = 0;
-      if (missed && navigator.onLine) refresh();
+      refreshedAt.current = now;
+      startRefresh(() => router.refresh());
     };
-    const onOnline = () => {
-      if (missed) refresh();
-    };
-    document.addEventListener("visibilitychange", onChange);
-    window.addEventListener("online", onOnline);
+    check();
+    document.addEventListener("visibilitychange", check);
+    window.addEventListener("online", check);
     return () => {
-      document.removeEventListener("visibilitychange", onChange);
-      window.removeEventListener("online", onOnline);
+      document.removeEventListener("visibilitychange", check);
+      window.removeEventListener("online", check);
     };
-  }, [router]);
+  }, [router, renderedAt]);
 
   /**
    * Whether the person this page is for is still the one signed in. If

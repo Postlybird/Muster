@@ -100,10 +100,16 @@ export async function checkThisDevice(): Promise<boolean> {
   if (subscription) found.push({ web: subscription.endpoint });
   const body = new FormData();
   body.set("device", JSON.stringify(found));
+  // One that hangs, as on a weak signal, is given up after 10 seconds, so
+  // the page can ask again (Codex's review of the follow-up, 67).
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), 10_000);
   const response = await fetch("/auth/this-device", {
     method: "POST",
     body,
+    signal: stop.signal,
   }).catch(() => null);
+  clearTimeout(timer);
   // A subscription it couldn't look up in time wasn't checked.
   return !!response?.ok && subscription !== undefined;
 }

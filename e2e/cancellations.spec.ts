@@ -80,10 +80,16 @@ test("a business cancels a shift late, and the booked worker is told", async ({
 
   await signInAsDemo(page, "Lisa Nguyen");
   await page.goto(`/business/jobs/${jobId}`);
+  // Their number is on the page while they're booked, and the form says to
+  // ring them before it goes (Codex's review of the follow-up).
+  const ring = page.locator(`a[href="tel:${liam.phone}"]`);
+  await expect(ring).toBeVisible();
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await expect(
-    dialog.getByText(/each booking is charged 3 hours/),
+    dialog.getByText(
+      /each booking is charged 3 hours at the shift's rate\. Ring them first: their number comes off this page once it's cancelled\.$/,
+    ),
   ).toBeVisible();
   await expectAccessible(page);
   await dialog.getByLabel(/Why\?/).fill("The insurer postponed the work.");
@@ -96,6 +102,7 @@ test("a business cancels a shift late, and the booked worker is told", async ({
   await expect(
     page.getByText("Cancelled", { exact: true }).first(),
   ).toBeVisible();
+  await expect(ring).toHaveCount(0);
 
   // The business's reason goes to the worker, as the form says, in the
   // email and on the shift's page, never on the phone's screen (Codex

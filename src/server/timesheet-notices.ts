@@ -1,5 +1,7 @@
 import "server-only";
 
+import { createHash } from "node:crypto";
+
 import type { CostRules, ShiftCost } from "@/domain/pay";
 import { shortRestPayCents } from "@/domain/rates";
 import type { BookedSpan } from "@/domain/rest";
@@ -67,19 +69,38 @@ async function loadTimesheets(ids: readonly string[]) {
 
 type Loaded = Awaited<ReturnType<typeof loadTimesheets>>[number];
 
-/** Groups timesheets by who looks after each one's job now (`jobContacts()`). */
+/**
+ * Groups timesheets by who looks after each one's job now (`jobContacts()`),
+ * and lists those whose business's team couldn't be looked up.
+ */
 async function byContact(rows: readonly Loaded[]) {
   const looked = new Map<string, Promise<string[] | null>>();
   const groups = new Map<string, Loaded[]>();
+  const unknown: Loaded[] = [];
   for (const row of rows) {
     if (!row.contact) continue;
     const job = `${row.contact.businessId}/${row.contact.postedBy}`;
     if (!looked.has(job)) looked.set(job, jobContacts(row.contact));
-    for (const person of (await looked.get(job)) ?? []) {
+    const people = await looked.get(job);
+    if (!people) unknown.push(row);
+    for (const person of people ?? []) {
       groups.set(person, [...(groups.get(person) ?? []), row]);
     }
   }
-  return groups;
+  return { groups, unknown };
+}
+
+/** The same for the same timesheets, in any order. */
+function sheetsKey(sheets: readonly Loaded[]): string {
+  return createHash("sha256")
+    .update(
+      sheets
+        .map((sheet) => sheet.id)
+        .sort()
+        .join(","),
+    )
+    .digest("hex")
+    .slice(0, 32);
 }
 
 function line(row: Loaded): string {
@@ -92,41 +113,77 @@ function line(row: Loaded): string {
 
 /**
  * Tells the business that hours are ready to approve, one message per
- * person for everything new. Each timesheet is claimed first,
- * so two runs at once never send the same one twice.
+ * person for everything new. Each timesheet is claimed first, so two runs
+ * at once never send the same one twice. One whose message couldn't be
+ * saved, or whose business's team couldn't be looked up, is put back for
+ * the next run, and each message's key comes from its person and
+ * timesheets, so trying again tells only whoever wasn't told (Codex's
+ * review of the follow-up, 74). Says how many were told.
  */
 export async function notifyTimesheetsReady(): Promise<number> {
   const admin = createAdminClient();
+  const claimedAt = new Date().toISOString();
   const { data, error } = await admin
     .from("timesheets")
-    .update({ business_notified_at: new Date().toISOString() })
+    .update({ business_notified_at: claimedAt })
     .eq("status", "submitted")
     .is("business_notified_at", null)
     .select("id");
   if (error) throw new Error(`Couldn't claim timesheets: ${error.message}`);
-  const rows = await loadTimesheets((data ?? []).map((row) => row.id));
-  if (rows.length === 0) return 0;
-  for (const [person, sheets] of await byContact(rows)) {
-    const first = sheets[0]!;
-    // The earliest deadline, at its own site.
-    const soonest = [...sheets].sort((a, b) =>
-      a.approve_by.localeCompare(b.approve_by),
-    )[0]!;
-    await notify(
-      "timesheets_ready",
-      person,
-      {
-        summary:
-          sheets.length === 1
-            ? `${first.name} at ${first.site}`
-            : `${sheets.length} timesheets`,
-        hours: sheets.map(line).join("\n"),
-        deadline: formatDateTime(soonest.approve_by, soonest.timeZone),
-      },
-      { url: "/business/timesheets" },
-    );
+  const ids = (data ?? []).map((row) => row.id);
+  const untold = new Set<string>();
+  try {
+    const { groups, unknown } = await byContact(await loadTimesheets(ids));
+    for (const row of unknown) untold.add(row.id);
+    for (const [person, sheets] of groups) {
+      const first = sheets[0]!;
+      // The earliest deadline, at its own site.
+      const soonest = [...sheets].sort((a, b) =>
+        a.approve_by.localeCompare(b.approve_by),
+      )[0]!;
+      const saved = await notify(
+        "timesheets_ready",
+        person,
+        {
+          summary:
+            sheets.length === 1
+              ? `${first.name} at ${first.site}`
+              : `${sheets.length} timesheets`,
+          hours: sheets.map(line).join("\n"),
+          deadline: formatDateTime(soonest.approve_by, soonest.timeZone),
+        },
+        {
+          url: "/business/timesheets",
+          dedupeKey: `timesheets_ready:${person}:${sheetsKey(sheets)}`,
+          businessId: first.contact?.businessId,
+        },
+      );
+      if (!saved) for (const sheet of sheets) untold.add(sheet.id);
+    }
+  } catch (error) {
+    for (const id of ids) untold.add(id);
+    throw error;
+  } finally {
+    await putBack(admin, [...untold], claimedAt);
   }
-  return rows.length;
+  return ids.length - untold.size;
+}
+
+/** Timesheets nobody was told about, for the next run to tell. */
+async function putBack(
+  admin: ReturnType<typeof createAdminClient>,
+  ids: readonly string[],
+  claimedAt: string,
+) {
+  if (ids.length === 0) return;
+  const { error } = await admin
+    .from("timesheets")
+    .update({ business_notified_at: null })
+    .in("id", [...ids])
+    .eq("business_notified_at", claimedAt);
+  if (error) {
+    console.error("Couldn't put back hours nobody was told about", error);
+  }
 }
 
 /** Tells the business about hours approved automatically. */
@@ -134,7 +191,7 @@ export async function notifyAutoApproved(ids: readonly string[]) {
   const rows = await loadTimesheets(ids);
   if (rows.length === 0) return;
   const settings = await getAllSettings();
-  for (const [person, sheets] of await byContact(rows)) {
+  for (const [person, sheets] of (await byContact(rows)).groups) {
     await notify(
       "timesheets_auto_approved",
       person,
@@ -146,7 +203,10 @@ export async function notifyAutoApproved(ids: readonly string[]) {
         window: String(settings.auto_approve_hours),
         hours: sheets.map(line).join("\n"),
       },
-      { url: "/business/timesheets" },
+      {
+        url: "/business/timesheets",
+        businessId: sheets[0]!.contact?.businessId,
+      },
     );
   }
 }

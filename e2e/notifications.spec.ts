@@ -1,4 +1,9 @@
-import { expect, test, type APIRequestContext } from "@playwright/test";
+import {
+  expect,
+  test,
+  type APIRequestContext,
+  type Route,
+} from "@playwright/test";
 
 import {
   bookTestWorker,
@@ -263,6 +268,63 @@ test("opening the app takes this device's notifications off someone else's accou
     page.getByRole("button", { name: "Turn off notifications" }),
   ).toBeVisible();
   expect(await endpoints()).toEqual([own]);
+});
+
+// Codex's review of the follow-up (67): signal coming back while a check
+// was under way was missed, and one that failed with signal wasn't tried
+// again until the signal dropped or the page was looked at again.
+test("a device check that fails is tried again on the same page", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const { id } = await personCalled("Fatima Al-Sayed");
+  const endpoints = async () =>
+    (
+      await serviceClient()
+        .from("push_subscriptions")
+        .select("endpoint")
+        .eq("profile_id", id)
+    ).data?.map((row) => row.endpoint);
+  await signInAsDemo(page, "Fatima Al-Sayed");
+  await page.goto("/worker/settings");
+  await page.getByRole("button", { name: "Turn on notifications" }).click();
+  await expect(
+    page.getByRole("button", { name: "Turn off notifications" }),
+  ).toBeVisible();
+  expect(await endpoints()).toHaveLength(1);
+
+  // Her session ends without signing out, and Hannah signs in here. The
+  // check hangs, and the signal drops and comes back meanwhile.
+  await page.context().clearCookies({ name: /^sb-.+-auth-token/ });
+  const held: Route[] = [];
+  let answered = 0;
+  const failSoFar = async () => {
+    while (answered < held.length) {
+      await held[answered++]!.abort().catch(() => {});
+    }
+    return answered;
+  };
+  await page.route("**/auth/this-device", (route) => {
+    held.push(route);
+  });
+  await signInAsDemo(page, "Hannah Schmidt");
+  await expect.poll(() => held.length).toBeGreaterThan(0);
+  // In development, React starts the page's checks twice.
+  await page.waitForTimeout(1_000);
+  await page.context().setOffline(true);
+  await page.context().setOffline(false);
+
+  // It fails, and it's asked again straight away, as the signal came back.
+  const first = await failSoFar();
+  await expect.poll(() => held.length, { timeout: 3_000 }).toBe(first + 1);
+
+  // That fails too, with signal: it's asked again a few seconds later, on
+  // the same page, and goes through.
+  const second = await failSoFar();
+  await expect.poll(() => held.length, { timeout: 15_000 }).toBe(second + 1);
+  await held.at(-1)!.continue();
+  await expect.poll(endpoints).toEqual([]);
+  await expect(page).toHaveURL(/\/worker$/);
 });
 
 // Codex follow-up (67): a tab remembered checking the device for the
