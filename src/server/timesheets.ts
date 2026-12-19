@@ -9,6 +9,7 @@ import {
   flagShortRests,
   notifyAutoApproved,
   notifyTimesheetsReady,
+  notifyUnderpaid,
 } from "./timesheet-notices";
 
 /**
@@ -16,16 +17,17 @@ import {
  * kept on each booking. Rates and costs are admin-only, so this uses the
  * service-role key; workers and businesses see only their side, through
  * my_timesheets() and business_timesheets(). With no ids, costs whatever
- * is waiting. Hours that left a worker less than the rest between shifts
- * go to our team.
+ * is waiting. Hours that left a worker less than the rest between shifts,
+ * and paid hours the worker is now owed more for, go to our team.
  */
 export async function costTimesheets(ids?: readonly string[]) {
   const settings = await getAllSettings();
-  const { costed, shortRests } = await costTimesheetsWith(
+  const { costed, shortRests, underpaid } = await costTimesheetsWith(
     createAdminClient(),
     settings,
     ids,
   );
+  await notifyUnderpaid(underpaid);
   await flagShortRests(shortRests, settings.rest_between_shifts_hours);
   return { costed };
 }

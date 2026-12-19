@@ -86,7 +86,7 @@ async function signUpAndGetReady(page: Page) {
   await page.getByLabel("Day").fill("7");
   await page.getByLabel("Month").fill("3");
   await page.getByLabel("Year").fill(String(new Date().getFullYear() - 16));
-  await upload(page, "photo", "photo-3.png");
+  await upload(page, "photo", "photo-3.jpg");
   await next(page);
   await expect(page.getByText(/at least 18/)).toBeVisible();
   await page.getByLabel("Year").fill("1996");
@@ -97,7 +97,7 @@ async function signUpAndGetReady(page: Page) {
   await expect(page).toHaveURL(/\/identity$/);
   await page.getByLabel("Driver licence").check();
   await upload(page, "document", "photo-id.png");
-  await upload(page, "selfie", "photo-3.png");
+  await upload(page, "selfie", "photo-3.jpg");
   await expectAccessible(page);
   await next(page);
 

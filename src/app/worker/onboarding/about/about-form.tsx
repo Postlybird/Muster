@@ -136,6 +136,7 @@ export function AboutForm({
         prefix="photo"
         accept="image"
         maxDimension={1200}
+        cleanOnly
         existing={photo}
         onBusyChange={setUploading}
       />

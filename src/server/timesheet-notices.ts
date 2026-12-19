@@ -13,7 +13,7 @@ import {
 } from "@/lib/format";
 import { shiftSummary } from "@/lib/job-format";
 import { createAdminClient } from "@/lib/supabase/admin";
-import type { WorkerShortRest } from "@/lib/timesheet-costing";
+import type { Underpaid, WorkerShortRest } from "@/lib/timesheet-costing";
 import { hoursLabel, workerName } from "@/lib/timesheet-format";
 
 import { notify, notifyAdmins } from "./notifications";
@@ -342,5 +342,54 @@ export async function flagShortRests(
       url: `/admin/queues/${flag.id}`,
       dedupeKey: `admin_short_rest:${rest.later.assignmentId}`,
     });
+  }
+}
+
+/**
+ * Tells our team when hours changed after a worker's shift was paid, so
+ * they're owed more for it (Codex focused re-check). Costing has raised a
+ * matter already, which is the record, so a failure here is only logged.
+ */
+export async function notifyUnderpaid(found: readonly Underpaid[]) {
+  if (found.length === 0) return;
+  try {
+    const { data, error } = await createAdminClient()
+      .from("timesheets")
+      .select(
+        "id, start_at, finish_at, workers(preferred_name, legal_first_name, legal_last_name), jobs(categories(name), sites(state), businesses(trading_name, legal_name))",
+      )
+      .in(
+        "id",
+        found.map((item) => item.timesheetId),
+      );
+    if (error) throw new Error(error.message);
+    const byId = new Map((data ?? []).map((row) => [row.id, row]));
+    for (const item of found) {
+      const row = byId.get(item.timesheetId);
+      const job = row?.jobs;
+      const timeZone = zoneOf(job?.sites?.state);
+      const business =
+        job?.businesses?.trading_name ?? job?.businesses?.legal_name;
+      const times = row
+        ? shiftSummary(
+            [{ starts_at: row.start_at, ends_at: row.finish_at }],
+            timeZone,
+          )
+        : "";
+      await notifyAdmins(
+        "admin_underpaid",
+        {
+          worker: row?.workers ? workerName(row.workers) : "A worker",
+          shift: `${job?.categories?.name ?? "Work"}${business ? ` with ${business}` : ""}, ${times}${zoneNote(timeZone)}`,
+          owed: formatCents(item.payCents),
+        },
+        {
+          url: `/admin/queues/${item.flagId}`,
+          dedupeKey: `admin_underpaid:${item.flagId}:${item.payCents}`,
+        },
+      );
+    }
+  } catch (error) {
+    console.error("Couldn't tell our team about paid hours owed more", error);
   }
 }

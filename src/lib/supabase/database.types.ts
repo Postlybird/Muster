@@ -3908,8 +3908,8 @@ export type Database = {
         Args: { p_worker_id: string };
         Returns: boolean;
       };
-      business_can_see_worker_folder: {
-        Args: { p_folder: string };
+      business_can_see_worker_photo: {
+        Args: { p_name: string };
         Returns: boolean;
       };
       business_timesheets: {

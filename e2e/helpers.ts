@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Browser, type Page } from "@playwright/test";
@@ -305,10 +305,16 @@ export async function createPendingWorker(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
     "base64",
   );
+  // Worker photos are kept as JPEGs only.
+  const photo = readFileSync("scripts/seed/assets/photo-1.jpg");
   const upload = async (bucket: string, path: string) => {
+    const jpeg = path.endsWith(".jpg");
     const { error: uploadError } = await supabase.storage
       .from(bucket)
-      .upload(path, image, { contentType: "image/png", upsert: true });
+      .upload(path, jpeg ? photo : image, {
+        contentType: jpeg ? "image/jpeg" : "image/png",
+        upsert: true,
+      });
     if (uploadError) throw new Error(uploadError.message);
     return path;
   };
@@ -319,7 +325,7 @@ export async function createPendingWorker(
       legal_first_name: "Pat",
       legal_last_name: lastName,
       date_of_birth: "1995-04-02",
-      photo_path: await upload("worker-photos", `${workerId}/photo-e2e.png`),
+      photo_path: await upload("worker-photos", `${workerId}/photo-e2e.jpg`),
       photo_status: "pending",
       home_suburb: "Parramatta",
       home_postcode: "2150",

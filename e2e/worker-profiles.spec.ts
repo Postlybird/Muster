@@ -65,6 +65,8 @@ test("a business opens an applicant's profile, and businesses he hasn't applied 
     checks.getByText("Right to work in Australia checked"),
   ).toBeVisible();
   await expect(checks.getByText("White Card")).toBeVisible();
+  // His current photo shows: the only one of his a business can read.
+  await expect(page.locator('img[src*="/worker-photos/"]')).toBeVisible();
   await expectAccessible(page);
 
   // A business he's never applied to or worked for can't open it.

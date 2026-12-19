@@ -14,6 +14,7 @@ export const FLAG_KINDS: Readonly<Record<string, string>> = {
   timesheet_dispute: "Hours queried",
   booking_at_risk: "Booking at risk",
   short_rest: "Short rest between shifts",
+  underpaid: "Paid hours owed more",
 };
 
 export type FlagOutcome =

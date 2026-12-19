@@ -7,14 +7,16 @@ import { publicEnv } from "@/lib/env";
  * signing in or out changes at once, on any tab and with or without signal,
  * so a screen loaded for one person isn't acted on once someone else has
  * signed in, as the clock does (Codex pre-pilot re-check). Their account's
- * id, null for nobody, or undefined when the cookie can't be read (the
- * caller then carries on as before, rather than stopping a worker).
+ * id, null for nobody, or undefined when the cookie can't be read: a tap
+ * still goes then, rather than stopping a worker, but the clock keeps one
+ * the server turned away only when this says it's them (Codex focused
+ * re-check).
  */
 export async function signedInNow(): Promise<string | null | undefined> {
-  const cookies = parse(document.cookie);
   // Supabase's name for it, split into numbered parts when it's long.
   const name = `sb-${new URL(publicEnv.supabaseUrl).hostname.split(".")[0]}-auth-token`;
   try {
+    const cookies = parse(document.cookie);
     const value = await combineChunks(name, (part) => cookies[part]);
     if (!value) return null;
     const session = JSON.parse(

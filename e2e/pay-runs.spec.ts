@@ -567,6 +567,189 @@ test("hours that become payable after the week is run are paid in a catch-up, st
   }
 });
 
+test("hours corrected into a week that's been paid show our team what the worker is still owed, and the run stays as it was (Codex focused re-check)", async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(240_000);
+  const week = runWeek();
+  const monday = addDays(week.start, 7);
+  test.skip(
+    Date.now() < fromSydneyTime(monday, "07:00").getTime(),
+    "This Monday's early shift hasn't finished yet.",
+  );
+  const service = serviceClient();
+  // Overtime after 6 hours a week, so one 4-hour shift shows it.
+  const { data: weekly } = await service
+    .from("settings")
+    .select("value")
+    .eq("key", "weekly_overtime_after_hours")
+    .maybeSingle();
+  await service
+    .from("settings")
+    .upsert(
+      { key: "weekly_overtime_after_hours", value: 6 },
+      { onConflict: "key" },
+    );
+  const raised: string[] = [];
+  try {
+    // Booked first: 1 am to 7 am on the Monday after the week. Booked
+    // second: 10 am to 2 pm in the week, under the 6 hours. Both approved.
+    const early = await hoursLastWeek("Hannah Schmidt", {
+      day: 7,
+      rostered: [
+        fromSydneyTime(monday, "01:00"),
+        fromSydneyTime(monday, "07:00"),
+      ],
+    });
+    const later = await hoursLastWeek("Hannah Schmidt");
+
+    // The week is run, paying the 10 am shift as ordinary hours.
+    await signInAsDemo(page, "Alex Morgan");
+    await page.goto("/admin/pay-runs");
+    await page
+      .getByRole("button", { name: "Issue invoices and payroll file" })
+      .click();
+    await page.getByRole("button", { name: "Issue them" }).click();
+    await expect(
+      page.getByText(/^Done\. Each invoice has been emailed/),
+    ).toBeVisible({ timeout: 30_000 });
+    const paidLine = async () => {
+      const { data } = await service
+        .from("pay_run_lines")
+        .select("pay_cents, timesheets(timesheet_costs(pay_cents))")
+        .eq("assignment_id", later.bookingId)
+        .single();
+      return {
+        paid: data!.pay_cents,
+        costed: one(one(data!.timesheets)?.timesheet_costs)?.pay_cents,
+      };
+    };
+    const asPaid = await paidLine();
+    expect(asPaid.costed).toBe(asPaid.paid);
+
+    // Monday's hours are queried: she started at 11:30 pm on the Sunday,
+    // in the week that's been paid, and they count before the 10 am
+    // shift's, which should have been overtime. Our team settles it.
+    const earlySheet = await sheetOf(early.bookingId);
+    await service
+      .from("timesheets")
+      .update({ status: "disputed", disputed_at: new Date().toISOString() })
+      .eq("id", earlySheet.id);
+    await page.goto(`/admin/timesheets/${earlySheet.id}`);
+    await page.getByLabel("Started").fill("23:30");
+    await page
+      .getByLabel("What was decided, for both sides")
+      .fill("She started early, as the supervisor asked.");
+    await page.getByRole("button", { name: "Pay these hours" }).click();
+    await expect(
+      page.getByText("Settled. We've told the worker and the business."),
+    ).toBeVisible();
+
+    // The run stays as it was, and our team is told what she's still owed.
+    expect(await paidLine()).toEqual(asPaid);
+    const owed = async () => {
+      const { data } = await service
+        .from("admin_flags")
+        .select("id, status, summary")
+        .eq("kind", "underpaid")
+        .eq("assignment_id", later.bookingId);
+      raised.push(...data!.map((flag) => flag.id));
+      return data!;
+    };
+    const [flag, ...others] = await owed();
+    expect(others).toHaveLength(0);
+    expect(flag!.status).toBe("open");
+    const amount = /paid the worker (\$[\d,]+\.\d\d) more/.exec(
+      flag!.summary,
+    )?.[1];
+    expect(amount).toBeTruthy();
+    const { data: emails } = await service
+      .from("notifications")
+      .select("id")
+      .eq("template", "admin_underpaid")
+      .like("dedupe_key", `admin_underpaid:${flag!.id}:%`);
+    expect(emails!.length).toBeGreaterThan(0);
+    await page.goto(`/admin/queues/${flag!.id}`);
+    await expect(page.getByText("Paid hours owed more").first()).toBeVisible();
+    await expect(page.getByText(flag!.summary)).toBeVisible();
+    await expectAccessible(page);
+
+    // Costing again raises nothing more.
+    const timesheetsJob = async () => {
+      const response = await request.get("/api/cron/timesheets", {
+        headers: { Authorization: `Bearer ${process.env.CRON_SECRET}` },
+      });
+      expect(response.status()).toBe(200);
+    };
+    await service
+      .from("timesheet_costs")
+      .delete()
+      .eq("timesheet_id", earlySheet.id);
+    await timesheetsJob();
+    expect(await owed()).toEqual([flag]);
+
+    // The payroll file checks itself: with the paid shift's costing gone
+    // (it can't change once paid), there's no file.
+    const laterSheet = await sheetOf(later.bookingId);
+    await service
+      .from("timesheet_costs")
+      .delete()
+      .eq("timesheet_id", laterSheet.id);
+    const { data: line } = await service
+      .from("pay_run_lines")
+      .select("pay_run_id")
+      .eq("assignment_id", later.bookingId)
+      .single();
+    const file = await page.request.get(
+      `/admin/pay-runs/${line!.pay_run_id}/payroll`,
+    );
+    expect(file.status()).toBe(409);
+    expect(await file.text()).toContain(
+      "Some hours were costed again after this run was issued, so the file wasn't made",
+    );
+
+    // It's what the shift pays now, worked out once it's no longer paid.
+    await undoPayRuns(week.start);
+    await timesheetsJob();
+    const now = one(
+      (await sheetOf(later.bookingId)).timesheet_costs,
+    )?.pay_cents;
+    expect(formatCents(now! - asPaid.paid)).toBe(amount);
+  } finally {
+    await service
+      .from("admin_flags")
+      .update({
+        status: "resolved",
+        resolution: "Browser test",
+        resolved_at: new Date().toISOString(),
+      })
+      .in("id", raised)
+      .eq("status", "open");
+    await service
+      .from("settings")
+      .upsert(
+        { key: "weekly_overtime_after_hours", value: weekly?.value ?? 38 },
+        { onConflict: "key" },
+      );
+  }
+});
+
+/** A row from a one-to-one link, however the client types it. */
+function one<T>(value: T | T[] | null | undefined): T | null {
+  return (Array.isArray(value) ? value[0] : value) ?? null;
+}
+
+/** A booking's timesheet, with its costing. */
+async function sheetOf(bookingId: string) {
+  const { data } = await serviceClient()
+    .from("timesheets")
+    .select("id, timesheet_costs(pay_cents)")
+    .eq("assignment_id", bookingId)
+    .single();
+  return data!;
+}
+
 test("site supervisors don't see invoices", async ({ page }) => {
   await signInAsDemo(page, "Tom Walsh");
   await page.goto("/business/invoices");

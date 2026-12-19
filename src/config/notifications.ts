@@ -972,6 +972,20 @@ export const TEMPLATES = {
     title: "Short rest: {{worker}} had {{off}} off between shifts",
     body: "{{worker}} had {{off}} off between {{earlier}} and {{later}}: less than the {{rest}} between shifts. {{paid}} Check it, and record anything you did: {{link}}",
   }),
+  admin_underpaid: define({
+    audience: "admin",
+    category: "checks",
+    label: "Paid hours now owed more",
+    when: "Hours changed after a worker's shift was paid, so they're owed more for it (to every admin).",
+    values: {
+      worker: "Ben Carter",
+      shift:
+        "General labourer with Westside Cleaning, Thu 5 Nov, 8:00 am – 4:00 pm",
+      owed: "$70.12",
+    },
+    title: "Back pay: {{worker}}'s shift paid {{owed}} too little",
+    body: "Hours changed after {{worker}}'s shift was paid ({{shift}}), so it should have paid them {{owed}} more than the pay run did. Pay what hasn't been paid of it yet as back pay in the next pay, as \"Fixing an underpayment\" in the going-live guide says, and record what you did: {{link}}",
+  }),
   vevo_recheck_due: define({
     audience: "admin",
     category: "checks",

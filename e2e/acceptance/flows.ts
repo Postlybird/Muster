@@ -133,13 +133,13 @@ export async function signUpWorker(
   await page.getByLabel("Day").fill("7");
   await page.getByLabel("Month").fill("3");
   await page.getByLabel("Year").fill("1994");
-  await upload(page, "photo", "photo-3.png");
+  await upload(page, "photo", "photo-3.jpg");
   await next(page);
 
   await expect(page).toHaveURL(/\/identity$/);
   await page.getByLabel("Driver licence").check();
   await upload(page, "document", "photo-id.png");
-  await upload(page, "selfie", "photo-3.png");
+  await upload(page, "selfie", "photo-3.jpg");
   await next(page);
 
   await expect(page).toHaveURL(/\/right-to-work$/);

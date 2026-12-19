@@ -82,6 +82,7 @@ insert into storage.objects (bucket_id, name) values
   ('job-photos', 'b1111111-0000-0000-0000-000000000001/job-1.jpg');
 insert into public.job_photos (job_id, path) values
   ('f1111111-0000-0000-0000-000000000001', 'b1111111-0000-0000-0000-000000000001/job-1.jpg');
+update public.workers set photo_path = id || '/face.jpg' where id in (:'worker_a', :'worker_b');
 
 set local role authenticated;
 

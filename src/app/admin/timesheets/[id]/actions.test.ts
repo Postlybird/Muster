@@ -44,6 +44,7 @@ vi.mock("@/server/timesheet-notices", () => ({
   notifyAutoApproved: vi.fn(),
   notifyResolved,
   notifyTimesheetsReady: vi.fn(),
+  notifyUnderpaid: vi.fn(),
 }));
 
 function form(values: Record<string, string>) {
@@ -69,7 +70,7 @@ describe("settling a query about hours", () => {
     });
     costTimesheetsWith.mockReset().mockImplementation(async () => {
       steps.push("cost");
-      return { costed: 1, shortRests: [] };
+      return { costed: 1, shortRests: [], underpaid: [] };
     });
   });
 

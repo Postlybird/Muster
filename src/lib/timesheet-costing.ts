@@ -15,7 +15,7 @@ import {
   loadHoursRules,
   type HoursSettings,
 } from "./booked-hours";
-import { dateKeyIn, zoneOf } from "./format";
+import { dateKeyIn, formatCents, zoneOf } from "./format";
 import type { Database, Json } from "./supabase/database.types";
 
 type Client = SupabaseClient<Database>;
@@ -32,7 +32,7 @@ function batches<T>(items: readonly T[]): T[][] {
 }
 
 const SELECT =
-  "id, status, worker_id, assignment_id, start_at, finish_at, break_minutes, assignments(shift_id, created_at, shifts(starts_at, ends_at), assignment_rates(cost_rules)), jobs(sites(state)), pay_run_lines(id)";
+  "id, status, worker_id, assignment_id, start_at, finish_at, break_minutes, assignments(shift_id, created_at, shifts(starts_at, ends_at), assignment_rates(cost_rules)), jobs(business_id, sites(state)), pay_run_lines(pay_cents, bill_cents)";
 
 /**
  * Hours can start as late as the rostered finish and run at most 16 hours
@@ -79,8 +79,93 @@ async function loadHours(
 
 type Row = Awaited<ReturnType<typeof loadHours>>[number];
 
+/** What a pay run paid for the hours, once it has. */
+function paidLine(row: Row) {
+  const lines = row.pay_run_lines;
+  return (Array.isArray(lines) ? lines[0] : lines) ?? null;
+}
+
 /** Hours that left a worker less than the rest between two of their shifts. */
 export type WorkerShortRest = ShortRest & { workerId: string };
+
+/**
+ * A paid shift that should have paid its worker more, as hours changed
+ * after the pay run (Codex focused re-check), and the matter raised for
+ * our team. The amounts are what the run paid too little in all, so a
+ * second change after back pay was paid gives the whole amount again.
+ */
+export type Underpaid = {
+  flagId: string;
+  timesheetId: string;
+  assignmentId: string;
+  workerId: string;
+  /** How much more they're owed, and the business would have been charged. */
+  payCents: number;
+  billCents: number;
+};
+
+function underpaidSummary(item: Pick<Underpaid, "payCents" | "billCents">) {
+  const charge =
+    item.billCents > 0
+      ? ` The business would have been charged ${formatCents(item.billCents)} more, before GST: your call whether to ask for it.`
+      : "";
+  return `Hours changed after this shift was paid, so it should have paid the worker ${formatCents(item.payCents)} more than the pay run did. Pay what hasn't been paid of it yet as back pay in the next pay ("Fixing an underpayment" in the going-live guide).${charge}`;
+}
+
+/**
+ * Raises a matter for each paid shift now owed more, or updates the open
+ * one as the amount changes; one already raised for the same amount, open
+ * or settled, isn't raised again. Gives those raised or changed.
+ */
+async function raiseUnderpaid(
+  client: Client,
+  found: readonly (Omit<Underpaid, "flagId"> & { businessId: string | null })[],
+): Promise<Underpaid[]> {
+  if (found.length === 0) return [];
+  const { data: flags, error } = await client
+    .from("admin_flags")
+    .select("id, assignment_id, status, summary")
+    .eq("kind", "underpaid")
+    .in(
+      "assignment_id",
+      found.map((item) => item.assignmentId),
+    );
+  if (error) throw new Error(`Couldn't check paid hours: ${error.message}`);
+  const raised: Underpaid[] = [];
+  for (const { businessId, ...item } of found) {
+    const summary = underpaidSummary(item);
+    const mine = (flags ?? []).filter(
+      (flag) => flag.assignment_id === item.assignmentId,
+    );
+    if (mine.some((flag) => flag.summary === summary)) continue;
+    const open = mine.find((flag) => flag.status === "open");
+    const { data: flag, error: saveError } = open
+      ? await client
+          .from("admin_flags")
+          .update({ summary })
+          .eq("id", open.id)
+          .select("id")
+          .single()
+      : await client
+          .from("admin_flags")
+          .insert({
+            kind: "underpaid",
+            worker_id: item.workerId,
+            business_id: businessId,
+            assignment_id: item.assignmentId,
+            summary,
+          })
+          .select("id")
+          .single();
+    if (saveError) {
+      throw new Error(
+        `Couldn't raise paid hours owed more: ${saveError.message}`,
+      );
+    }
+    raised.push({ ...item, flagId: flag.id });
+  }
+  return raised;
+}
 
 /**
  * Works out pay and bill for approved hours (brief §4.8) with the rates
@@ -98,13 +183,19 @@ export type WorkerShortRest = ShortRest & { workerId: string };
  * result. With no ids, costs whatever is waiting. With the rest between
  * shifts set, it also says where the hours leave a worker less than that
  * from another of their bookings (owner, 16/12/2026), for our team, and pays
- * the later booking's hours at least the card's short rest rate.
+ * the later booking's hours at least the card's short rest rate. Paid hours
+ * stay as the run paid them, but are worked out again too: where the worker
+ * is now owed more, our team is told (`underpaid`).
  */
 export async function costTimesheetsWith(
   client: Client,
   settings: HoursSettings & { rest_between_shifts_hours?: number },
   ids?: readonly string[],
-): Promise<{ costed: number; shortRests: WorkerShortRest[] }> {
+): Promise<{
+  costed: number;
+  shortRests: WorkerShortRest[];
+  underpaid: Underpaid[];
+}> {
   // When the hours were read: a costing that read them before the one saved
   // is skipped (timesheet_costs_guard()), and one that read them before
   // another of the worker's shifts changed is done again by the timesheets
@@ -116,12 +207,12 @@ export async function costTimesheetsWith(
     if (error) throw new Error(`Couldn't find hours to cost: ${error.message}`);
     wanted = (data ?? []).map((row) => row.timesheet_id);
   }
-  if (wanted.length === 0) return { costed: 0, shortRests: [] };
+  if (wanted.length === 0) return { costed: 0, shortRests: [], underpaid: [] };
 
   // The hours asked for, whatever their state: hours changed, or found not
   // worked, change the worker's other hours too (Codex targeted re-check).
   const asked = await loadHours(client, "id", wanted, true);
-  if (asked.length === 0) return { costed: 0, shortRests: [] };
+  if (asked.length === 0) return { costed: 0, shortRests: [], underpaid: [] };
 
   // Every booking of these workers around these weeks: when it was booked,
   // its local day and its hours.
@@ -215,18 +306,15 @@ export async function costTimesheetsWith(
     }
   }
   // Paid hours are locked (and their costing, by timesheet_costs_guard()).
-  const rows = [...loaded.values()].filter((row) =>
-    Array.isArray(row.pay_run_lines)
-      ? row.pay_run_lines.length === 0
-      : !row.pay_run_lines,
-  );
+  const rows = [...loaded.values()].filter((row) => !paidLine(row));
+  const paid = [...loaded.values()].filter((row) => paidLine(row));
   const found = restsAfter(rows);
   const afterShortRest = new Set(found.map((rest) => rest.later.assignmentId));
 
   const rulesFor = await loadHoursRules(
     client,
     [
-      ...rows.flatMap((row) => row.jobs?.sites?.state ?? []),
+      ...[...loaded.values()].flatMap((row) => row.jobs?.sites?.state ?? []),
       ...[...bookedRows.values()].flat().map((row) => row.state),
     ],
     settings,
@@ -239,14 +327,14 @@ export async function costTimesheetsWith(
     ]),
   );
 
-  const costs = rows.flatMap((row) => {
+  const costOf = (row: Row, shortRest: boolean) => {
     const rules = row.assignments?.assignment_rates?.cost_rules as
       CostRules | undefined;
     const hoursRules = rulesFor(row.jobs?.sites?.state ?? "");
     const day = dayOf.get(row.assignment_id);
     if (!rules || !hoursRules || !row.assignments) {
       console.error(`Can't cost timesheet ${row.id}: its rates are missing`);
-      return [];
+      return null;
     }
     const earlier = day
       ? hoursBefore(
@@ -259,7 +347,7 @@ export async function costTimesheetsWith(
           rules.card,
         )
       : undefined;
-    const { minutes, cost } = costTimesheet(
+    return costTimesheet(
       {
         start: new Date(row.start_at),
         finish: new Date(row.finish_at),
@@ -268,8 +356,14 @@ export async function costTimesheetsWith(
       hoursRules,
       rules,
       earlier,
-      afterShortRest.has(row.assignment_id),
+      shortRest,
     );
+  };
+
+  const costs = rows.flatMap((row) => {
+    const result = costOf(row, afterShortRest.has(row.assignment_id));
+    if (!result) return [];
+    const { minutes, cost } = result;
     return [
       {
         timesheet_id: row.id,
@@ -287,6 +381,35 @@ export async function costTimesheetsWith(
       },
     ];
   });
+
+  // Paid hours as they'd be paid now. Hours changed since the run (a
+  // correction moving an earlier booking's hours into its week, say) can
+  // mean the worker was owed more, which our team pays as back pay; the
+  // issued run never changes (Codex focused re-check). It's raised before
+  // the costs are saved, so if it can't be, nothing is, and the timesheets
+  // job tries again.
+  const paidAfterShortRest = new Set(
+    restsAfter([...rows, ...paid]).map((rest) => rest.later.assignmentId),
+  );
+  const underpaid = await raiseUnderpaid(
+    client,
+    paid.flatMap((row) => {
+      const line = paidLine(row);
+      const now = costOf(row, paidAfterShortRest.has(row.assignment_id));
+      if (!line || !now || now.cost.payCents <= line.pay_cents) return [];
+      return [
+        {
+          timesheetId: row.id,
+          assignmentId: row.assignment_id,
+          workerId: row.worker_id,
+          businessId: row.jobs?.business_id ?? null,
+          payCents: now.cost.payCents - line.pay_cents,
+          billCents: Math.max(0, now.cost.billCents - line.bill_cents),
+        },
+      ];
+    }),
+  );
+
   for (const batch of batches(costs)) {
     const { error: saveError } = await client
       .from("timesheet_costs")
@@ -294,5 +417,5 @@ export async function costTimesheetsWith(
     if (saveError) throw new Error(`Couldn't save costs: ${saveError.message}`);
   }
 
-  return { costed: costs.length, shortRests: found };
+  return { costed: costs.length, shortRests: found, underpaid };
 }

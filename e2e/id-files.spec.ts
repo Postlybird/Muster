@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 
 import { expect, test, type Page } from "@playwright/test";
 
@@ -12,7 +13,8 @@ import {
 // ID files (audit 03): what the form shows is what it saves, and once our
 // team has checked them, every file of that kind goes, including ones
 // replaced or never saved. An unfinished sign-up's go after 90 days (owner,
-// 16/12/2026), and they're asked for them again.
+// 16/12/2026), and they're asked for them again. A worker's photo goes up
+// only as a clean copy (Codex focused re-check).
 
 const ASSETS = "scripts/seed/assets";
 const KEPT =
@@ -71,6 +73,14 @@ async function unsavedUpload(workerId: string, prefix: string) {
   return path;
 }
 
+/** The files in the worker's photo folder. */
+async function photoFolder(workerId: string) {
+  const { data } = await serviceClient()
+    .storage.from("worker-photos")
+    .list(workerId, { limit: 100 });
+  return (data ?? []).map((file) => `${workerId}/${file.name}`);
+}
+
 /**
  * Opens a page with uploads once its JavaScript is running: a file chosen
  * before then isn't uploaded (nobody picks a file that fast, but a test can).
@@ -96,7 +106,7 @@ test("a new ID file that doesn't upload keeps the earlier one, and the check del
   await page.getByLabel("Driver licence").check();
   await chooseFile(page, "document", "photo-id.png");
   await expect(field(page, "document").getByText(/^Uploaded/)).toBeVisible();
-  await chooseFile(page, "selfie", "photo-3.png");
+  await chooseFile(page, "selfie", "photo-3.jpg");
   await expect(field(page, "selfie").getByText(/^Uploaded/)).toBeVisible();
   await page.getByRole("button", { name: "Save and continue" }).click();
   await expect(page).toHaveURL(/\/right-to-work$/);
@@ -217,7 +227,7 @@ test("an unfinished sign-up whose ID photos were deleted is asked for them again
   await page.getByLabel("Driver licence").check();
   await chooseFile(page, "document", "photo-id.png");
   await expect(field(page, "document").getByText(/^Uploaded/)).toBeVisible();
-  await chooseFile(page, "selfie", "photo-3.png");
+  await chooseFile(page, "selfie", "photo-3.jpg");
   await expect(field(page, "selfie").getByText(/^Uploaded/)).toBeVisible();
   await page.getByRole("button", { name: "Save and continue" }).click();
   await expect(page).toHaveURL(/\/right-to-work$/);
@@ -244,4 +254,45 @@ test("an unfinished sign-up whose ID photos were deleted is asked for them again
   await expect(
     page.getByRole("link", { name: "Finish Photo ID" }),
   ).toBeVisible();
+});
+
+test("a worker's photo goes up only as a clean copy, and the store takes nothing else (Codex focused re-check)", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const workerId = await newWorker(page);
+  await openForUploads(page, "/worker/onboarding/about");
+
+  // A photo this browser can't redraw (HEIC outside Safari, say) isn't sent
+  // as it is, with where it was taken and all.
+  await page.locator("#photo").setInputFiles({
+    name: "IMG_0001.heic",
+    mimeType: "image/heic",
+    buffer: Buffer.from("a photo this browser can't read"),
+  });
+  await expect(
+    page.getByText(
+      "We couldn't read that photo on this device. Choose a different photo, or take a new one.",
+    ),
+  ).toBeVisible();
+  expect(await photoFolder(workerId)).toEqual([]);
+
+  // One it can redraw goes up as a JPEG, whatever it was.
+  await chooseFile(page, "photo", "certificate.png");
+  await expect(
+    field(page, "photo").getByText("Uploaded certificate.png"),
+  ).toBeVisible();
+  const uploaded = await photoFolder(workerId);
+  expect(uploaded).toHaveLength(1);
+  expect(uploaded[0]).toMatch(/\/photo-[0-9a-f-]{36}\.jpg$/);
+
+  // And the store itself takes only JPEGs.
+  const { error } = await serviceClient()
+    .storage.from("worker-photos")
+    .upload(
+      `${workerId}/photo-${randomUUID()}.png`,
+      readFileSync(`${ASSETS}/certificate.png`),
+      { contentType: "image/png" },
+    );
+  expect(error?.message).toMatch(/mime type/i);
 });

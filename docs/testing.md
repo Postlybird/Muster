@@ -421,6 +421,24 @@ the key that stops an invoice being emailed twice
   position is still saved; and signed-in people can read every other column
   of a clock-in, so a new column can't be left without its grant. Fails
   against the earlier rules.
+- `e2e/pay-runs.spec.ts` (Codex's focused re-check, Stage 1): hours
+  corrected into a week that's been paid leave the run as it was, and our
+  team gets one "Paid hours owed more" matter and email with the amount,
+  which costing again doesn't repeat; the amount is what the paid shift
+  pays once it's no longer paid. With a paid shift's costing gone, the
+  payroll file isn't made (409).
+- `supabase/tests/database/55_worker_photos_private.test.sql` (the same
+  Stage 1): the photo store takes only JPEGs; a business connected to the
+  worker reads only their current photo, before and after they change it,
+  and another business none; the worker still reads their own; and photos
+  replaced or never saved are due for deleting a day after upload, the
+  current one never. `e2e/id-files.spec.ts`: a photo the browser can't
+  redraw isn't uploaded, one it can goes up as a JPEG, and the store turns
+  away anything else. `e2e/worker-profiles.spec.ts`: the business still
+  sees an applicant's current photo.
+- `e2e/on-the-day.spec.ts` (the same Stage 1): a tap the server turns away
+  as someone else's isn't kept when the phone can't read who's signed in
+  (fails against the earlier code).
 
 ## The Phase 1 acceptance run
 

@@ -63,8 +63,9 @@ async function main() {
     await page.setContent(
       `<html><body style="margin:0">${silhouette(bg, fg, 320)}</body></html>`,
     );
-    const path = `${OUT}/photo-${index + 1}.png`;
-    await page.locator("svg").screenshot({ path });
+    // Worker photos are kept as JPEGs only (Codex focused re-check).
+    const path = `${OUT}/photo-${index + 1}.jpg`;
+    await page.locator("svg").screenshot({ path, type: "jpeg", quality: 85 });
     console.log("wrote", path);
   }
 

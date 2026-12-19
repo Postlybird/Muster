@@ -31,7 +31,8 @@ values ('45cc0000-0000-0000-0000-000000000001', 'pgtap_police', 'pgTAP police ch
 -- ID image, citizenship evidence never saved (one 2 days old, one new), a
 -- checked police certificate still there and a renewal waiting for its
 -- check.
-update public.workers set status = 'pending', submitted_at = now() where id = :'checked';
+update public.workers set status = 'pending', submitted_at = now(), photo_path = :'checked' || '/photo-1.png'
+where id = :'checked';
 insert into public.identity_checks (worker_id, document_type, document_path, selfie_path, status, reviewed_at)
 values (:'checked', 'passport', :'checked' || '/id-document-1.png', :'checked' || '/selfie-1.png', 'verified', now());
 insert into public.worker_credentials (worker_id, credential_type_id, document_path, status, verified_at)

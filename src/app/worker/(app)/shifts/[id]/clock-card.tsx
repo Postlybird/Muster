@@ -104,17 +104,22 @@ export function ClockCard({
 
   /**
    * Whether the person this page is for is still the one signed in. If
-   * not, the page refreshes, once there's signal (as above).
+   * not, the page refreshes, once there's signal (as above). A session the
+   * phone can't read doesn't stop a tap, but `sure` asks for the phone to
+   * say it's them: a tap the server turned away as someone else's is kept
+   * for this person only then (Codex focused re-check).
    */
-  async function stillTheirs() {
+  async function stillTheirs(sure = false) {
     const now = await signedInNow();
-    if (now === undefined || now === userId) return true;
+    if (now === userId || (now === undefined && !sure)) return true;
     setNeedsReason(null);
     setReason("");
     toast.error(
-      now
-        ? "Someone else is signed in now, so this page is out of date."
-        : "You've been signed out, so this page is out of date.",
+      now === undefined
+        ? "We couldn't tell who's signed in on this phone, so this hasn't gone. Sign in again, then try again."
+        : now
+          ? "Someone else is signed in now, so this page is out of date."
+          : "You've been signed out, so this page is out of date.",
     );
     if (navigator.onLine) router.refresh();
     return false;
@@ -133,14 +138,14 @@ export function ClockCard({
       () => null,
     );
     // No signal, something on our side, or the server couldn't tell it's
-    // them just now: it waits on the phone. Not if someone else signed in
-    // since the tap, as it's never kept for this person.
+    // them just now: it waits on the phone. Only if the phone says they're
+    // still the one signed in, as it's never kept for anyone else.
     const outcome = result ? outcomeOf(result) : "retry";
     if (outcome === "reason") {
       setNeedsReason({ assignmentId, input });
       return;
     }
-    if (outcome === "account" && !(await stillTheirs())) return;
+    if (outcome === "account" && !(await stillTheirs(true))) return;
     if (outcome === "retry" || outcome === "account") {
       // Kept, or the reason typed stays to try again.
       if (!keep(assignmentId, input)) return;

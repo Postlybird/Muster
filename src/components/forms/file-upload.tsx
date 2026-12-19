@@ -44,6 +44,7 @@ export function FileUpload({
   accept = "image",
   capture,
   maxDimension = 1600,
+  cleanOnly = false,
   existing,
   onBusyChange,
 }: {
@@ -60,6 +61,12 @@ export function FileUpload({
   /** Opens the camera directly on phones ("user" for selfies). */
   capture?: "user" | "environment";
   maxDimension?: number;
+  /**
+   * Upload only a redrawn copy, without the photo's metadata (worker photos,
+   * which businesses see): a photo this browser can't redraw is refused
+   * rather than sent as it is (Codex focused re-check).
+   */
+  cleanOnly?: boolean;
   existing?: ExistingFile | null;
   onBusyChange?: (busy: boolean) => void;
 }) {
@@ -116,7 +123,14 @@ export function FileUpload({
     setWorking(true);
     onBusyChange?.(true);
     try {
-      const file = await shrinkImage(picked, maxDimension);
+      const clean = await shrinkImage(picked, maxDimension);
+      if (!clean && cleanOnly) {
+        fail(
+          "We couldn't read that photo on this device. Choose a different photo, or take a new one.",
+        );
+        return;
+      }
+      const file = clean ?? picked;
       if (file.size > MAX_UPLOAD_BYTES) {
         fail("That file is bigger than 10 MB. Try a smaller photo.");
         return;

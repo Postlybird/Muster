@@ -5,8 +5,9 @@ import { createAdminClient } from "@/lib/supabase/admin";
 /**
  * Deleting ID files (Audit 05). ID images, selfies, citizenship evidence and
  * police certificates go once our team has checked them, a closed account's
- * photos and ID files once it's closed, uploads never saved a day later, and
- * an unfinished sign-up's ID files 90 days after upload (owner, 16/12/2026).
+ * photos and ID files once it's closed, uploads never saved and photos a
+ * worker has replaced a day after upload (Codex focused re-check), and an
+ * unfinished sign-up's ID files 90 days after upload (owner, 16/12/2026).
  * `id_files_to_delete()` says which are due; they're deleted through
  * Storage, then `finish_id_file_deletions()` takes them off their records.
  * Anything that couldn't be deleted is tried again by the hourly compliance

@@ -56,9 +56,10 @@ async function upload(
   path: string,
   file: string,
 ): Promise<string> {
+  const contentType = file.endsWith(".jpg") ? "image/jpeg" : "image/png";
   const { error } = await ctx.client.storage
     .from(bucket)
-    .upload(path, asset(file), { contentType: "image/png", upsert: true });
+    .upload(path, asset(file), { contentType, upsert: true });
   if (error) throw new Error(`uploading ${bucket}/${path}: ${error.message}`);
   return path;
 }
@@ -83,7 +84,7 @@ async function seedDetails(
   const fields: TablesUpdate<"workers"> = { onboarding_steps: done };
 
   if (done.includes("about")) {
-    const photo = `photo-${(index % PHOTO_VARIANTS) + 1}.png`;
+    const photo = `photo-${(index % PHOTO_VARIANTS) + 1}.jpg`;
     Object.assign(fields, {
       legal_first_name: worker.firstName,
       legal_last_name: worker.lastName,
@@ -92,7 +93,7 @@ async function seedDetails(
       photo_path: await upload(
         ctx,
         "worker-photos",
-        `${workerId}/photo-seed.png`,
+        `${workerId}/photo-seed.jpg`,
         photo,
       ),
       photo_status: checked(worker) ? "verified" : "pending",
@@ -258,8 +259,8 @@ async function seedIdentity(
             selfie_path: await upload(
               ctx,
               "identity",
-              `${workerId}/selfie-seed.png`,
-              `photo-${(index % PHOTO_VARIANTS) + 1}.png`,
+              `${workerId}/selfie-seed.jpg`,
+              `photo-${(index % PHOTO_VARIANTS) + 1}.jpg`,
             ),
           }),
     }),

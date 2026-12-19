@@ -474,6 +474,49 @@ test("a tap on a page left open after signing out in another tab isn't taken", a
   expect(await eventsOf(assignmentId)).toEqual([]);
 });
 
+// Codex focused re-check: when the phone couldn't read who was signed in,
+// a tap the server turned away as someone else's was kept for the worker
+// the page was for. Now it's kept only when the phone says it's them.
+test("a tap the server turns away isn't kept when the phone can't tell who's signed in", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const shift = await shiftOnNow("Fatima Al-Sayed");
+  const assignmentId = (await assignmentOf(shift.shiftId, shift.workerId))!;
+  await standAt(page, shift.site);
+  await signInAsDemo(page, "Fatima Al-Sayed");
+  await page.goto(`/worker/shifts/${shift.jobId}`);
+  const clockIn = page.getByRole("button", { name: "Clock in" });
+  await expect(clockIn).toBeVisible();
+
+  // Hannah signs in from another tab, and this page can't make sense of
+  // the session cookie.
+  await page.context().clearCookies();
+  const other = await page.context().newPage();
+  await signInAsDemo(other, "Hannah Schmidt");
+  await other.close();
+  const session = (await page.context().cookies()).find((cookie) =>
+    /^sb-.+-auth-token/.test(cookie.name),
+  );
+  const name = session!.name.replace(/\.\d+$/, "");
+  await page.evaluate((name) => {
+    Object.defineProperty(document, "cookie", {
+      configurable: true,
+      get: () => `${name}=not-a-session`,
+      set: () => {},
+    });
+  }, name);
+
+  await clockIn.click();
+  await expect(
+    page.getByText(
+      "We couldn't tell who's signed in on this phone, so this hasn't gone. Sign in again, then try again.",
+    ),
+  ).toBeVisible();
+  expect(await onPhone(page)).toBeNull();
+  expect(await eventsOf(assignmentId)).toEqual([]);
+});
+
 // Codex re-check: one that couldn't go while the phone had signal waited
 // for the next tap or for the signal to drop and come back.
 test("a clock-in that couldn't go is tried again without another tap", async ({
@@ -697,7 +740,7 @@ test("a worker reports a safety issue and admins hear straight away", async ({
   await page
     .getByLabel("What's wrong?")
     .fill("Water pooling under a live power board on level 3.");
-  await page.locator("#photo").setInputFiles("scripts/seed/assets/photo-1.png");
+  await page.locator("#photo").setInputFiles("scripts/seed/assets/photo-1.jpg");
   await expect(
     page
       .locator("#photo")
