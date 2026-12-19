@@ -67,6 +67,7 @@ describe("settling a query about hours", () => {
     redirect.mockReset();
     notifyResolved.mockReset().mockImplementation(async () => {
       steps.push("tell both sides");
+      return [];
     });
     costTimesheetsWith.mockReset().mockImplementation(async () => {
       steps.push("cost");
@@ -103,5 +104,14 @@ describe("settling a query about hours", () => {
     expect(redirect).toHaveBeenCalledWith("/admin/queues?resolved=1");
     expect(logged).toHaveBeenCalled();
     logged.mockRestore();
+  });
+
+  // Codex focused re-check (62): our team is told who to tell themselves.
+  it("says who couldn't be told", async () => {
+    notifyResolved.mockResolvedValue(["business"]);
+    await resolveTimesheet("t1", {} as never, IDLE, NOT_WORKED);
+    expect(redirect).toHaveBeenCalledWith(
+      "/admin/queues?resolved=1&untold=business",
+    );
   });
 });

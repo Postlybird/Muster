@@ -198,6 +198,52 @@ test("signing out takes this device's notifications off the account", async ({
   ).toBeNull();
 });
 
+// Codex focused re-check: a session that ended without signing out left
+// this device getting the last person's notifications, even once someone
+// else had signed in on it.
+test("opening the app turns off notifications this device holds for someone else", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const { id } = await personCalled("Fatima Al-Sayed");
+  const endpoints = async () =>
+    (
+      await serviceClient()
+        .from("push_subscriptions")
+        .select("endpoint")
+        .eq("profile_id", id)
+        .order("endpoint")
+    ).data?.map((row) => row.endpoint);
+  await signInAsDemo(page, "Fatima Al-Sayed");
+  await page.goto("/worker/settings");
+  await page.getByRole("button", { name: "Turn on notifications" }).click();
+  await expect(
+    page.getByRole("button", { name: "Turn off notifications" }),
+  ).toBeVisible();
+  const shared = await page.evaluate(() =>
+    localStorage.getItem("demo-push-endpoint"),
+  );
+  expect(shared).toMatch(/^https:\/\/push\.example\/demo\//);
+  // Her own phone, somewhere else.
+  const own = `https://push.example/e2e/${id}/own-phone`;
+  await serviceClient()
+    .from("push_subscriptions")
+    .insert({ profile_id: id, endpoint: own, p256dh: "e2e", auth: "e2e" });
+
+  // Her session ends without signing out, and Lisa signs in here.
+  await page.context().clearCookies({ name: /^sb-.+-auth-token/ });
+  await signInAsDemo(page, "Lisa Nguyen");
+  await expect.poll(endpoints).toEqual([own]);
+  await expect
+    .poll(() => page.evaluate(() => localStorage.getItem("demo-push-endpoint")))
+    .toBeNull();
+  expect(
+    (await page.context().cookies()).some(
+      (cookie) => cookie.name === "notify-device",
+    ),
+  ).toBe(false);
+});
+
 // Codex re-check: someone else's sign-in link opened on this device doesn't
 // switch accounts behind the back of the person signed in, whose
 // notifications would otherwise keep coming here.
@@ -497,7 +543,9 @@ test("a reminder held overnight isn't sent once the business cancels the shift; 
   // Morning: the reminder is withdrawn, not sent.
   await dueNow(held!.map((message) => message.id));
   await runJob(request, "notifications");
-  expect(await sent("email", email, jobId)).toEqual([]);
+  expect(
+    (await sent("email", email, jobId)).map((message) => message.subject),
+  ).toEqual(["Shift cancelled"]);
   expect(await cancelled()).toHaveLength(1);
   const { data: reminder } = await service
     .from("notifications")
@@ -510,12 +558,12 @@ test("a reminder held overnight isn't sent once the business cancels the shift; 
   // Their inbox has the cancellation, and not the reminder.
   const worker = await pageAs(browser, name);
   await worker.goto("/worker/notifications");
-  await expect(
-    worker.getByRole("link", { name: "Open: Shift cancelled" }).first(),
-  ).toBeVisible();
-  await expect(worker.locator(`a[href="/worker/shifts/${jobId}"]`)).toHaveCount(
-    0,
-  );
+  const aboutJob = (title: string) =>
+    worker.locator(
+      `a[href="/worker/shifts/${jobId}"][aria-label="Open: ${title}"]`,
+    );
+  await expect(aboutJob("Shift cancelled")).toBeVisible();
+  await expect(aboutJob("Upcoming shift")).toHaveCount(0);
   await worker.context().close();
 });
 

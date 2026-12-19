@@ -363,10 +363,16 @@ export async function notifyShortRest(assignmentId: string) {
   }
 }
 
-/** Tells booked workers the business cancelled their shifts. */
+/**
+ * Tells booked workers the business cancelled their shifts, and why, as the
+ * business is told when cancelling (Codex focused re-check). The reason is
+ * the business's own words, so it stays off phone screens and the shift's
+ * page shows it.
+ */
 export async function notifyShiftsCancelled(
   jobId: string,
   cancelled: readonly { worker_id: string; shift_id: string }[],
+  reason: string,
 ) {
   if (cancelled.length === 0) return;
   const admin = createAdminClient();
@@ -396,8 +402,9 @@ export async function notifyShiftsCancelled(
           work: job.category,
           suburb: job.suburb,
           shifts: shiftSummary(shifts, job.timeZone),
+          reason: asSentence(reason),
         },
-        { url: "/worker/shifts" },
+        { url: `/worker/shifts/${jobId}` },
       );
     }),
   );

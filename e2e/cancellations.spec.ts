@@ -96,14 +96,52 @@ test("a business cancels a shift late, and the booked worker is told", async ({
     page.getByText("Cancelled", { exact: true }).first(),
   ).toBeVisible();
 
-  const { data: emails } = await serviceClient()
+  // The business's reason goes to the worker, as the form says, in the
+  // email and on the shift's page, never on the phone's screen (Codex
+  // focused re-check).
+  const service = serviceClient();
+  const since = new Date(Date.now() - 60_000).toISOString();
+  const { data: emails } = await service
     .from("dev_outbox")
     .select("body")
     .eq("channel", "email")
     .eq("recipient", liam.email)
-    .like("body", "%Cancelled: Harbour Restoration has cancelled%")
-    .gte("created_at", new Date(Date.now() - 60_000).toISOString());
-  expect(emails?.length).toBeGreaterThan(0);
+    .like("body", `%/worker/shifts/${jobId}`)
+    .gte("created_at", since);
+  expect(emails?.map((email) => email.body)).toEqual([
+    expect.stringMatching(
+      new RegExp(
+        `^Cancelled: Harbour Restoration has cancelled Restoration technician in Granville, [^\\n]+\\. The insurer postponed the work\\. Sorry for the change\\. Details, and other work you can take: http\\S+/worker/shifts/${jobId}`,
+      ),
+    ),
+  ]);
+  const { data: worker } = await service
+    .from("workers")
+    .select("profile_id")
+    .eq("id", liam.workerId)
+    .single();
+  const { data: onScreen } = await service
+    .from("notifications")
+    .select("body")
+    .eq("profile_id", worker!.profile_id)
+    .eq("template", "shifts_cancelled")
+    .eq("url", `/worker/shifts/${jobId}`)
+    .gte("created_at", since);
+  expect(onScreen?.map((row) => row.body)).toEqual([
+    expect.stringMatching(
+      /^Cancelled: Harbour Restoration has cancelled Restoration technician in Granville, [^.]+\. Sorry for the change\.$/,
+    ),
+  ]);
+
+  await page.context().clearCookies();
+  await signInAsDemo(page, "Liam O'Brien");
+  await page.goto(`/worker/shifts/${jobId}`);
+  await expect(
+    page.getByText(
+      /^Harbour Restoration cancelled your booking \([^)]+\)\. Their reason: The insurer postponed the work\.$/,
+    ),
+  ).toBeVisible();
+  await expectAccessible(page);
 });
 
 test("two no-shows put a worker's account on hold", async ({ page }) => {

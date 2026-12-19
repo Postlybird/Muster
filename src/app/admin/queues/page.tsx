@@ -32,6 +32,12 @@ export default async function QueuesPage({
   await requireAdmin();
   const params = await searchParams;
   const resolved = textParam(params, "resolved");
+  // Who couldn't be told how a query was settled (Codex focused re-check).
+  const untold = textParam(params, "untold")
+    .split(",")
+    .filter((side) => side === "worker" || side === "business")
+    .map((side) => `the ${side}`)
+    .join(" and ");
   const justSettled = textParam(params, "settled");
   const supabase = await createClient();
   const [{ data: queries }, { data: flags }, { data: settled }] =
@@ -70,7 +76,14 @@ export default async function QueuesPage({
         description="Timesheet queries to settle, oldest first, and other matters to look at."
       />
 
-      {resolved ? (
+      {resolved && untold ? (
+        <Alert variant="warning">
+          <AlertDescription>
+            Settled, but we couldn&apos;t save the message telling {untold}, so
+            let them know the outcome yourself.
+          </AlertDescription>
+        </Alert>
+      ) : resolved ? (
         <Alert variant="success">
           <AlertDescription>
             Settled. We&apos;ve told the worker and the business.

@@ -186,16 +186,27 @@ export async function notifyWorkerQueried(timesheetId: string) {
   );
 }
 
-/** Tells both sides how our team settled a query. */
-export async function notifyResolved(timesheetId: string) {
-  const [row] = await loadTimesheets([timesheetId]);
-  if (!row) return;
+/**
+ * Tells both sides how our team settled a query, and says who couldn't be
+ * told, as their message couldn't be saved, for our team to tell them
+ * (Codex focused re-check).
+ */
+export async function notifyResolved(
+  timesheetId: string,
+): Promise<("worker" | "business")[]> {
+  const [row] = await loadTimesheets([timesheetId]).catch((error) => {
+    console.error(`Couldn't tell anyone about ${timesheetId}`, error);
+    return [];
+  });
+  if (!row) return ["worker", "business"];
   const outcome =
     row.status === "rejected"
       ? "the hours won't be paid or charged"
       : `the hours are ${hoursLabel(row, row.timeZone)}`;
-  if (row.profileId) {
-    await notify(
+  const untold: ("worker" | "business")[] = [];
+  const toldWorker =
+    row.profileId !== null &&
+    (await notify(
       "query_settled_worker",
       row.profileId,
       {
@@ -205,10 +216,11 @@ export async function notifyResolved(timesheetId: string) {
         resolution: row.resolution ?? "",
       },
       { url: `/worker/timesheets/${row.id}` },
-    );
-  }
-  if (row.postedBy) {
-    await notify(
+    ));
+  if (!toldWorker) untold.push("worker");
+  const toldBusiness =
+    row.postedBy !== null &&
+    (await notify(
       "query_settled_business",
       row.postedBy,
       {
@@ -219,8 +231,9 @@ export async function notifyResolved(timesheetId: string) {
         resolution: row.resolution ?? "",
       },
       { url: `/business/timesheets/${row.id}` },
-    );
-  }
+    ));
+  if (!toldBusiness) untold.push("business");
+  return untold;
 }
 
 /** "8.5 hours" */

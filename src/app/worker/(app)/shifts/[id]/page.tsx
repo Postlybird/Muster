@@ -222,23 +222,31 @@ export default async function WorkerJobPage({
   const removed = (mine ?? []).filter(
     (s) => s.assignment_status === "cancelled_by_admin",
   );
-  // Why our team took them off, which their message leaves off phone
-  // screens (Codex pre-pilot re-check). Only the worker and our team can
-  // read a booking's reason.
-  const { data: removals } = removed.length
+  // Why the business cancelled, or our team took them off, which their
+  // message leaves off phone screens (Codex pre-pilot and focused
+  // re-checks). Only the worker and our team can read a booking's reason.
+  const ended = [...cancelledByBusiness, ...removed];
+  const { data: reasons } = ended.length
     ? await supabase.rpc("my_cancellation_reasons", {
-        p_assignment_ids: removed.flatMap((s) =>
+        p_assignment_ids: ended.flatMap((s) =>
           s.assignment_id ? [s.assignment_id] : [],
         ),
       })
     : { data: null };
-  const removedWhy = [
-    ...new Set(
-      (removals ?? []).flatMap((row) =>
-        row.reason.trim() ? [asSentence(row.reason)] : [],
+  const why = (bookings: typeof ended) => {
+    const ids = new Set(bookings.map((s) => s.assignment_id));
+    return [
+      ...new Set(
+        (reasons ?? []).flatMap((row) =>
+          ids.has(row.assignment_id) && row.reason.trim()
+            ? [asSentence(row.reason)]
+            : [],
+        ),
       ),
-    ),
-  ];
+    ];
+  };
+  const cancelledWhy = why(cancelledByBusiness);
+  const removedWhy = why(removed);
   const hourly =
     open[0]?.hourly_cents ??
     booked[0]?.hourly_cents ??
@@ -282,7 +290,11 @@ export default async function WorkerJobPage({
       userId={user.id}
       live={
         live?.assignment_id && attendance.next && canClock
-          ? { assignmentId: live.assignment_id, next: attendance.next }
+          ? {
+              assignmentId: live.assignment_id,
+              startsAt: live.starts_at,
+              next: attendance.next,
+            }
           : null
       }
       timeZone={siteZone}
@@ -522,7 +534,10 @@ export default async function WorkerJobPage({
             {cancelledByBusiness
               .map((s) => formatDayShort(s.starts_at, siteZone))
               .join(", ")}
-            ).
+            ).{" "}
+            {cancelledWhy.length > 0
+              ? `Their reason: ${cancelledWhy.join(" ")}`
+              : null}
           </AlertDescription>
         </Alert>
       ) : null}

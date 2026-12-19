@@ -160,20 +160,18 @@ async function rememberDevice(device: ThisDevice | null) {
  * see their messages. The device is the cookie's and any the page sent
  * (`turnOffThisDevice()`), and each removal is tried three times (Codex
  * re-check). Only the signed-in person's own devices can be removed. Says
- * whether they all went; if not, the cookie stays for another try.
+ * whether there's nothing left that trying again could do. Unless they all
+ * went, the cookie stays, and the next person to open the app here takes
+ * the device off (`releaseOthersDevices()`), including when the person was
+ * signed out already, which no retry changes (Codex focused re-check).
  */
 export async function takeThisDeviceOff(sent: string | null): Promise<boolean> {
   const store = await cookies();
   const saved = store.get(THIS_DEVICE)?.value;
-  const devices = new Map(
-    [...devicesIn(saved), ...devicesIn(sent)].map((device) => [
-      JSON.stringify(device),
-      device,
-    ]),
-  );
   let done = true;
+  let removed = true;
   const supabase = await createClient();
-  for (const device of devices.values()) {
+  for (const device of uniqueDevices(saved, sent)) {
     for (let attempt = 1; ; attempt++) {
       const { error } =
         "app" in device
@@ -185,12 +183,63 @@ export async function takeThisDeviceOff(sent: string | null): Promise<boolean> {
       // Not allowed (signed out already) won't change by trying again.
       if (attempt === 3 || error.code === "42501") {
         console.error("Couldn't take this device off the account", error);
+        removed = false;
         if (error.code !== "42501") done = false;
         break;
       }
       await new Promise((resolve) => setTimeout(resolve, attempt * 300));
     }
   }
-  if (done && saved) store.delete(THIS_DEVICE);
+  if (removed && saved) store.delete(THIS_DEVICE);
   return done;
+}
+
+/**
+ * Opening the app: this browser or phone stops getting anyone else's
+ * notifications (Codex focused re-check). A device stays on the account of
+ * whoever turned them on if their session ended without signing out, or
+ * signing out couldn't take it off, so the next person here could get
+ * their messages. The devices are what the page found (its push
+ * subscription, the app's token) and the cookie's; any saved for someone
+ * other than the person signed in is taken off their account, which only
+ * the device itself can do (`release_device()`). Says which, for the page
+ * to turn off too; null if it couldn't check.
+ */
+export async function releaseOthersDevices(
+  sent: string | null,
+): Promise<ThisDevice[] | null> {
+  const store = await cookies();
+  const saved = store.get(THIS_DEVICE)?.value;
+  const supabase = await createClient();
+  const released: ThisDevice[] = [];
+  for (const device of uniqueDevices(saved, sent)) {
+    const { data, error } = await supabase.rpc(
+      "release_device",
+      "app" in device ? { p_token: device.app } : { p_endpoint: device.web },
+    );
+    if (error) {
+      console.error("Couldn't check this device's notifications", error);
+      return null;
+    }
+    if (data) released.push(device);
+  }
+  // The cookie says which device is theirs: not once it's someone else's.
+  const cookieDevice = devicesIn(saved)[0];
+  if (
+    cookieDevice &&
+    released.some((d) => JSON.stringify(d) === JSON.stringify(cookieDevice))
+  ) {
+    store.delete(THIS_DEVICE);
+  }
+  return released;
+}
+
+/** The devices in the cookie and what the page sent, each once. */
+function uniqueDevices(saved: string | undefined, sent: string | null) {
+  return new Map(
+    [...devicesIn(saved), ...devicesIn(sent)].map((device) => [
+      JSON.stringify(device),
+      device,
+    ]),
+  ).values();
 }

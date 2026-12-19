@@ -5,7 +5,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 
-select plan(37);
+select plan(39);
 
 insert into public.jurisdictions (code, name) values ('NSW', 'New South Wales')
 on conflict (code) do nothing;
@@ -68,8 +68,10 @@ insert into public.shift_pay (shift_id, hourly_cents, estimate_cents, rate_card_
 select s.id, 3313, 13252, 'e9999999-0000-0000-0000-000000000009', '{"pgtap": true}', 4703, 18812, 3400
 from public.shifts s where s.job_id in ('f1111111-0000-0000-0000-000000000001',
   'f2222222-0000-0000-0000-000000000002', 'f3333333-0000-0000-0000-000000000003');
-insert into public.shift_matches (shift_id, worker_id, eligible, visible_from)
-select s.id, w.id, true, now() - interval '1 minute'
+-- Worker B is the better match, though worker A applies first.
+insert into public.shift_matches (shift_id, worker_id, eligible, visible_from, rank_score)
+select s.id, w.id, true, now() - interval '1 minute',
+  case when w.id = :'worker_b' then 50 else 10 end
 from public.shifts s cross join public.workers w
 where s.job_id in ('f1111111-0000-0000-0000-000000000001', 'f2222222-0000-0000-0000-000000000002',
   'f3333333-0000-0000-0000-000000000003')
@@ -186,6 +188,15 @@ select is(
   (select count(*)::integer from public.job_applicants('f1111111-0000-0000-0000-000000000001')),
   2,
   'supervisors see the applicants at their sites'
+);
+select results_eq(
+  $$ select worker_id from public.job_applicants('f1111111-0000-0000-0000-000000000001') $$,
+  array[:'worker_b', :'worker_a']::uuid[],
+  'best match first'
+);
+select ok(
+  pg_get_function_result('public.job_applicants(uuid)'::regprocedure) not like '%rank_score%',
+  'without the match score itself (Codex focused re-check)'
 );
 select throws_ok(
   $$ select * from public.book_applicant('f1111111-0000-0000-0000-000000000001', '$$ || :'worker_a' || $$') $$,

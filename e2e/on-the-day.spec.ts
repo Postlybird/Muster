@@ -1,10 +1,12 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Browser, type Page } from "@playwright/test";
 
 import { formatDayShort, formatTime, sydneyDateKey } from "../src/lib/format";
 import {
   bookTestWorker,
   expectAccessible,
   moveShift,
+  pageAs,
+  pageLoaded,
   postTestJob,
   releaseTestJob,
   serviceClient,
@@ -383,7 +385,7 @@ test("a page left open after someone else signs in keeps its worker's clock-in",
   await signInAsDemo(other, "Hannah Schmidt");
   await putOnPhone(other, saved);
 
-  // Fatima's page tries it, finds Hannah signed in, and refreshes as her.
+  // Fatima's page hides itself, and reloads as Hannah's.
   await expect(page.getByRole("heading", { name: "Hi Hannah" })).toBeVisible();
   expect(await onPhone(page)).toBe(JSON.stringify(saved));
   expect(await eventsOf(assignmentId)).toEqual([]);
@@ -404,73 +406,122 @@ test("a page left open after someone else signs in keeps its worker's clock-in",
   expect(await onPhone(page)).toBe("[]");
 });
 
+/** Someone's session, signed in on another browser, to put on this one. */
+async function sessionOf(browser: Browser, name: string) {
+  const elsewhere = (await pageAs(browser, name)).context();
+  const session = (await elsewhere.cookies()).filter((cookie) =>
+    /^sb-.+-auth-token/.test(cookie.name),
+  );
+  await elsewhere.close();
+  return session;
+}
+
 // Codex pre-pilot re-check: a tap on a page left open from before someone
 // else signed in was kept as the first worker's clock-in, to go once they
 // were back, whoever tapped. Now the page doesn't take it, with signal or
-// without.
-test("a tap on a page left open after someone else signs in isn't taken", async ({
+// without, and hides itself as soon as it sees (Codex focused re-check).
+test("a page left open after someone else signs in hides itself, and a tap before then isn't taken", async ({
   page,
+  browser,
 }) => {
   test.setTimeout(120_000);
   const shift = await shiftOnNow("Fatima Al-Sayed");
   const assignmentId = (await assignmentOf(shift.shiftId, shift.workerId))!;
   await standAt(page, shift.site);
+  await page.clock.install();
   await signInAsDemo(page, "Fatima Al-Sayed");
   await page.goto(`/worker/shifts/${shift.jobId}`);
   const clockIn = page.getByRole("button", { name: "Clock in" });
   await expect(clockIn).toBeVisible();
+  // What only she, as the worker booked, can see.
+  const onNow = page.getByRole("heading", { name: /^On now:/ });
+  await expect(onNow).toBeVisible();
 
-  // Hannah signs in from another tab.
-  await page.context().clearCookies();
-  const other = await page.context().newPage();
-  await signInAsDemo(other, "Hannah Schmidt");
-  await other.close();
-
-  // Without signal, where nothing asks the server, the page says so.
-  const refused = page.getByText(
-    "Someone else is signed in now, so this page is out of date.",
-  );
+  // Without signal, Hannah signs in on the phone, and Fatima's page taps
+  // before it next looks at who's signed in.
+  const hannah = await sessionOf(browser, "Hannah Schmidt");
+  await page.clock.pauseAt(Date.now() + 1_000);
   await page.context().setOffline(true);
+  await page.context().clearCookies({ name: /^sb-.+-auth-token/ });
+  await page.context().addCookies(hannah);
   await clockIn.click();
-  await expect(refused).toBeVisible();
-  // With signal, it refreshes as Hannah's.
+
+  // The tap isn't taken, and within seconds the page hides. With signal,
+  // it loads as Hannah's.
+  await page.clock.resume();
+  await expect(
+    page.getByText(
+      "Someone else is signed in now, so this page is out of date.",
+    ),
+  ).toBeVisible();
+  expect(await onPhone(page)).toBeNull();
+  await expect(
+    page.getByRole("heading", {
+      name: "Someone else has signed in on this device",
+    }),
+  ).toBeVisible();
+  await expect(
+    page.getByText(/Connect to the internet to carry on\.$/),
+  ).toBeVisible();
+  await expect(onNow).toBeHidden();
+  await expectAccessible(page);
   await page.context().setOffline(false);
-  await clockIn.click();
+  await expect(
+    page.getByRole("heading", {
+      name: "Someone else has signed in on this device",
+    }),
+  ).toBeHidden();
+  await pageLoaded(page);
+  await expect(onNow).toBeHidden();
   await expect(clockIn).toBeHidden();
   expect(await onPhone(page)).toBeNull();
   expect(await eventsOf(assignmentId)).toEqual([]);
 });
 
-test("a tap on a page left open after signing out in another tab isn't taken", async ({
+test("a page left open after signing out in another tab hides itself, and a tap before then isn't taken", async ({
   page,
 }) => {
   test.setTimeout(120_000);
   const shift = await shiftOnNow("Fatima Al-Sayed");
   const assignmentId = (await assignmentOf(shift.shiftId, shift.workerId))!;
   await standAt(page, shift.site);
+  await page.clock.install();
   await signInAsDemo(page, "Fatima Al-Sayed");
   await page.goto(`/worker/shifts/${shift.jobId}`);
   const clockIn = page.getByRole("button", { name: "Clock in" });
   await expect(clockIn).toBeVisible();
 
-  // She signs out in another tab (its button is tested in notifications).
+  // She signs out in another tab (its button is tested in notifications),
+  // and taps here before the page next looks.
+  await page.clock.pauseAt(Date.now() + 1_000);
   const signedOut = await page
     .context()
     .request.post(new URL("/auth/sign-out", page.url()).toString(), {
       maxRedirects: 0,
     });
   expect(signedOut.status()).toBe(303);
-
   await page.context().setOffline(true);
   await clockIn.click();
+
+  // The tap isn't taken, and within seconds the page hides, asking them to
+  // sign in again.
+  await page.clock.resume();
   await expect(
     page.getByText("You've been signed out, so this page is out of date."),
   ).toBeVisible();
   expect(await onPhone(page)).toBeNull();
-  // With signal, it refreshes, which asks them to sign in.
+  await expect(
+    page.getByRole("heading", { name: "You've signed out on this device" }),
+  ).toBeVisible();
+  await expect(clockIn).toBeHidden();
+  await expectAccessible(page);
   await page.context().setOffline(false);
-  await clockIn.click();
-  await page.waitForURL(/\/login\?next=/);
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await page.waitForURL(
+    (url) =>
+      url.pathname === "/login" &&
+      url.searchParams.get("next") === `/worker/shifts/${shift.jobId}`,
+  );
   expect(await eventsOf(assignmentId)).toEqual([]);
 });
 
@@ -489,12 +540,8 @@ test("a tap the server turns away isn't kept when the phone can't tell who's sig
   const clockIn = page.getByRole("button", { name: "Clock in" });
   await expect(clockIn).toBeVisible();
 
-  // Hannah signs in from another tab, and this page can't make sense of
-  // the session cookie.
-  await page.context().clearCookies();
-  const other = await page.context().newPage();
-  await signInAsDemo(other, "Hannah Schmidt");
-  await other.close();
+  // This page can't make sense of the session cookie, so it can't see
+  // who's signed in, and Hannah signs in from another tab.
   const session = (await page.context().cookies()).find((cookie) =>
     /^sb-.+-auth-token/.test(cookie.name),
   );
@@ -506,6 +553,10 @@ test("a tap the server turns away isn't kept when the phone can't tell who's sig
       set: () => {},
     });
   }, name);
+  await page.context().clearCookies();
+  const other = await page.context().newPage();
+  await signInAsDemo(other, "Hannah Schmidt");
+  await other.close();
 
   await clockIn.click();
   await expect(
@@ -557,6 +608,82 @@ test("a clock-in that couldn't go is tried again without another tap", async ({
       offline,
     })),
   ).toEqual([{ kind: "clock_in", offline: true }]);
+});
+
+/** The phone puts the page away, or shows it again. */
+async function shown(page: Page, visible: boolean) {
+  await page.evaluate((visible) => {
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => (visible ? "visible" : "hidden"),
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, visible);
+}
+
+// Codex focused re-check: a page shown again after a while without signal
+// kept the clock button of the shift before, even once the signal came
+// back, and a tap could land before a refresh was in.
+test("a page away a while refreshes once there's signal, and its button names the shift's day", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const service = serviceClient();
+  const shift = await shiftOnNow("Fatima Al-Sayed");
+  const assignmentId = (await assignmentOf(shift.shiftId, shift.workerId))!;
+  const { data: row } = await service
+    .from("shifts")
+    .select("starts_at")
+    .eq("id", shift.shiftId)
+    .single();
+  const day = formatDayShort(row!.starts_at, "Australia/Sydney");
+  const clockedElsewhere = (kind: "clock_in" | "clock_out") =>
+    service.from("attendance_events").insert({
+      assignment_id: assignmentId,
+      kind,
+      occurred_at: new Date().toISOString(),
+      inside_geofence: true,
+      distance_m: 0,
+    });
+  await page.clock.install();
+  await signInAsDemo(page, "Fatima Al-Sayed");
+  await page.goto(`/worker/shifts/${shift.jobId}`);
+  await expect(
+    page.getByRole("button", { name: `Clock in: ${day}` }),
+  ).toBeVisible();
+
+  // Away eleven minutes, back with signal: the page as it is now.
+  await shown(page, false);
+  await clockedElsewhere("clock_in");
+  await page.clock.fastForward("11:00");
+  await shown(page, true);
+  const clockOut = page.getByRole("button", { name: `Clock out: ${day}` });
+  await expect(clockOut).toBeVisible();
+
+  // Away again, back without signal: the page waits.
+  await shown(page, false);
+  await clockedElsewhere("clock_out");
+  await page.clock.fastForward("11:00");
+  await page.context().setOffline(true);
+  await shown(page, true);
+  await page.waitForTimeout(1_000);
+  await expect(clockOut).toBeEnabled();
+
+  // The signal comes back: it refreshes, and the button waits meanwhile.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(
+    (url) => url.pathname === `/worker/shifts/${shift.jobId}`,
+    async (route) => {
+      if (route.request().headers()["rsc"]) await held;
+      await route.continue();
+    },
+  );
+  await page.context().setOffline(false);
+  await expect(clockOut).toBeDisabled();
+  release();
+  await expect(page.getByText(/Clocked out at \d+:\d\d [ap]m\./)).toBeVisible();
+  await expect(clockOut).toBeHidden();
 });
 
 // Codex re-check: one saved on the phone that the server wanted a reason

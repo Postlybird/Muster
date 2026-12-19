@@ -1,4 +1,5 @@
 import { ConsoleShell } from "@/components/layout/console-shell";
+import { SignedInGuard } from "@/components/layout/signed-in-guard";
 import { getMyBusiness } from "@/server/businesses";
 
 export default async function BusinessLayout({
@@ -6,13 +7,15 @@ export default async function BusinessLayout({
 }: LayoutProps<"/business">) {
   const { user, role } = await getMyBusiness();
   return (
-    <ConsoleShell
-      area="business"
-      areaLabel="Business"
-      user={user}
-      supervisor={role === "supervisor"}
-    >
-      {children}
-    </ConsoleShell>
+    <SignedInGuard userId={user.id}>
+      <ConsoleShell
+        area="business"
+        areaLabel="Business"
+        user={user}
+        supervisor={role === "supervisor"}
+      >
+        {children}
+      </ConsoleShell>
+    </SignedInGuard>
   );
 }

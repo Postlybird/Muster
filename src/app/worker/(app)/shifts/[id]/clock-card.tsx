@@ -3,7 +3,13 @@
 import { Loader2, MapPin } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import {
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+  useTransition,
+} from "react";
 import { toast } from "sonner";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -41,7 +47,9 @@ const STALE_MS = 10 * 60_000;
  * server asks (Codex re-check). A tap is taken only while the person the
  * page is for is signed in, so a page left open isn't used once someone
  * else has signed in, and the page refreshes when shown again after a
- * while, so it's never a day out of date (Codex pre-pilot re-check).
+ * while, so it's never a day out of date (Codex pre-pilot re-check): if
+ * there's no signal then, as soon as there is, and the button waits for
+ * it, naming the shift's day (Codex focused re-check).
  */
 export function ClockCard({
   jobId,
@@ -52,13 +60,18 @@ export function ClockCard({
   jobId: string;
   /** The signed-in worker's, so only their own saved ones show. */
   userId: string;
-  /** The booking on now and what the worker can do, or null for none. */
-  live: { assignmentId: string; next: "clock_in" | "clock_out" } | null;
+  /** The booking on now, its start and what the worker can do, or null. */
+  live: {
+    assignmentId: string;
+    startsAt: string;
+    next: "clock_in" | "clock_out";
+  } | null;
   /** The site's, for the saved times. */
   timeZone: string;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
+  const [refreshing, startRefresh] = useTransition();
   // One the server wants a reason for before it takes it, with its booking.
   const [needsReason, setNeedsReason] = useState<{
     assignmentId: string;
@@ -84,22 +97,34 @@ export function ClockCard({
         : "clock_out";
 
   // Back to the app or tab after a while: the page as it is now. Not after
-  // a quick look elsewhere, or without signal, as a refresh that can't reach
-  // us swaps the page for the browser's offline one, and the clock with it.
+  // a quick look elsewhere. Without signal, as a refresh that can't reach us
+  // swaps the page for the browser's offline one, and the clock with it, it
+  // waits for the signal to come back (Codex focused re-check).
   useEffect(() => {
     let hiddenAt = 0;
+    let missed = false;
+    const refresh = () => {
+      missed = false;
+      startRefresh(() => router.refresh());
+    };
     const onChange = () => {
-      if (document.visibilityState === "hidden") hiddenAt = Date.now();
-      else if (
-        navigator.onLine &&
-        hiddenAt &&
-        Date.now() - hiddenAt > STALE_MS
-      ) {
-        router.refresh();
+      if (document.visibilityState === "hidden") {
+        hiddenAt = Date.now();
+        return;
       }
+      if (hiddenAt && Date.now() - hiddenAt > STALE_MS) missed = true;
+      hiddenAt = 0;
+      if (missed && navigator.onLine) refresh();
+    };
+    const onOnline = () => {
+      if (missed) refresh();
     };
     document.addEventListener("visibilitychange", onChange);
-    return () => document.removeEventListener("visibilitychange", onChange);
+    window.addEventListener("online", onOnline);
+    return () => {
+      document.removeEventListener("visibilitychange", onChange);
+      window.removeEventListener("online", onOnline);
+    };
   }, [router]);
 
   /**
@@ -259,20 +284,22 @@ export function ClockCard({
               </AlertDescription>
             </Alert>
           ) : null}
-          {clockNext ? (
+          {clockNext && live ? (
             <Button
               type="button"
               size="lg"
               className="w-full sm:w-auto"
-              disabled={busy}
+              disabled={busy || refreshing}
               onClick={onClock}
             >
-              {busy ? (
+              {busy || refreshing ? (
                 <Loader2 className="animate-spin" aria-hidden />
               ) : (
                 <MapPin aria-hidden />
               )}
-              {busy ? "Checking where you are…" : LABELS[clockNext]}
+              {busy
+                ? "Checking where you are…"
+                : `${LABELS[clockNext]}: ${formatDayShort(live.startsAt, timeZone)}`}
             </Button>
           ) : null}
         </>

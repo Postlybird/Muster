@@ -188,9 +188,11 @@ export const TEMPLATES = {
       work: "Commercial cleaner",
       suburb: "Blacktown",
       shifts: "Wed 4 Nov, 7:00 am to 3:00 pm",
+      reason: "The site isn't ready yet.",
     },
+    freeText: ["reason"],
     title: "Shift cancelled",
-    body: "Cancelled: {{business}} has cancelled {{work}} in {{suburb}}, {{shifts}}. Sorry for the change. Find other work in the app.",
+    body: "Cancelled: {{business}} has cancelled {{work}} in {{suburb}}, {{shifts}}. {{reason}} Sorry for the change. Details, and other work you can take: {{link}}",
   }),
   removed_from_shift: define({
     audience: "worker",

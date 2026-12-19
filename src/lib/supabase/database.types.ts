@@ -4221,7 +4221,6 @@ export type Database = {
           level: number;
           note: string;
           photo_path: string;
-          rank_score: number;
           rating: number;
           rating_count: number;
           reliability: number;
@@ -4488,6 +4487,10 @@ export type Database = {
         }[];
       };
       record_timesheet: { Args: { p_assignment_id: string }; Returns: string };
+      release_device: {
+        Args: { p_endpoint?: string; p_token?: string };
+        Returns: boolean;
+      };
       remove_app_device: { Args: { p_token: string }; Returns: undefined };
       remove_push_subscription: {
         Args: { p_endpoint: string };

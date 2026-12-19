@@ -15,7 +15,8 @@ import { costChangedTimesheets } from "@/server/timesheets";
 /**
  * Settles a query (brief §4.6): the hours to pay and bill, or none. Both
  * sides are told, once the decision is saved, whatever happens after
- * (Codex re-check).
+ * (Codex re-check), and the queues page says who couldn't be, for our
+ * team to tell them (Codex focused re-check).
  */
 export async function resolveTimesheet(
   id: string,
@@ -54,7 +55,7 @@ export async function resolveTimesheet(
   // Hours found not worked cost nothing, but the worker's other hours can
   // change with them (Codex targeted re-check).
   await costChangedTimesheets([id]);
-  await notifyResolved(id);
+  const untold = await notifyResolved(id);
   const { data: sheet } = await supabase
     .from("timesheets")
     .select("worker_id")
@@ -63,5 +64,9 @@ export async function resolveTimesheet(
   if (sheet) await refreshReliability([sheet.worker_id]);
   revalidatePath("/admin/queues");
   revalidatePath(`/admin/timesheets/${id}`);
-  redirect("/admin/queues?resolved=1");
+  redirect(
+    untold.length
+      ? `/admin/queues?resolved=1&untold=${untold.join(",")}`
+      : "/admin/queues?resolved=1",
+  );
 }

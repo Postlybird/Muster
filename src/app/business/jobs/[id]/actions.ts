@@ -159,7 +159,7 @@ export async function cancelShifts(
   });
   if (error) return saveFailed(error);
   const released = data ?? [];
-  await notifyShiftsCancelled(jobId, released);
+  await notifyShiftsCancelled(jobId, released, reason);
   await refreshReliability(released.map((row) => row.worker_id));
   revalidatePath(`/business/jobs/${jobId}`);
   revalidatePath("/business", "layout");

@@ -303,6 +303,17 @@ test("the business changes hours, the worker queries them, and an admin settles 
     Math.floor(shift.endsAt.getTime() / 60_000) * 60_000,
   );
   expect(settled?.timesheet_costs?.pay_cents).toBeGreaterThan(0);
+
+  // Codex focused re-check: had a message not been saved, the page says who
+  // to tell (src/server/timesheet-notices.test.ts makes it happen).
+  await page.goto("/admin/queues?resolved=1&untold=business");
+  await expect(
+    page.getByText(
+      "Settled, but we couldn't save the message telling the business, so let them know the outcome yourself.",
+    ),
+  ).toBeVisible();
+  await expect(page.getByText(/We've told the worker/)).toBeHidden();
+  await expectAccessible(page);
 });
 
 test("hours nobody approves in time approve themselves, and the business hears", async ({
