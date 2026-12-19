@@ -12,7 +12,7 @@ import { shiftSummary, workersLabel } from "@/lib/job-format";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { workerName } from "@/lib/timesheet-format";
 
-import { notify, notifyAdmins } from "./notifications";
+import { notify, notifyAdmins, notifyJobContact } from "./notifications";
 import { getAllSettings } from "./settings";
 
 /**
@@ -33,7 +33,8 @@ async function jobFacts(jobId: string) {
     .maybeSingle();
   if (!data) return null;
   return {
-    postedBy: data.posted_by,
+    /** Who to tell at the business: notifyJobContact() takes it. */
+    contact: { postedBy: data.posted_by, businessId: data.business_id },
     businessId: data.business_id,
     category: data.categories?.name ?? "Work",
     site: data.sites?.name ?? "your site",
@@ -182,13 +183,13 @@ async function markTold(jobId: string, column: OnceOnly) {
   if (error) console.error(`Couldn't mark job ${jobId} told`, error);
 }
 
-/** Tells whoever posted a job when its first worker applies. */
+/** Tells the business when a job's first worker applies. */
 export async function notifyFirstApplicant(jobId: string) {
   const job = await jobFacts(jobId);
-  if (!job?.postedBy || job.told.first_applicant_emailed_at) return;
-  const saved = await notify(
+  if (!job || job.told.first_applicant_emailed_at) return;
+  const saved = await notifyJobContact(
     "first_applicant",
-    job.postedBy,
+    job.contact,
     {
       work: job.category,
       site: job.site,
@@ -204,10 +205,10 @@ export async function notifyFirstApplicant(jobId: string) {
   if (saved) await markTold(jobId, "first_applicant_emailed_at");
 }
 
-/** Tells whoever posted a "First in" job once every shift is booked. */
+/** Tells the business once every shift of a "First in" job is booked. */
 export async function notifyIfFilled(jobId: string) {
   const job = await jobFacts(jobId);
-  if (!job?.postedBy || job.told.filled_emailed_at) return;
+  if (!job || job.told.filled_emailed_at) return;
   if (job.shifts.some((s) => s.status === "open")) return;
   // It starts with the first booked shift still to come (Codex re-check).
   const first = job.shifts
@@ -216,9 +217,9 @@ export async function notifyIfFilled(jobId: string) {
     )
     .sort((a, b) => a.starts_at.localeCompare(b.starts_at))[0];
   if (!first) return;
-  const saved = await notify(
+  const saved = await notifyJobContact(
     "job_filled",
-    job.postedBy,
+    job.contact,
     {
       work: job.category,
       site: job.site,
@@ -251,7 +252,7 @@ export async function sendMissedJobEmails(): Promise<number> {
   return (data ?? []).length;
 }
 
-/** Tells whoever posted a job that a booked worker can't make it. */
+/** Tells the business that a booked worker can't make it. */
 export async function notifyWorkerCancelled(
   jobId: string,
   workerId: string,
@@ -266,12 +267,12 @@ export async function notifyWorkerCancelled(
       .eq("id", workerId)
       .single(),
   ]);
-  if (!job?.postedBy || !worker) return;
+  if (!job || !worker) return;
   const shifts = job.shifts.filter((s) => shiftIds.includes(s.id));
   if (shifts.length === 0) return;
-  await notify(
+  await notifyJobContact(
     "worker_cancelled",
-    job.postedBy,
+    job.contact,
     {
       worker: shortName(worker),
       work: job.category,
@@ -284,8 +285,8 @@ export async function notifyWorkerCancelled(
 
 /**
  * At a clock-out that leaves a worker less than the rest between shifts
- * before their next booked shift (owner, 16/12/2026), tells them and whoever
- * posted that shift what start gives them their rest. If they start sooner,
+ * before their next booked shift (owner, 16/12/2026), tells them and that
+ * shift's business what start gives them their rest. If they start sooner,
  * costing pays that shift at the card's short rest rate. The clock-out is
  * saved by then, so a failed lookup is only logged.
  */
@@ -306,7 +307,7 @@ export async function notifyShortRest(assignmentId: string) {
   const { data: next, error: nextError } = await admin
     .from("assignments")
     .select(
-      "id, shift_id, shifts!inner(starts_at, ends_at, job_id, jobs(posted_by, categories(name), sites(name, state), businesses(trading_name, legal_name)))",
+      "id, shift_id, shifts!inner(starts_at, ends_at, job_id, jobs(posted_by, business_id, categories(name), sites(name, state), businesses(trading_name, legal_name)))",
     )
     .eq("worker_id", sheet.worker_id)
     .eq("status", "confirmed")
@@ -345,22 +346,20 @@ export async function notifyShortRest(assignmentId: string) {
       dedupeKey: `short_rest_worker:${booking.id}`,
     },
   );
-  if (job.posted_by) {
-    await notify(
-      "short_rest_business",
-      job.posted_by,
-      {
-        ...common,
-        worker: shortName(sheet.workers),
-        site: job.sites?.name ?? "your site",
-      },
-      {
-        url: `/business/jobs/${shift.job_id}`,
-        urgent: true,
-        dedupeKey: `short_rest_business:${booking.id}`,
-      },
-    );
-  }
+  await notifyJobContact(
+    "short_rest_business",
+    { postedBy: job.posted_by, businessId: job.business_id },
+    {
+      ...common,
+      worker: shortName(sheet.workers),
+      site: job.sites?.name ?? "your site",
+    },
+    {
+      url: `/business/jobs/${shift.job_id}`,
+      urgent: true,
+      dedupeKey: `short_rest_business:${booking.id}`,
+    },
+  );
 }
 
 /**
@@ -430,9 +429,9 @@ export async function notifyNoShow(
 }
 
 /**
- * Tells a worker our team took them off shifts, and why, and whoever posted
- * the job that we're finding someone else (without the reason, which may be
- * about the worker's papers).
+ * Tells a worker our team took them off shifts, and why, and the business
+ * that we're finding someone else (without the reason, which may be about
+ * the worker's papers).
  */
 export async function notifyRemovedFromShift(
   jobId: string,
@@ -464,10 +463,9 @@ export async function notifyRemovedFromShift(
     },
     { url: `/worker/shifts/${jobId}`, urgent: soon(shifts) },
   );
-  if (!job.postedBy) return;
-  await notify(
+  await notifyJobContact(
     "worker_removed",
-    job.postedBy,
+    job.contact,
     {
       worker: shortName(worker),
       work: job.category,
@@ -526,8 +524,8 @@ export async function notifyAdminsSafety(
 }
 
 /**
- * Tells whoever posted a job that a booked worker hasn't clocked in (plan:
- * 30 minutes after the start, a setting).
+ * Tells the business that a booked worker hasn't clocked in (plan: 30
+ * minutes after the start, a setting).
  */
 export async function notifyPossibleNoShow(jobId: string, workerId: string) {
   const admin = createAdminClient();
@@ -539,12 +537,12 @@ export async function notifyPossibleNoShow(jobId: string, workerId: string) {
       .eq("id", workerId)
       .single(),
   ]);
-  if (!job?.postedBy || !worker) return;
+  if (!job || !worker) return;
   const name =
     `${worker.preferred_name ?? worker.legal_first_name ?? "A worker"} ${worker.legal_last_name ?? ""}`.trim();
-  await notify(
+  await notifyJobContact(
     "possible_no_show",
-    job.postedBy,
+    job.contact,
     { worker: name, work: job.category, site: job.site },
     { url: `/business/jobs/${jobId}` },
   );
@@ -593,14 +591,12 @@ export async function notifyCalloutUnfilled(
   };
   const dedupeKey = `admin_callout_unfilled:${jobId}`;
   if (Date.parse(shift.starts_at) <= Date.now()) {
-    const business =
-      !job.postedBy ||
-      (await notify(
-        "callout_started_unfilled",
-        job.postedBy,
-        values,
-        toBusiness,
-      ));
+    const business = await notifyJobContact(
+      "callout_started_unfilled",
+      job.contact,
+      values,
+      toBusiness,
+    );
     const admins = await notifyAdmins(
       "admin_callout_started_unfilled",
       { business: job.business, ...values },
@@ -613,9 +609,12 @@ export async function notifyCalloutUnfilled(
     minutes: String(minutes),
     reach: workersLabel(reach),
   };
-  const business =
-    !job.postedBy ||
-    (await notify("callout_unfilled", job.postedBy, waited, toBusiness));
+  const business = await notifyJobContact(
+    "callout_unfilled",
+    job.contact,
+    waited,
+    toBusiness,
+  );
   const admins = await notifyAdmins(
     "admin_callout_unfilled",
     { business: job.business, ...waited },

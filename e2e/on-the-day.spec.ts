@@ -527,21 +527,28 @@ test("a page left open after signing out in another tab hides itself, and a tap 
 
 // Codex focused re-check: when the phone couldn't read who was signed in,
 // a tap the server turned away as someone else's was kept for the worker
-// the page was for. Now it's kept only when the phone says it's them.
-test("a tap the server turns away isn't kept when the phone can't tell who's signed in", async ({
+// the page was for. Now it's kept only when the phone says it's them, and
+// the page hides within seconds, as it can't tell whose it is (Codex
+// follow-up, 69).
+test("a page that can't tell who's signed in hides itself, and a tap the server turns away isn't kept", async ({
   page,
 }) => {
   test.setTimeout(120_000);
   const shift = await shiftOnNow("Fatima Al-Sayed");
   const assignmentId = (await assignmentOf(shift.shiftId, shift.workerId))!;
   await standAt(page, shift.site);
+  await page.clock.install();
   await signInAsDemo(page, "Fatima Al-Sayed");
   await page.goto(`/worker/shifts/${shift.jobId}`);
   const clockIn = page.getByRole("button", { name: "Clock in" });
   await expect(clockIn).toBeVisible();
+  const onNow = page.getByRole("heading", { name: /^On now:/ });
+  await expect(onNow).toBeVisible();
 
   // This page can't make sense of the session cookie, so it can't see
-  // who's signed in, and Hannah signs in from another tab.
+  // who's signed in, and Hannah signs in from another tab. Fatima taps
+  // before the page next looks.
+  await page.clock.pauseAt(Date.now() + 1_000);
   const session = (await page.context().cookies()).find((cookie) =>
     /^sb-.+-auth-token/.test(cookie.name),
   );
@@ -558,14 +565,69 @@ test("a tap the server turns away isn't kept when the phone can't tell who's sig
   await signInAsDemo(other, "Hannah Schmidt");
   await other.close();
 
+  const answered = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      !!response.request().headers()["next-action"],
+  );
   await clockIn.click();
+  await answered;
+
+  // The server turned it away, so it isn't kept, and within seconds the
+  // page hides, asking them to sign in again. (Messages show on the page's
+  // clock, so once it runs again.)
+  await page.clock.resume();
   await expect(
     page.getByText(
       "We couldn't tell who's signed in on this phone, so this hasn't gone. Sign in again, then try again.",
     ),
   ).toBeVisible();
   expect(await onPhone(page)).toBeNull();
+  await expect(
+    page.getByRole("heading", {
+      name: "We can't tell who's signed in on this device",
+    }),
+  ).toBeVisible();
+  await expect(onNow).toBeHidden();
+  await expect(clockIn).toBeHidden();
+  await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
+  await expectAccessible(page);
+  expect(await onPhone(page)).toBeNull();
   expect(await eventsOf(assignmentId)).toEqual([]);
+});
+
+// Codex follow-up (70): a page hidden when its worker signed out in
+// another tab stayed hidden once they'd signed back in.
+test("a page hidden after signing out comes back once they sign in again", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const shift = await shiftOnNow("Fatima Al-Sayed");
+  await signInAsDemo(page, "Fatima Al-Sayed");
+  await page.goto(`/worker/shifts/${shift.jobId}`);
+  const onNow = page.getByRole("heading", { name: /^On now:/ });
+  await expect(onNow).toBeVisible();
+
+  // She signs out in another tab, and this page hides.
+  const signedOut = await page
+    .context()
+    .request.post(new URL("/auth/sign-out", page.url()).toString(), {
+      maxRedirects: 0,
+    });
+  expect(signedOut.status()).toBe(303);
+  await expect(
+    page.getByRole("heading", { name: "You've signed out on this device" }),
+  ).toBeVisible();
+  await expect(onNow).toBeHidden();
+
+  // She signs back in there, and this page comes back by itself.
+  const other = await page.context().newPage();
+  await signInAsDemo(other, "Fatima Al-Sayed");
+  await other.close();
+  await expect(onNow).toBeVisible({ timeout: 15_000 });
+  await expect(
+    page.getByRole("heading", { name: "You've signed out on this device" }),
+  ).toBeHidden();
 });
 
 // Codex re-check: one that couldn't go while the phone had signal waited
@@ -648,9 +710,10 @@ test("a page away a while refreshes once there's signal, and its button names th
   await page.clock.install();
   await signInAsDemo(page, "Fatima Al-Sayed");
   await page.goto(`/worker/shifts/${shift.jobId}`);
+  // Greyed out until the page is ready.
   await expect(
     page.getByRole("button", { name: `Clock in: ${day}` }),
-  ).toBeVisible();
+  ).toBeEnabled();
 
   // Away eleven minutes, back with signal: the page as it is now.
   await shown(page, false);

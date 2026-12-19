@@ -1,3 +1,4 @@
+import { asSentence } from "./format";
 import type { Database } from "./supabase/database.types";
 
 type Row = Database["public"]["Functions"]["my_shifts"]["Returns"][number];
@@ -96,6 +97,33 @@ export function cancellable(
 }
 
 const HOUR = 3_600_000;
+
+/**
+ * Bookings that ended (the business cancelled them, or our team took the
+ * worker off) grouped by the reason given, as a sentence ("" for none), so
+ * the shift's page says which day each reason is for (Codex follow-up, 72).
+ * Each group's bookings come soonest first, and the groups in the order of
+ * their first day.
+ */
+export function byReason<
+  T extends { assignment_id: string | null; starts_at: string },
+>(
+  bookings: readonly T[],
+  reasons: readonly { assignment_id: string; reason: string }[],
+): { reason: string; bookings: T[] }[] {
+  const reasonOf = new Map(
+    reasons.map((row) => [row.assignment_id, asSentence(row.reason)]),
+  );
+  const groups = new Map<string, T[]>();
+  for (const booking of [...bookings].sort((a, b) =>
+    a.starts_at.localeCompare(b.starts_at),
+  )) {
+    const reason =
+      (booking.assignment_id && reasonOf.get(booking.assignment_id)) || "";
+    groups.set(reason, [...(groups.get(reason) ?? []), booking]);
+  }
+  return [...groups].map(([reason, bookings]) => ({ reason, bookings }));
+}
 
 /**
  * The booked shift on now, for clocking in and out: from two hours before

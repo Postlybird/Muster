@@ -2,7 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SendError } from "@/adapters/send-error";
 
-import { notify, notifyAdmins, sendDueNotifications } from "./notifications";
+import {
+  notify,
+  notifyAdmins,
+  notifyJobContact,
+  sendDueNotifications,
+} from "./notifications";
 
 // A stand-in for the database, kept in memory: just enough of the query
 // builder and claim_notifications() for sending messages (Audit 04).
@@ -569,6 +574,13 @@ describe("a message that no longer applies when it's due", () => {
     });
   });
 
+  // Codex follow-up (71): nothing saved isn't "told".
+  it("says nobody was told when their account is closed", async () => {
+    db.get("profiles")![0]!.archived_at = "2026-12-16T12:00:00Z";
+    expect(await notify("activated", "p1", {}, {})).toBe(false);
+    expect(messages()).toEqual([]);
+  });
+
   it("is withdrawn for someone who closed their account after it was made", async () => {
     vi.setSystemTime(new Date("2026-12-16T11:00:00Z")); // 10 pm, held
     await notify("activated", "p1", {}, {});
@@ -612,6 +624,80 @@ describe("telling our team", () => {
     expect(await told).toBe(false);
     expect(logged).toHaveBeenCalledWith(
       expect.stringContaining("Couldn't find our team to tell"),
+    );
+    logged.mockRestore();
+  });
+});
+
+// Codex follow-up (71): a business hears about its job from whoever looks
+// after it now, not someone who has left.
+describe("telling a business about its job", () => {
+  const person = (id: string) => ({
+    ...WORKER,
+    id,
+    email: `${id}@example.com`,
+    workers: null,
+  });
+  const member = (profile_id: string, role: string, archived_at = null) => ({
+    business_id: "b1",
+    profile_id,
+    role,
+    archived_at,
+  });
+  const values = { worker: "Priya Patel", work: "Cleaner", site: "Ryde" };
+  const job = { postedBy: "m1", businessId: "b1" };
+  const recipients = () => messages().map((message) => message.profile_id);
+
+  beforeEach(() => {
+    db.set("profiles", ["m1", "o1", "o2", "s1"].map(person));
+    db.set("business_users", [
+      member("m1", "manager"),
+      member("o1", "owner"),
+      member("o2", "owner"),
+      member("s1", "supervisor"),
+    ]);
+  });
+
+  it("tells whoever posted it while they're on the team, with its own key", async () => {
+    const told = await notifyJobContact("possible_no_show", job, values, {
+      dedupeKey: "job:j1",
+    });
+    expect(told).toBe(true);
+    expect(recipients()).toEqual(["m1"]);
+    expect(messages()[0]!.dedupe_key).toBe("job:j1");
+  });
+
+  it("tells the owners once whoever posted it has left the team", async () => {
+    db.get("business_users")![0]!.archived_at = "2026-12-15T00:00:00Z";
+    const told = await notifyJobContact("possible_no_show", job, values, {
+      dedupeKey: "job:j1",
+    });
+    expect(told).toBe(true);
+    expect(recipients()).toEqual(["o1", "o2"]);
+    expect(messages().map((message) => message.dedupe_key)).toEqual([
+      "job:j1:o1",
+      "job:j1:o2",
+    ]);
+    // Asked again, each still gets one.
+    await notifyJobContact("possible_no_show", job, values, {
+      dedupeKey: "job:j1",
+    });
+    expect(messages()).toHaveLength(2);
+  });
+
+  it("tells the owners when whoever posted it is now a supervisor", async () => {
+    db.get("business_users")![0]!.role = "supervisor";
+    await notifyJobContact("possible_no_show", job, values);
+    expect(recipients()).toEqual(["o1", "o2"]);
+  });
+
+  it("says nobody was told when there's nobody left to tell", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    db.set("business_users", []);
+    expect(await notifyJobContact("possible_no_show", job, values)).toBe(false);
+    expect(messages()).toEqual([]);
+    expect(logged).toHaveBeenCalledWith(
+      expect.stringContaining("Nobody at business b1"),
     );
     logged.mockRestore();
   });

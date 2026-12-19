@@ -200,8 +200,10 @@ test("signing out takes this device's notifications off the account", async ({
 
 // Codex focused re-check: a session that ended without signing out left
 // this device getting the last person's notifications, even once someone
-// else had signed in on it.
-test("opening the app turns off notifications this device holds for someone else", async ({
+// else had signed in on it. A check that can't get through is tried again
+// once there's signal, and the device stays subscribed for the person here
+// to turn on for themselves (Codex follow-up, 67 and 68).
+test("opening the app takes this device's notifications off someone else's account", async ({
   page,
 }) => {
   test.setTimeout(90_000);
@@ -212,8 +214,9 @@ test("opening the app turns off notifications this device holds for someone else
         .from("push_subscriptions")
         .select("endpoint")
         .eq("profile_id", id)
-        .order("endpoint")
-    ).data?.map((row) => row.endpoint);
+    ).data
+      ?.map((row) => row.endpoint)
+      .toSorted();
   await signInAsDemo(page, "Fatima Al-Sayed");
   await page.goto("/worker/settings");
   await page.getByRole("button", { name: "Turn on notifications" }).click();
@@ -230,18 +233,79 @@ test("opening the app turns off notifications this device holds for someone else
     .from("push_subscriptions")
     .insert({ profile_id: id, endpoint: own, p256dh: "e2e", auth: "e2e" });
 
-  // Her session ends without signing out, and Lisa signs in here.
+  // Her session ends without signing out, and Hannah signs in here while
+  // the check can't get through.
   await page.context().clearCookies({ name: /^sb-.+-auth-token/ });
-  await signInAsDemo(page, "Lisa Nguyen");
+  let tries = 0;
+  await page.route("**/auth/this-device", async (route) => {
+    tries += 1;
+    await route.abort();
+  });
+  await signInAsDemo(page, "Hannah Schmidt");
+  await expect.poll(() => tries).toBeGreaterThan(0);
+  expect(await endpoints()).toEqual([shared!, own].toSorted());
+
+  // Once there's signal again, it's tried again.
+  await page.unroute("**/auth/this-device");
+  await page.context().setOffline(true);
+  await page.context().setOffline(false);
   await expect.poll(endpoints).toEqual([own]);
-  await expect
-    .poll(() => page.evaluate(() => localStorage.getItem("demo-push-endpoint")))
-    .toBeNull();
   expect(
     (await page.context().cookies()).some(
       (cookie) => cookie.name === "notify-device",
     ),
   ).toBe(false);
+
+  // They're off for Hannah until she turns them on.
+  await page.goto("/worker/settings");
+  await page.getByRole("button", { name: "Turn on notifications" }).click();
+  await expect(
+    page.getByRole("button", { name: "Turn off notifications" }),
+  ).toBeVisible();
+  expect(await endpoints()).toEqual([own]);
+});
+
+// Codex follow-up (67): a tab remembered checking the device for the
+// person signed in, so it skipped the check when they came back, even
+// though someone else had turned notifications on in another tab since.
+test("a tab someone used before checks the device again when they're back", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const { id } = await personCalled("Fatima Al-Sayed");
+  const endpoints = async () =>
+    (
+      await serviceClient()
+        .from("push_subscriptions")
+        .select("endpoint")
+        .eq("profile_id", id)
+    ).data?.map((row) => row.endpoint);
+
+  // Hannah uses this tab, then signs out.
+  await signInAsDemo(page, "Hannah Schmidt");
+  await page.goto("/worker/settings");
+  await expect(
+    page.getByRole("button", { name: "Turn on notifications" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Sign out" }).first().click();
+  await page.waitForURL((url) => url.pathname === "/");
+
+  // Fatima turns notifications on in another tab, and her session ends
+  // without signing out.
+  const other = await page.context().newPage();
+  await signInAsDemo(other, "Fatima Al-Sayed");
+  await other.goto("/worker/settings");
+  await other.getByRole("button", { name: "Turn on notifications" }).click();
+  await expect(
+    other.getByRole("button", { name: "Turn off notifications" }),
+  ).toBeVisible();
+  await other.close();
+  expect(await endpoints()).toHaveLength(1);
+  await page.context().clearCookies({ name: /^sb-.+-auth-token/ });
+
+  // Hannah signs back in on the first tab, which checks the device again.
+  await signInAsDemo(page, "Hannah Schmidt");
+  await expect.poll(endpoints).toEqual([]);
 });
 
 // Codex re-check: someone else's sign-in link opened on this device doesn't

@@ -7,8 +7,8 @@ import { inNativeApp } from "@/lib/native-app";
  * whoever uses it next even if the server couldn't take it off the account.
  * The sign-out also tells the server which device it was, in case the
  * browser no longer has the cookie that says so. And when someone opens
- * the app, any the device still holds for someone else stop
- * (`checkThisDevice()`; Codex focused re-check).
+ * the app, any the device still holds for someone else come off their
+ * account (`checkThisDevice()`; Codex focused re-check).
  */
 
 /** Where PushToggle keeps the demo's stand-in device. */
@@ -79,22 +79,18 @@ async function briefly<T>(work: Promise<T>): Promise<T | undefined> {
   ]);
 }
 
-const CHECKED_KEY = "device-checked";
-
 /**
  * Opening the worker, business or admin area: this browser or phone stops
  * getting anyone else's notifications (Codex focused re-check). The server
  * takes off the account of whoever turned them on any device here that
  * isn't the signed-in person's, as their session can end without signing
- * out, and the device turns its own off. Once a tab for each person; if it
- * can't check now, the next page that loads does.
+ * out. It's asked each time an area opens, as another tab can change whose
+ * the device is (Codex follow-up, 67). The device keeps its subscription,
+ * so the person here can turn notifications on for themselves, and an
+ * answer that comes late can't turn off what they just turned on (68).
+ * True once checked; false if it couldn't be, to try again.
  */
-export async function checkThisDevice(userId: string): Promise<void> {
-  try {
-    if (window.sessionStorage.getItem(CHECKED_KEY) === userId) return;
-  } catch {
-    // No session storage: check on every page that loads.
-  }
+export async function checkThisDevice(): Promise<boolean> {
   const found: ThisDevice[] = [];
   const token = readSaved(APP_PUSH_TOKEN_KEY);
   if (token) found.push({ app: token });
@@ -104,29 +100,12 @@ export async function checkThisDevice(userId: string): Promise<void> {
   if (subscription) found.push({ web: subscription.endpoint });
   const body = new FormData();
   body.set("device", JSON.stringify(found));
-  const response = await fetch("/auth/this-device", { method: "POST", body });
-  if (!response.ok) return;
-  const { released } = (await response.json()) as { released: unknown };
-  for (const device of devicesIn(JSON.stringify(released))) {
-    if ("app" in device) {
-      // The phone's own token, or one its last sign-out couldn't delete.
-      const saved = readSaved(APP_PUSH_TOKEN_KEY);
-      if (saved === device.app) takeSaved(APP_PUSH_TOKEN_KEY);
-      if (inNativeApp() && (saved === device.app || saved === null)) {
-        await briefly(deleteAppToken());
-      }
-    } else {
-      if (readSaved(DEMO_PUSH_KEY) === device.web) takeSaved(DEMO_PUSH_KEY);
-      if (subscription?.endpoint === device.web) {
-        await briefly(subscription.unsubscribe());
-      }
-    }
-  }
-  try {
-    window.sessionStorage.setItem(CHECKED_KEY, userId);
-  } catch {
-    // Checked again on the next page that loads.
-  }
+  const response = await fetch("/auth/this-device", {
+    method: "POST",
+    body,
+  }).catch(() => null);
+  // A subscription it couldn't look up in time wasn't checked.
+  return !!response?.ok && subscription !== undefined;
 }
 
 /**

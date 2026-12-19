@@ -11,19 +11,21 @@ import {
 // its own `shift.current`, and every update is kept, with its filters, in
 // `updates`.
 type Update = { values: Record<string, unknown>; filters: unknown[][] };
-const { due, job, notify, notifyAdmins, shift, updates } = vi.hoisted(() => ({
-  due: {
-    current: { data: [], error: null } as {
-      data: { job_id: string; kind: string }[] | null;
-      error: { message: string } | null;
+const { due, job, notifyAdmins, notifyJobContact, shift, updates } = vi.hoisted(
+  () => ({
+    due: {
+      current: { data: [], error: null } as {
+        data: { job_id: string; kind: string }[] | null;
+        error: { message: string } | null;
+      },
     },
-  },
-  job: { current: null as Record<string, unknown> | null },
-  notify: vi.fn(),
-  notifyAdmins: vi.fn(),
-  shift: { current: null as Record<string, unknown> | null },
-  updates: [] as Update[],
-}));
+    job: { current: null as Record<string, unknown> | null },
+    notifyJobContact: vi.fn(),
+    notifyAdmins: vi.fn(),
+    shift: { current: null as Record<string, unknown> | null },
+    updates: [] as Update[],
+  }),
+);
 
 function table(name: string) {
   const filters: unknown[][] = [];
@@ -58,8 +60,11 @@ vi.mock("@/lib/supabase/admin", () => ({
       name === "job_emails_due" ? due.current : { data: null, error: null },
   }),
 }));
-vi.mock("./notifications", () => ({ notify, notifyAdmins }));
+vi.mock("./notifications", () => ({ notifyAdmins, notifyJobContact }));
 vi.mock("./settings", () => ({ getAllSettings: vi.fn() }));
+
+/** Who the business's messages about the job go to (notifyJobContact()). */
+const CONTACT = { postedBy: "p1", businessId: "b1" };
 
 /** A job at a Sydney site, with one shift on Friday 18 Dec at 9:00 am. */
 function postedJob(changes: Record<string, unknown> = {}) {
@@ -101,8 +106,8 @@ beforeEach(() => {
   job.current = null;
   shift.current = null;
   updates.length = 0;
-  notify.mockReset();
-  notify.mockResolvedValue(true);
+  notifyJobContact.mockReset();
+  notifyJobContact.mockResolvedValue(true);
   notifyAdmins.mockReset();
   notifyAdmins.mockResolvedValue(true);
 });
@@ -114,14 +119,14 @@ afterEach(() => {
 describe("the first applicant's message (Codex review)", () => {
   it("is saved with a key before the job is marked told", async () => {
     postedJob();
-    notify.mockImplementation(async () => {
+    notifyJobContact.mockImplementation(async () => {
       expect(updates).toEqual([]);
       return true;
     });
     await notifyFirstApplicant("j1");
-    expect(notify).toHaveBeenCalledWith(
+    expect(notifyJobContact).toHaveBeenCalledWith(
       "first_applicant",
-      "p1",
+      CONTACT,
       expect.objectContaining({ work: "Commercial cleaner", site: "Depot" }),
       {
         url: "/business/jobs/j1",
@@ -142,7 +147,7 @@ describe("the first applicant's message (Codex review)", () => {
 
   it("leaves the job unmarked if it couldn't be saved, for the next applicant", async () => {
     postedJob();
-    notify.mockResolvedValue(false);
+    notifyJobContact.mockResolvedValue(false);
     await notifyFirstApplicant("j1");
     expect(updates).toEqual([]);
   });
@@ -150,7 +155,7 @@ describe("the first applicant's message (Codex review)", () => {
   it("isn't made again once the job is marked", async () => {
     postedJob({ first_applicant_emailed_at: "2026-12-16T00:00:00Z" });
     await notifyFirstApplicant("j1");
-    expect(notify).not.toHaveBeenCalled();
+    expect(notifyJobContact).not.toHaveBeenCalled();
   });
 });
 
@@ -158,7 +163,7 @@ describe("the message that every shift is booked (Codex review)", () => {
   it("waits for every shift to be booked", async () => {
     postedJob();
     await notifyIfFilled("j1");
-    expect(notify).not.toHaveBeenCalled();
+    expect(notifyJobContact).not.toHaveBeenCalled();
   });
 
   it("starts with the first booked shift still to come (Codex targeted re-check)", async () => {
@@ -170,9 +175,9 @@ describe("the message that every shift is booked (Codex review)", () => {
     };
     postedJob({ shifts: [started, ...filled] });
     await notifyIfFilled("j1");
-    expect(notify).toHaveBeenCalledWith(
+    expect(notifyJobContact).toHaveBeenCalledWith(
       "job_filled",
-      "p1",
+      CONTACT,
       expect.objectContaining({ start: "Fri 18 Dec at 9:00 am" }),
       expect.objectContaining({ shiftIds: ["s1"] }),
     );
@@ -182,19 +187,19 @@ describe("the message that every shift is booked (Codex review)", () => {
     vi.setSystemTime(new Date("2026-12-17T23:00:00Z"));
     postedJob({ shifts: filled });
     await notifyIfFilled("j1");
-    expect(notify).not.toHaveBeenCalled();
+    expect(notifyJobContact).not.toHaveBeenCalled();
   });
 
   it("is saved with a key before the job is marked told", async () => {
     postedJob({ shifts: filled });
-    notify.mockImplementation(async () => {
+    notifyJobContact.mockImplementation(async () => {
       expect(updates).toEqual([]);
       return true;
     });
     await notifyIfFilled("j1");
-    expect(notify).toHaveBeenCalledWith(
+    expect(notifyJobContact).toHaveBeenCalledWith(
       "job_filled",
-      "p1",
+      CONTACT,
       expect.objectContaining({ start: "Fri 18 Dec at 9:00 am" }),
       {
         url: "/business/jobs/j1",
@@ -215,7 +220,7 @@ describe("the message that every shift is booked (Codex review)", () => {
 
   it("leaves the job unmarked if it couldn't be saved, for the next booking", async () => {
     postedJob({ shifts: filled });
-    notify.mockResolvedValue(false);
+    notifyJobContact.mockResolvedValue(false);
     await notifyIfFilled("j1");
     expect(updates).toEqual([]);
   });
@@ -223,7 +228,7 @@ describe("the message that every shift is booked (Codex review)", () => {
   it("isn't made again once the job is marked", async () => {
     postedJob({ shifts: filled, filled_emailed_at: "2026-12-16T00:00:00Z" });
     await notifyIfFilled("j1");
-    expect(notify).not.toHaveBeenCalled();
+    expect(notifyJobContact).not.toHaveBeenCalled();
   });
 });
 
@@ -238,7 +243,7 @@ describe("emails missed when the worker applied or accepted (Codex re-check)", (
       error: null,
     };
     expect(await sendMissedJobEmails()).toBe(2);
-    expect(notify.mock.calls.map((call) => call[3])).toEqual([
+    expect(notifyJobContact.mock.calls.map((call) => call[3])).toEqual([
       {
         url: "/business/jobs/j1",
         dedupeKey: "first_applicant:j1",
@@ -259,7 +264,7 @@ describe("emails missed when the worker applied or accepted (Codex re-check)", (
   it("says when it couldn't find them, so the job logs it", async () => {
     due.current = { data: null, error: { message: "down" } };
     await expect(sendMissedJobEmails()).rejects.toThrow("down");
-    expect(notify).not.toHaveBeenCalled();
+    expect(notifyJobContact).not.toHaveBeenCalled();
   });
 });
 
@@ -296,10 +301,15 @@ describe("a call-out that still needs someone (Codex targeted re-check)", () => 
       minutes: "20",
       reach: "4 workers",
     };
-    expect(notify).toHaveBeenCalledWith("callout_unfilled", "p1", values, {
-      url: "/business/jobs/j1",
-      dedupeKey: "callout_unfilled:j1",
-    });
+    expect(notifyJobContact).toHaveBeenCalledWith(
+      "callout_unfilled",
+      CONTACT,
+      values,
+      {
+        url: "/business/jobs/j1",
+        dedupeKey: "callout_unfilled:j1",
+      },
+    );
     expect(notifyAdmins).toHaveBeenCalledWith(
       "admin_callout_unfilled",
       { business: "Westside Cleaning", ...values },
@@ -323,9 +333,9 @@ describe("a call-out that still needs someone (Codex targeted re-check)", () => 
       when: "Fri 18 Dec from 9:00 am",
       needed: "1 worker",
     };
-    expect(notify).toHaveBeenCalledWith(
+    expect(notifyJobContact).toHaveBeenCalledWith(
       "callout_started_unfilled",
-      "p1",
+      CONTACT,
       values,
       { url: "/business/jobs/j1", dedupeKey: "callout_unfilled:j1" },
     );
@@ -345,7 +355,7 @@ describe("a call-out that still needs someone (Codex targeted re-check)", () => 
       assignments: [{ status: "confirmed" }],
     };
     expect(await notifyCalloutUnfilled("j1", "s2", 20, 4)).toBe(false);
-    expect(notify).not.toHaveBeenCalled();
+    expect(notifyJobContact).not.toHaveBeenCalled();
     expect(notifyAdmins).not.toHaveBeenCalled();
   });
 

@@ -202,8 +202,8 @@ export async function takeThisDeviceOff(sent: string | null): Promise<boolean> {
  * their messages. The devices are what the page found (its push
  * subscription, the app's token) and the cookie's; any saved for someone
  * other than the person signed in is taken off their account, which only
- * the device itself can do (`release_device()`). Says which, for the page
- * to turn off too; null if it couldn't check.
+ * the device itself can do (`release_device()`). Says which; null if it
+ * couldn't check.
  */
 export async function releaseOthersDevices(
   sent: string | null,

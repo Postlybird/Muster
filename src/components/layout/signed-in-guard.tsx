@@ -11,14 +11,26 @@ import { checkThisDevice } from "@/lib/this-device";
 /** How often a page that's open checks who's signed in. */
 const WATCH_MS = 3_000;
 
+/** Why the page is hidden, or "back" while it reloads for them. */
+type Change = "someone else" | "signed out" | "unknown" | "back";
+
+const HEADINGS: Record<Change, string> = {
+  "someone else": "Someone else has signed in on this device",
+  "signed out": "You've signed out on this device",
+  unknown: "We can't tell who's signed in on this device",
+  back: "You're signed in again",
+};
+
 /**
  * Around the worker, business and admin areas, for phones and computers
  * people share (Codex focused re-check). Opening one turns off any
- * notifications this device still holds for someone else. And a page
- * loaded for one person stops showing once someone else signs in on the
- * device, on any tab, or they sign out: it's hidden at once, so nothing
- * of theirs shows, and reloads for whoever's signed in now. Saved
- * clock-ins stay on the device for their worker.
+ * notifications this device still holds for someone else, asked again
+ * until it's done (Codex follow-up, 67). And a page loaded for one person
+ * stops showing once someone else signs in on the device, on any tab, or
+ * they sign out, or it can't tell who's signed in (69): it's hidden at
+ * once, so nothing of theirs shows, and reloads for whoever's signed in
+ * now. Once they're signed in again, it comes back (70). Saved clock-ins
+ * stay on the device for their worker.
  */
 export function SignedInGuard({
   userId,
@@ -28,31 +40,69 @@ export function SignedInGuard({
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
-  const [changed, setChanged] = useState<{
-    to: "someone else" | "signed out";
-    offline: boolean;
-  }>();
+  const [changed, setChanged] = useState<{ to: Change; offline: boolean }>();
 
+  // This device's notifications: checked as the area opens, and again
+  // once there's signal or the page is looked at, until it's done.
   useEffect(() => {
-    checkThisDevice(userId).catch(() => undefined);
+    let done = false;
+    let busy = false;
+    async function check() {
+      if (done || busy) return;
+      busy = true;
+      done = await checkThisDevice().catch(() => false);
+      busy = false;
+    }
+    const onShow = () => {
+      if (document.visibilityState === "visible") void check();
+    };
+    void check();
+    window.addEventListener("online", check);
+    window.addEventListener("focus", check);
+    document.addEventListener("visibilitychange", onShow);
+    return () => {
+      done = true;
+      window.removeEventListener("online", check);
+      window.removeEventListener("focus", check);
+      document.removeEventListener("visibilitychange", onShow);
+    };
   }, [userId]);
 
   useEffect(() => {
     let live = true;
     async function check() {
       const now = await signedInNow();
-      if (now === undefined || now === userId) return;
-      if (now === null) {
-        // Once more, a moment later: signing out on this page is under way,
-        // or someone signed out on another tab.
-        await new Promise((resolve) => setTimeout(resolve, 500));
-        if ((await signedInNow()) !== null) return;
+      if (now === userId) {
+        // Their page again: reloaded fresh with signal, as it was without.
+        if (live) {
+          setChanged((was) =>
+            !was || was.to === "back"
+              ? was
+              : navigator.onLine
+                ? { to: "back", offline: false }
+                : undefined,
+          );
+        }
+        return;
       }
+      if (now === null || now === undefined) {
+        // Once more, a moment later: signing in or out is under way, here
+        // or on another tab, or the cookie was read part-way through a
+        // change.
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        if ((await signedInNow()) !== now) return;
+      }
+      const to: Change =
+        now === null
+          ? "signed out"
+          : now === undefined
+            ? "unknown"
+            : "someone else";
+      const offline = !navigator.onLine;
       if (live) {
-        setChanged({
-          to: now === null ? "signed out" : "someone else",
-          offline: !navigator.onLine,
-        });
+        setChanged((was) =>
+          was?.to === to && was.offline === offline ? was : { to, offline },
+        );
       }
     }
     const onShow = () => {
@@ -72,9 +122,9 @@ export function SignedInGuard({
     };
   }, [userId]);
 
-  // Someone else's pages, once there's a connection to load them.
+  // Someone else's pages, or theirs again, once there's signal to load them.
   useEffect(() => {
-    if (changed?.to !== "someone else") return;
+    if (changed?.to !== "someone else" && changed?.to !== "back") return;
     const reload = () => window.location.reload();
     if (!changed.offline) {
       reload();
@@ -85,23 +135,23 @@ export function SignedInGuard({
   }, [changed]);
 
   if (!changed) return children;
+  const signIn = changed.to === "signed out" || changed.to === "unknown";
   return (
     <main className="flex min-h-dvh items-center justify-center bg-background p-6">
       <div className="max-w-sm space-y-3 text-center">
-        <h1 className="text-lg font-semibold">
-          {changed.to === "someone else"
-            ? "Someone else has signed in on this device"
-            : "You've signed out on this device"}
-        </h1>
+        <h1 className="text-lg font-semibold">{HEADINGS[changed.to]}</h1>
         <p className="text-sm text-muted-foreground">
-          So we&apos;ve hidden this page.{" "}
-          {changed.to === "signed out"
-            ? null
-            : changed.offline
-              ? "Connect to the internet to carry on."
-              : "Loading theirs…"}
+          {changed.to === "back"
+            ? "Loading your page…"
+            : `So we've hidden this page.${
+                signIn
+                  ? ""
+                  : changed.offline
+                    ? " Connect to the internet to carry on."
+                    : " Loading theirs…"
+              }`}
         </p>
-        {changed.to === "signed out" ? (
+        {signIn ? (
           <Button asChild>
             <Link href={`/login?next=${encodeURIComponent(pathname)}`}>
               Sign in

@@ -23,15 +23,14 @@ import {
 } from "@/domain/jobs";
 import { ratingSummary } from "@/domain/ratings";
 import { requireRole } from "@/lib/auth";
-import {
-  asSentence,
-  formatCents,
-  formatDayShort,
-  formatTime,
-  zoneOf,
-} from "@/lib/format";
+import { formatCents, formatDayShort, formatTime, zoneOf } from "@/lib/format";
 import { shiftHours } from "@/lib/job-format";
-import { attendanceOf, cancellable, liveShift } from "@/lib/my-shifts";
+import {
+  attendanceOf,
+  byReason,
+  cancellable,
+  liveShift,
+} from "@/lib/my-shifts";
 import { distanceLabel } from "@/lib/offers";
 import { formatAuPhone } from "@/lib/phone";
 import { createClient } from "@/lib/supabase/server";
@@ -139,6 +138,46 @@ function ShiftList({
   );
 }
 
+/**
+ * Bookings that ended and why, each day with its own reason (Codex
+ * follow-up, 72): one sentence when they share a reason, else a list.
+ */
+function EndedDays({
+  what,
+  groups,
+  label,
+  timeZone,
+  after,
+}: {
+  what: string;
+  groups: { reason: string; bookings: { starts_at: string }[] }[];
+  label: string;
+  timeZone: string;
+  after?: string;
+}) {
+  const days = (group: (typeof groups)[number]) =>
+    group.bookings.map((s) => formatDayShort(s.starts_at, timeZone)).join(", ");
+  const why = (group: (typeof groups)[number]) =>
+    group.reason ? ` ${label} ${group.reason}` : "";
+  const [only] = groups;
+  if (groups.length === 1 && only) {
+    return `${what} (${days(only)}).${why(only)}${after ? ` ${after}` : ""}`;
+  }
+  return (
+    <>
+      <p>{what}:</p>
+      <ul className="list-disc space-y-1 pl-5">
+        {groups.map((group) => (
+          <li key={group.reason}>
+            {days(group)}.{why(group)}
+          </li>
+        ))}
+      </ul>
+      {after ? <p>{after}</p> : null}
+    </>
+  );
+}
+
 /** A job that's been filled or taken down, e.g. from an old text's link. */
 function Gone() {
   return (
@@ -233,20 +272,8 @@ export default async function WorkerJobPage({
         ),
       })
     : { data: null };
-  const why = (bookings: typeof ended) => {
-    const ids = new Set(bookings.map((s) => s.assignment_id));
-    return [
-      ...new Set(
-        (reasons ?? []).flatMap((row) =>
-          ids.has(row.assignment_id) && row.reason.trim()
-            ? [asSentence(row.reason)]
-            : [],
-        ),
-      ),
-    ];
-  };
-  const cancelledWhy = why(cancelledByBusiness);
-  const removedWhy = why(removed);
+  const cancelledWhy = byReason(cancelledByBusiness, reasons ?? []);
+  const removedWhy = byReason(removed, reasons ?? []);
   const hourly =
     open[0]?.hourly_cents ??
     booked[0]?.hourly_cents ??
@@ -526,18 +553,16 @@ export default async function WorkerJobPage({
       {cancelledByBusiness.length > 0 ? (
         <Alert variant="warning">
           <AlertDescription>
-            {job.business_name} cancelled{" "}
-            {cancelledByBusiness.length === 1
-              ? "your booking"
-              : `${cancelledByBusiness.length} of your bookings`}{" "}
-            (
-            {cancelledByBusiness
-              .map((s) => formatDayShort(s.starts_at, siteZone))
-              .join(", ")}
-            ).{" "}
-            {cancelledWhy.length > 0
-              ? `Their reason: ${cancelledWhy.join(" ")}`
-              : null}
+            <EndedDays
+              what={`${job.business_name} cancelled ${
+                cancelledByBusiness.length === 1
+                  ? "your booking"
+                  : `${cancelledByBusiness.length} of your bookings`
+              }`}
+              groups={cancelledWhy}
+              label="Their reason:"
+              timeZone={siteZone}
+            />
           </AlertDescription>
         </Alert>
       ) : null}
@@ -545,16 +570,17 @@ export default async function WorkerJobPage({
       {removed.length > 0 ? (
         <Alert variant="warning">
           <AlertDescription>
-            Our team took you off{" "}
-            {removed.length === 1
-              ? "this booking"
-              : `${removed.length} of your bookings`}{" "}
-            (
-            {removed
-              .map((s) => formatDayShort(s.starts_at, siteZone))
-              .join(", ")}
-            ). {removedWhy.length > 0 ? `Why: ${removedWhy.join(" ")} ` : null}
-            It doesn&apos;t count against your reliability.
+            <EndedDays
+              what={`Our team took you off ${
+                removed.length === 1
+                  ? "this booking"
+                  : `${removed.length} of your bookings`
+              }`}
+              groups={removedWhy}
+              label="Why:"
+              timeZone={siteZone}
+              after="It doesn't count against your reliability."
+            />
           </AlertDescription>
         </Alert>
       ) : null}

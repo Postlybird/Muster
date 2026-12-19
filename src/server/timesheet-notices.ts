@@ -16,13 +16,19 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import type { Underpaid, WorkerShortRest } from "@/lib/timesheet-costing";
 import { hoursLabel, workerName } from "@/lib/timesheet-format";
 
-import { notify, notifyAdmins } from "./notifications";
+import {
+  jobContacts,
+  notify,
+  notifyAdmins,
+  notifyJobContact,
+} from "./notifications";
 import { getAllSettings } from "./settings";
 
 /**
- * Messages about timesheets (brief §4.6) to the worker and whoever posted
- * the job (src/config/notifications.ts has their words). These look up who
- * to tell with the service-role key.
+ * Messages about timesheets (brief §4.6) to the worker and the business,
+ * whoever looks after the job there now (`jobContacts()`;
+ * src/config/notifications.ts has their words). These look up who to tell
+ * with the service-role key.
  */
 
 async function loadTimesheets(ids: readonly string[]) {
@@ -31,7 +37,7 @@ async function loadTimesheets(ids: readonly string[]) {
   const { data, error } = await admin
     .from("timesheets")
     .select(
-      "id, start_at, finish_at, break_minutes, recorded_finish, approve_by, status, business_note, worker_note, resolution, workers(profile_id, preferred_name, legal_first_name, legal_last_name), jobs(posted_by, categories(name), sites(name, state), businesses(trading_name, legal_name)), assignments(shifts(starts_at))",
+      "id, start_at, finish_at, break_minutes, recorded_finish, approve_by, status, business_note, worker_note, resolution, workers(profile_id, preferred_name, legal_first_name, legal_last_name), jobs(posted_by, business_id, categories(name), sites(name, state), businesses(trading_name, legal_name)), assignments(shifts(starts_at))",
     )
     .in("id", [...ids]);
   if (error) throw new Error(`Couldn't load timesheets: ${error.message}`);
@@ -43,7 +49,9 @@ async function loadTimesheets(ids: readonly string[]) {
       timeZone,
       name: row.workers ? workerName(row.workers) : "A worker",
       profileId: row.workers?.profile_id ?? null,
-      postedBy: row.jobs?.posted_by ?? null,
+      contact: row.jobs
+        ? { postedBy: row.jobs.posted_by, businessId: row.jobs.business_id }
+        : null,
       site: row.jobs?.sites?.name ?? "the site",
       business:
         row.jobs?.businesses?.trading_name ??
@@ -59,12 +67,17 @@ async function loadTimesheets(ids: readonly string[]) {
 
 type Loaded = Awaited<ReturnType<typeof loadTimesheets>>[number];
 
-/** Groups timesheets by whoever posted the job. */
-function byPoster(rows: readonly Loaded[]) {
+/** Groups timesheets by who looks after each one's job now (`jobContacts()`). */
+async function byContact(rows: readonly Loaded[]) {
+  const looked = new Map<string, Promise<string[] | null>>();
   const groups = new Map<string, Loaded[]>();
   for (const row of rows) {
-    if (!row.postedBy) continue;
-    groups.set(row.postedBy, [...(groups.get(row.postedBy) ?? []), row]);
+    if (!row.contact) continue;
+    const job = `${row.contact.businessId}/${row.contact.postedBy}`;
+    if (!looked.has(job)) looked.set(job, jobContacts(row.contact));
+    for (const person of (await looked.get(job)) ?? []) {
+      groups.set(person, [...(groups.get(person) ?? []), row]);
+    }
   }
   return groups;
 }
@@ -78,8 +91,8 @@ function line(row: Loaded): string {
 }
 
 /**
- * Tells whoever posted each job that hours are ready to approve, one
- * message per person for everything new. Each timesheet is claimed first,
+ * Tells the business that hours are ready to approve, one message per
+ * person for everything new. Each timesheet is claimed first,
  * so two runs at once never send the same one twice.
  */
 export async function notifyTimesheetsReady(): Promise<number> {
@@ -93,7 +106,7 @@ export async function notifyTimesheetsReady(): Promise<number> {
   if (error) throw new Error(`Couldn't claim timesheets: ${error.message}`);
   const rows = await loadTimesheets((data ?? []).map((row) => row.id));
   if (rows.length === 0) return 0;
-  for (const [postedBy, sheets] of byPoster(rows)) {
+  for (const [person, sheets] of await byContact(rows)) {
     const first = sheets[0]!;
     // The earliest deadline, at its own site.
     const soonest = [...sheets].sort((a, b) =>
@@ -101,7 +114,7 @@ export async function notifyTimesheetsReady(): Promise<number> {
     )[0]!;
     await notify(
       "timesheets_ready",
-      postedBy,
+      person,
       {
         summary:
           sheets.length === 1
@@ -116,15 +129,15 @@ export async function notifyTimesheetsReady(): Promise<number> {
   return rows.length;
 }
 
-/** Tells whoever posted each job about hours approved automatically. */
+/** Tells the business about hours approved automatically. */
 export async function notifyAutoApproved(ids: readonly string[]) {
   const rows = await loadTimesheets(ids);
   if (rows.length === 0) return;
   const settings = await getAllSettings();
-  for (const [postedBy, sheets] of byPoster(rows)) {
+  for (const [person, sheets] of await byContact(rows)) {
     await notify(
       "timesheets_auto_approved",
-      postedBy,
+      person,
       {
         summary:
           sheets.length === 1
@@ -168,13 +181,13 @@ export async function notifyHoursQueried(timesheetId: string) {
   );
 }
 
-/** Tells whoever posted the job the worker queried approved hours. */
+/** Tells the business the worker queried approved hours. */
 export async function notifyWorkerQueried(timesheetId: string) {
   const [row] = await loadTimesheets([timesheetId]);
-  if (!row?.postedBy) return;
-  await notify(
+  if (!row?.contact) return;
+  await notifyJobContact(
     "worker_queried_hours",
-    row.postedBy,
+    row.contact,
     {
       worker: row.name,
       day: row.day,
@@ -219,10 +232,10 @@ export async function notifyResolved(
     ));
   if (!toldWorker) untold.push("worker");
   const toldBusiness =
-    row.postedBy !== null &&
-    (await notify(
+    row.contact !== null &&
+    (await notifyJobContact(
       "query_settled_business",
-      row.postedBy,
+      row.contact,
       {
         worker: row.name,
         day: row.day,

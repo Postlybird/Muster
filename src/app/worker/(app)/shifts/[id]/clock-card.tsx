@@ -29,6 +29,7 @@ import {
 import { formatDayShort, formatTime } from "@/lib/format";
 import { currentFix } from "@/lib/phone-location";
 import { signedInNow } from "@/lib/signed-in-as";
+import { useHydrated } from "@/lib/use-hydrated";
 
 import { clockShift, type ClockInput } from "./actions";
 
@@ -72,6 +73,9 @@ export function ClockCard({
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [refreshing, startRefresh] = useTransition();
+  // Greyed out until the page is ready, so a tap on a slow phone can't
+  // look like it clocked them in when nothing happened.
+  const hydrated = useHydrated();
   // One the server wants a reason for before it takes it, with its booking.
   const [needsReason, setNeedsReason] = useState<{
     assignmentId: string;
@@ -99,9 +103,10 @@ export function ClockCard({
   // Back to the app or tab after a while: the page as it is now. Not after
   // a quick look elsewhere. Without signal, as a refresh that can't reach us
   // swaps the page for the browser's offline one, and the clock with it, it
-  // waits for the signal to come back (Codex focused re-check).
+  // waits for the signal to come back (Codex focused re-check). A page put
+  // away while it was still starting, as on a slow phone, counts from then.
   useEffect(() => {
-    let hiddenAt = 0;
+    let hiddenAt = document.visibilityState === "hidden" ? Date.now() : 0;
     let missed = false;
     const refresh = () => {
       missed = false;
@@ -289,7 +294,7 @@ export function ClockCard({
               type="button"
               size="lg"
               className="w-full sm:w-auto"
-              disabled={busy || refreshing}
+              disabled={busy || refreshing || !hydrated}
               onClick={onClock}
             >
               {busy || refreshing ? (

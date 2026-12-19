@@ -394,6 +394,22 @@ test("a missed clock-out uses the roster, and the business enters hours for some
   const entered = await timesheetFor(shift.bookings[1]!.assignmentId);
   expect(entered?.status).toBe("adjusted");
   expect(entered?.recorded_start).toBeNull();
+
+  // Both are on our team's list to check that day (Codex follow-up).
+  await page.context().clearCookies();
+  await signInAsDemo(page, "Alex Morgan");
+  await page.goto("/admin/hours");
+  for (const [sheet, name, mark] of [
+    [fromRoster!, "Hannah Schmidt", "No clock-out"],
+    [entered!, "Fatima Al-Sayed", "Typed in by hand"],
+  ] as const) {
+    const link = page.locator(`[href="/admin/timesheets/${sheet.id}"]`);
+    await expect(link).toHaveAccessibleName(`${name}, ${shift.day}`);
+    await expect(
+      page.getByRole("row").filter({ has: link }).getByRole("listitem"),
+    ).toHaveText([mark]);
+  }
+  await expectAccessible(page);
 });
 
 /** "07:30" in Sydney, as a time input takes it. */

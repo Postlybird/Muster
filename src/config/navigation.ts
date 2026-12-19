@@ -10,6 +10,7 @@ import {
   CalendarClock,
   CalendarRange,
   ClipboardCheck,
+  ClockAlert,
   FileSignature,
   House,
   Inbox,
@@ -198,6 +199,11 @@ export const adminNav: NavGroup[] = [
         href: "/admin/queues",
         label: "Queues",
         icon: Inbox,
+      },
+      {
+        href: "/admin/hours",
+        label: "Hours to check",
+        icon: ClockAlert,
       },
       {
         href: "/admin/messages",

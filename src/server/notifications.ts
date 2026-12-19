@@ -89,7 +89,8 @@ export type NotifyOptions = {
  * Tells someone something (brief §5). Never throws: a message that can't
  * be saved is logged, so it never undoes what the person just did, and
  * the result is false. Once saved, it's sent, and tried again until it
- * goes. Nobody archived is told anything.
+ * goes. Nobody archived is told anything, and the result says so: false,
+ * as nothing was saved (Codex follow-up, 71).
  */
 export async function notify<K extends TemplateKey>(
   key: K,
@@ -98,8 +99,7 @@ export async function notify<K extends TemplateKey>(
   options: NotifyOptions = {},
 ): Promise<boolean> {
   try {
-    await createNotification(key, profileId, values, options);
-    return true;
+    return await createNotification(key, profileId, values, options);
   } catch (error) {
     console.error(`Couldn't save ${key} for ${profileId}`, error);
     return false;
@@ -142,15 +142,12 @@ export async function notifyAdmins<K extends TemplateKey>(
       .is("archived_at", null),
   );
   if (!admins) return false;
-  let saved = true;
-  for (const person of admins) {
-    saved =
-      (await notify(key, person.id, values, {
-        ...options,
-        dedupeKey: options.dedupeKey && `${options.dedupeKey}:${person.id}`,
-      })) && saved;
-  }
-  return saved;
+  return notifyEach(
+    key,
+    admins.map((person) => person.id),
+    values,
+    options,
+  );
 }
 
 /** Tells the owners of a business about their account. True if each message was saved. */
@@ -170,11 +167,78 @@ export async function notifyBusinessOwners<K extends TemplateKey>(
       .not("profile_id", "is", null),
   );
   if (!owners) return false;
+  return notifyEach(
+    key,
+    owners.flatMap((owner) => (owner.profile_id ? [owner.profile_id] : [])),
+    values,
+    options,
+  );
+}
+
+/** A job, for finding who looks after it now. */
+export type JobContact = { postedBy: string | null; businessId: string };
+
+/**
+ * Who looks after a job at the business now (Codex follow-up, 71): whoever
+ * posted it, while they're still an owner or manager there; once they've
+ * left or closed their account, the business's owners. Null if the team
+ * couldn't be looked up.
+ */
+export async function jobContacts(job: JobContact): Promise<string[] | null> {
+  const team = await lookUp("the business's team", () =>
+    createAdminClient()
+      .from("business_users")
+      .select("profile_id, role")
+      .eq("business_id", job.businessId)
+      .in("role", ["owner", "manager"])
+      .is("archived_at", null)
+      .not("profile_id", "is", null),
+  );
+  if (!team) return null;
+  if (job.postedBy && team.some((member) => member.profile_id === job.postedBy))
+    return [job.postedBy];
+  return team.flatMap((member) =>
+    member.role === "owner" && member.profile_id ? [member.profile_id] : [],
+  );
+}
+
+/**
+ * Tells the business about one of its jobs: whoever looks after it now
+ * (`jobContacts()`). True if each message was saved; false if any wasn't,
+ * or there was nobody to tell.
+ */
+export async function notifyJobContact<K extends TemplateKey>(
+  key: K,
+  job: JobContact,
+  values: TemplateValues<K>,
+  options: NotifyOptions = {},
+): Promise<boolean> {
+  const contacts = await jobContacts(job);
+  if (contacts?.length === 0) {
+    console.error(`Nobody at business ${job.businessId} to tell (${key})`);
+  }
+  if (!contacts?.length) return false;
+  // Whoever posted it keeps the job's own key, as before they could leave.
+  if (contacts[0] === job.postedBy) {
+    return notify(key, contacts[0], values, options);
+  }
+  return notifyEach(key, contacts, values, options);
+}
+
+/** Tells each person, once each with a key (`<key>:<person>`). True if each message was saved. */
+async function notifyEach<K extends TemplateKey>(
+  key: K,
+  people: readonly string[],
+  values: TemplateValues<K>,
+  options: NotifyOptions,
+): Promise<boolean> {
   let saved = true;
-  for (const owner of owners) {
-    if (owner.profile_id) {
-      saved = (await notify(key, owner.profile_id, values, options)) && saved;
-    }
+  for (const person of people) {
+    saved =
+      (await notify(key, person, values, {
+        ...options,
+        dedupeKey: options.dedupeKey && `${options.dedupeKey}:${person}`,
+      })) && saved;
   }
   return saved;
 }
@@ -234,19 +298,20 @@ async function afterQuietHours(at: Date, contact: Contact): Promise<Date> {
   return quietUntil(at, quiet_hours, zoneOf(contact.workers?.home_state)) ?? at;
 }
 
+/** Saves a message and sends it if it's due. False if they can't be told: no account, or a closed one. */
 async function createNotification<K extends TemplateKey>(
   key: K,
   profileId: string,
   values: TemplateValues<K>,
   options: NotifyOptions,
-) {
+): Promise<boolean> {
   const admin = createAdminClient();
   const template = TEMPLATES[key];
   const [contact, message] = await Promise.all([
     contactOf(admin, profileId),
     render(key, values, options.url),
   ]);
-  if (!contact || contact.archived_at) return;
+  if (!contact || contact.archived_at) return false;
   const now = new Date();
   const urgent = ("urgent" in template && template.urgent) || !!options.urgent;
   const sendAfter = urgent ? now : await afterQuietHours(now, contact);
@@ -271,8 +336,10 @@ async function createNotification<K extends TemplateKey>(
     )
     .select("id");
   if (error) throw new Error(`Couldn't save it: ${error.message}`);
+  // No id: it was saved before, with the same key.
   const id = saved?.[0]?.id;
   if (id && sendAfter <= now) await sendNow(admin, id);
+  return true;
 }
 
 /** How long someone's request waits for an email service's speed limit; the rest go with the next run of the job. */

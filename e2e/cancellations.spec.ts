@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 
+import { formatDayShort, TIME_ZONE } from "../src/lib/format";
 import {
   bookTestWorker,
   expectAccessible,
@@ -141,6 +142,60 @@ test("a business cancels a shift late, and the booked worker is told", async ({
       /^Harbour Restoration cancelled your booking \([^)]+\)\. Their reason: The insurer postponed the work\.$/,
     ),
   ).toBeVisible();
+  await expectAccessible(page);
+});
+
+// Codex follow-up (72): shifts cancelled for different reasons each show
+// their own, so the worker knows which day a reason is for.
+test("a worker sees which day each cancellation reason is for", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const { jobId, shiftIds } = await postTestJob({
+    business: "Harbour Restoration",
+    site: "Granville flood job",
+    category: "Restoration technician",
+    fillMode: "pick",
+    days: 3,
+  });
+  posted.push(jobId);
+  for (const shiftId of shiftIds) await bookTestWorker(shiftId, "Liam O'Brien");
+  const { data: shifts } = await serviceClient()
+    .from("shifts")
+    .select("starts_at")
+    .eq("job_id", jobId)
+    .order("starts_at");
+  const [first, second] = shifts!.map((shift) =>
+    formatDayShort(shift.starts_at, TIME_ZONE),
+  );
+
+  // The business cancels the first two days, one at a time.
+  await signInAsDemo(page, "Lisa Nguyen");
+  await page.goto(`/business/jobs/${jobId}`);
+  const cancel = page.getByRole("button", { name: "Cancel", exact: true });
+  await expect(cancel).toHaveCount(3);
+  for (const [left, reason] of [
+    [2, "The insurer postponed the work."],
+    [1, "The site's closed for an inspection."],
+  ] as const) {
+    await cancel.first().click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel(/Why\?/).fill(reason);
+    await dialog.getByRole("button", { name: "Cancel this shift" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(cancel).toHaveCount(left);
+  }
+
+  await page.context().clearCookies();
+  await signInAsDemo(page, "Liam O'Brien");
+  await page.goto(`/worker/shifts/${jobId}`);
+  const cancelled = page
+    .getByRole("status")
+    .filter({ hasText: "Harbour Restoration cancelled 2 of your bookings:" });
+  await expect(cancelled.getByRole("listitem")).toHaveText([
+    `${first}. Their reason: The insurer postponed the work.`,
+    `${second}. Their reason: The site's closed for an inspection.`,
+  ]);
   await expectAccessible(page);
 });
 

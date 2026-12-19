@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   attendanceOf,
+  byReason,
   cancellable,
   groupMyShifts,
   liveShift,
@@ -232,5 +233,38 @@ describe("on the day", () => {
         { kind: "clock_out", occurred_at: "2026-11-03T04:31:00Z" },
       ]).next,
     ).toBeNull();
+  });
+});
+
+// Codex follow-up (72): each cancelled day with its own reason.
+describe("byReason", () => {
+  const ended = (id: string, starts_at: string) => ({
+    assignment_id: id,
+    starts_at,
+  });
+  const fri = ended("a1", "2026-12-17T22:00:00Z");
+  const sat = ended("a2", "2026-12-18T22:00:00Z");
+  const sun = ended("a3", "2026-12-19T22:00:00Z");
+
+  it("puts each day with its reason, in the order of the first day", () => {
+    expect(
+      byReason(
+        [sun, sat, fri],
+        [
+          { assignment_id: "a1", reason: "rain" },
+          { assignment_id: "a2", reason: "The site's closed." },
+          { assignment_id: "a3", reason: "Rain." },
+        ],
+      ),
+    ).toEqual([
+      { reason: "Rain.", bookings: [fri, sun] },
+      { reason: "The site's closed.", bookings: [sat] },
+    ]);
+  });
+
+  it("keeps days without a reason together", () => {
+    expect(
+      byReason([fri, sat], [{ assignment_id: "a2", reason: "  " }]),
+    ).toEqual([{ reason: "", bookings: [fri, sat] }]);
   });
 });

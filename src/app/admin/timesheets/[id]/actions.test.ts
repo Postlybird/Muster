@@ -2,14 +2,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { resolveTimesheet } from "./actions";
 
-const { costTimesheetsWith, notifyResolved, redirect, steps } = vi.hoisted(
-  () => ({
+const { costTimesheetsWith, notifyResolved, redirect, reliability, steps } =
+  vi.hoisted(() => ({
     costTimesheetsWith: vi.fn(),
     notifyResolved: vi.fn(),
     redirect: vi.fn(),
+    reliability: vi.fn(),
     steps: [] as string[],
-  }),
-);
+  }));
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({ redirect }));
@@ -34,11 +34,7 @@ vi.mock("@/lib/supabase/server", () => ({
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
 vi.mock("@/lib/timesheet-costing", () => ({ costTimesheetsWith }));
 vi.mock("@/server/settings", () => ({ getAllSettings: async () => ({}) }));
-vi.mock("@/server/reliability", () => ({
-  refreshReliability: async () => {
-    steps.push("reliability");
-  },
-}));
+vi.mock("@/server/reliability", () => ({ refreshReliability: reliability }));
 vi.mock("@/server/timesheet-notices", () => ({
   flagShortRests: vi.fn(),
   notifyAutoApproved: vi.fn(),
@@ -72,6 +68,9 @@ describe("settling a query about hours", () => {
     costTimesheetsWith.mockReset().mockImplementation(async () => {
       steps.push("cost");
       return { costed: 1, shortRests: [], underpaid: [] };
+    });
+    reliability.mockReset().mockImplementation(async () => {
+      steps.push("reliability");
     });
   });
 
@@ -113,5 +112,18 @@ describe("settling a query about hours", () => {
     expect(redirect).toHaveBeenCalledWith(
       "/admin/queues?resolved=1&untold=business",
     );
+  });
+
+  // Codex follow-up (71): a failure after the messages doesn't lose that.
+  it("still says who couldn't be told when reliability can't be refreshed", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    notifyResolved.mockResolvedValue(["worker"]);
+    reliability.mockRejectedValue(new Error("Couldn't load bookings"));
+    await resolveTimesheet("t1", {} as never, IDLE, NOT_WORKED);
+    expect(redirect).toHaveBeenCalledWith(
+      "/admin/queues?resolved=1&untold=worker",
+    );
+    expect(logged).toHaveBeenCalled();
+    logged.mockRestore();
   });
 });

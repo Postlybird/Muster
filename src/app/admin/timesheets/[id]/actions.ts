@@ -56,12 +56,18 @@ export async function resolveTimesheet(
   // change with them (Codex targeted re-check).
   await costChangedTimesheets([id]);
   const untold = await notifyResolved(id);
-  const { data: sheet } = await supabase
-    .from("timesheets")
-    .select("worker_id")
-    .eq("id", id)
-    .maybeSingle();
-  if (sheet) await refreshReliability([sheet.worker_id]);
+  try {
+    const { data: sheet } = await supabase
+      .from("timesheets")
+      .select("worker_id")
+      .eq("id", id)
+      .maybeSingle();
+    if (sheet) await refreshReliability([sheet.worker_id]);
+  } catch (error) {
+    // Logged, so the queues page still says who wasn't told (Codex
+    // follow-up, 71); their next booking or hours change catches it up.
+    console.error(`Couldn't refresh reliability after settling ${id}`, error);
+  }
   revalidatePath("/admin/queues");
   revalidatePath(`/admin/timesheets/${id}`);
   redirect(

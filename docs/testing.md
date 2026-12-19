@@ -29,8 +29,8 @@ against a site that's already running instead.
 | 4.2 Business onboarding     | `business-onboarding` (registering to submitted on one screen, the alert to our team, the first shift and site while we check them, ABNs we can't use), `admin-businesses` (approval, account terms, cancelled ABNs), `business-account` (sites, team and roles, an invite that can't be emailed, agreement) |
 | 4.3 Posting work            | `post-work` (cost before posting, posting again from the dashboard, templates, favourites' head start, urgent call-outs, who can post, no shifts after the date our rates are in for), `callouts` (making open work a call-out, accepting from the text, counting only the workers it reached, the 20-minute alert, one that starts unfilled, the loading shown against each shift whose pay includes it), `state-tickets` (each state's own working with children check for workers and for work)                                               |
 | 4.4 Filling work            | `find-shifts` (what workers see, without the address), `bookings` (picking applicants, notes with applications, first in, workers the business has had before ranking higher, a first applicant's email that couldn't be saved going at the next check, and one no longer true when it's due not going), `reminders`, `overtime` (overtime from a worker's other shifts: shown before picking, held back from first-in shifts unless allowed, and charged to the later booking; 10 hours between shifts: a business can't book a worker closer and is told why, and a shift that ran late raises a matter for our team, then the next shift is paid the short rest rate, which the business isn't charged, and loses it at once if the earlier hours are corrected or found not worked, even in the next week), `admin-queues` (a worker whose visa limits their hours is booked, and admins are asked to check)                                                                        |
-| 4.5 Cancellations, no-shows | `cancellations` (worker and business cancellations, the business's reason for the worker, holds after no-shows)                                                                                                            |
-| 4.6 On the day              | `on-the-day` (clocking in and out on site, without signal, with a reason once back online, on a shared phone, kept for its worker when someone else signs in on a page left open, which then takes no new taps and hides itself, a page away a while refreshing once there's signal, a typed reason kept when the phone can't save it, sent again without a tap, answered after the shift, a late clock-out telling the worker and the next business what start gives the rest, safety reports, arrivals), `timesheets` (approving, changing, queries, auto-approval, missed clock-outs, each worker's pay at each rate with overtime, the meal allowance for more than 2 hours of overtime)                  |
+| 4.5 Cancellations, no-shows | `cancellations` (worker and business cancellations, the business's reason for the worker, each day with its own, holds after no-shows)                                                                                                            |
+| 4.6 On the day              | `on-the-day` (clocking in and out on site, without signal, with a reason once back online, on a shared phone, kept for its worker when someone else signs in on a page left open, which then takes no new taps and hides itself, as does one that can't tell who's signed in, coming back once they sign in again, a page away a while refreshing once there's signal, a typed reason kept when the phone can't save it, sent again without a tap, answered after the shift, a late clock-out telling the worker and the next business what start gives the rest, safety reports, arrivals), `timesheets` (approving, changing, queries, auto-approval, missed clock-outs, our team's hours to check, each worker's pay at each rate with overtime, the meal allowance for more than 2 hours of overtime)                  |
 | 4.7 Ratings and reliability | `ratings` (rating each other, favourites, blocks), `worker-profiles` (what a business sees of a worker, and who can see it)                                                                                                                                    |
 | 4.8 Pay and billing         | `pay-runs` (the weekly run, issuing only the lines an admin checked, pay held up and why, each held timesheet listed with a link, with the run day's email, catch-up runs, payroll file, hours dated by the day they started, invoices with a row per rate, the job and PO numbers and the award, an invoice that couldn't be emailed and the morning resend for what's left after a credit, overdue reminders, credit notes and a second press of one, the sales and GST report), `admin-rates` (rate cards with their award rules, allowances and the rate types priced without super, bill rules, public holidays), `admin-rate-calculator` (splitting a shift, award overtime on a long weekday)                                                                                          |
 | 4.9 Compliance              | `compliance` (ticket warnings and expiry, bookings at risk, VEVO re-checks), `admin-agreements-licences`, `admin-reports` (audit log)                                                |
@@ -462,6 +462,31 @@ the key that stops an invoice being emailed twice
   `e2e/cancellations.spec.ts`: a worker whose shift the business cancels
   gets the business's reason in their email and on the shift's page, but
   not in the short version the phone's lock screen and the app's list show.
+- `src/server/notifications.test.ts` (Codex's follow-up review): a message
+  to a closed account isn't counted as saved, and a job's messages go to
+  whoever posted it while they're an owner or manager there, otherwise to
+  the business's owners, each with their own key, and to nobody if the
+  team can't be looked up (fails against the earlier code). The booking and
+  timesheet notices' tests check each message goes to the job's contact.
+- `src/lib/my-shifts.test.ts` and `e2e/cancellations.spec.ts` (the same
+  review): bookings cancelled on different days for different reasons show
+  each day with its own reason (fails against the earlier code).
+- `e2e/notifications.spec.ts` (the same review): a device check that can't
+  get through is tried again once there's signal, and the person signed in
+  can then turn notifications on for themselves; a tab someone used before
+  checks the device again when they're back, so notifications turned on
+  meanwhile for someone else come off that person's account (fails against
+  the earlier code).
+- `e2e/on-the-day.spec.ts` (the same review): a page that can't tell who's
+  signed in hides itself and offers to sign in again, and a tap the server
+  turns away isn't kept; a page hidden after signing out comes back once
+  they sign in again (each fails against the earlier code). The clock
+  button stays greyed out until the page is ready.
+- `src/domain/hours-to-check.test.ts` and `e2e/timesheets.spec.ts` (the
+  same review): hours with no clock-out, typed in by hand, or starting or
+  finishing more than an hour off the roster are marked, up to an hour
+  either side isn't, and our team's Hours to check list shows a missed
+  clock-out and hours a business entered, each linking to the hours.
 
 ## The Phase 1 acceptance run
 

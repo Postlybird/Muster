@@ -515,7 +515,7 @@ export const TEMPLATES = {
     audience: "business",
     category: "applicants",
     label: "First applicant",
-    when: "The first worker applies for a job (to whoever posted it).",
+    when: "The first worker applies for a job (to whoever posted it, or the owners once they've left).",
     values: {
       work: "Commercial cleaner",
       site: "Blacktown office tower",
@@ -630,7 +630,7 @@ export const TEMPLATES = {
     audience: "business",
     category: "timesheets",
     label: "Hours to approve",
-    when: "Workers' hours are ready (to whoever posted the job).",
+    when: "Workers' hours are ready (to whoever posted the job, or the owners once they've left).",
     values: {
       summary: "Priya Patel at Blacktown office tower",
       hours:

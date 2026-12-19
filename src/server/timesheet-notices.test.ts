@@ -4,8 +4,9 @@ import { notifyResolved } from "./timesheet-notices";
 
 // A stand-in for the database: the settled timesheet is `sheet.current`,
 // or the read fails when that's an error.
-const { notify, sheet } = vi.hoisted(() => ({
+const { notify, notifyJobContact, sheet } = vi.hoisted(() => ({
   notify: vi.fn(),
+  notifyJobContact: vi.fn(),
   sheet: { current: null as Record<string, unknown> | Error | null },
 }));
 
@@ -21,7 +22,11 @@ vi.mock("@/lib/supabase/admin", () => ({
     }),
   }),
 }));
-vi.mock("./notifications", () => ({ notify, notifyAdmins: vi.fn() }));
+vi.mock("./notifications", () => ({
+  notify,
+  notifyAdmins: vi.fn(),
+  notifyJobContact,
+}));
 vi.mock("./settings", () => ({ getAllSettings: vi.fn() }));
 
 /** A query settled as hours worked, at a Sydney site. */
@@ -41,6 +46,7 @@ function settled() {
     },
     jobs: {
       posted_by: "business-profile",
+      business_id: "b1",
       categories: { name: "Commercial cleaner" },
       sites: { name: "Depot", state: "NSW" },
       businesses: { trading_name: "Westside Cleaning", legal_name: "" },
@@ -56,24 +62,29 @@ describe("telling both sides how a query was settled", () => {
   beforeEach(() => {
     settled();
     notify.mockReset().mockResolvedValue(true);
+    notifyJobContact.mockReset().mockResolvedValue(true);
   });
 
-  it("tells the worker and whoever posted the job", async () => {
+  // Codex follow-up (71): the business's side goes to whoever looks after
+  // the job now, so a manager who has left isn't the only one asked.
+  it("tells the worker, and whoever looks after the job at the business", async () => {
     expect(await notifyResolved("t1")).toEqual([]);
     expect(notify.mock.calls.map(([key, to]) => [key, to])).toEqual([
       ["query_settled_worker", "worker-profile"],
-      ["query_settled_business", "business-profile"],
+    ]);
+    expect(notifyJobContact.mock.calls.map(([key, to]) => [key, to])).toEqual([
+      [
+        "query_settled_business",
+        { postedBy: "business-profile", businessId: "b1" },
+      ],
     ]);
   });
 
   it("says who couldn't be told when their message isn't saved", async () => {
-    notify.mockImplementation(
-      async (key: string) => key !== "query_settled_worker",
-    );
+    notify.mockResolvedValue(false);
     expect(await notifyResolved("t1")).toEqual(["worker"]);
-    notify.mockImplementation(
-      async (key: string) => key !== "query_settled_business",
-    );
+    notify.mockResolvedValue(true);
+    notifyJobContact.mockResolvedValue(false);
     expect(await notifyResolved("t1")).toEqual(["business"]);
     notify.mockResolvedValue(false);
     expect(await notifyResolved("t1")).toEqual(["worker", "business"]);
@@ -84,6 +95,7 @@ describe("telling both sides how a query was settled", () => {
     sheet.current = new Error("timeout");
     expect(await notifyResolved("t1")).toEqual(["worker", "business"]);
     expect(notify).not.toHaveBeenCalled();
+    expect(notifyJobContact).not.toHaveBeenCalled();
     expect(logged).toHaveBeenCalled();
     logged.mockRestore();
   });
