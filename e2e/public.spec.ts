@@ -154,7 +154,8 @@ test("the phone menu leaves the page where it is, and opens the right part of it
   test.skip(!isMobile, "Computers have the links across the top");
   await page.goto("/");
   await page.evaluate(() => window.scrollTo(0, 1500));
-  const menu = page.getByRole("button", { name: "Menu" });
+  // Exactly "Menu": the open menu's own button is "Close menu".
+  const menu = page.getByRole("button", { name: "Menu", exact: true });
   await menu.click();
   const dialog = page.getByRole("dialog", { name: "Menu" });
   await dialog.getByRole("button", { name: "Close menu" }).click();
@@ -168,6 +169,7 @@ test("the phone menu leaves the page where it is, and opens the right part of it
 
   await menu.click();
   await dialog.getByRole("link", { name: "For workers" }).click();
+  await expect(menu).toBeFocused();
   const workers = page.getByRole("region", {
     name: "Casual work in Sydney, paid every week",
   });
