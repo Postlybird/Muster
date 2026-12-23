@@ -14,7 +14,7 @@ export function Section({
     <section
       id={id}
       aria-labelledby={`${id}-title`}
-      className="space-y-4 rounded-xl border bg-card p-5"
+      className="scroll-mt-24 space-y-4 rounded-xl border bg-card p-5"
     >
       <div className="flex flex-wrap items-center gap-2">
         <h2 id={`${id}-title`} className="text-lg font-semibold">

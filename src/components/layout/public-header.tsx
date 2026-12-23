@@ -23,7 +23,10 @@ const links = [
  */
 export function PublicHeader() {
   return (
-    <header className="sticky top-(--banner-h) z-30 border-b bg-card/95 backdrop-blur">
+    <header
+      data-site-header
+      className="sticky top-(--banner-h) z-30 border-b bg-card/95 backdrop-blur"
+    >
       <Container className="flex h-18 items-center justify-between gap-4 sm:h-20">
         <BrandMark size="lg" />
         <div className="flex items-center gap-1 sm:gap-2">

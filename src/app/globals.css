@@ -124,7 +124,9 @@
   }
   html {
     -webkit-text-size-adjust: 100%;
-    /* Links to part of a page stop below its sticky header. */
+  }
+  /* On the website, links to part of a page stop below its sticky header. */
+  html:has([data-site-header]) {
     scroll-padding-top: 7.5rem;
   }
   body {
