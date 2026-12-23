@@ -9,13 +9,16 @@ import { getSessionUser } from "@/lib/auth";
 import { SIGN_UP_CHOICES } from "@/lib/register";
 import { roleHome } from "@/lib/roles";
 
-export const metadata: Metadata = { title: "Register" };
+export const metadata: Metadata = {
+  title: "Register",
+  description: `Create a free ${brand.name} account to book workers for your business, or to find casual work in ${brand.area}.`,
+};
 
 const DETAILS: Record<string, string> = {
   "/register/business":
-    "Post shifts in about a minute and book checked staff, general or skilled.",
+    "Book restoration workers, labourers, cleaners and removalist offsiders by the shift.",
   "/register/worker":
-    "Pick up shifts near you that fit your week, and get paid every week.",
+    "Choose the shifts you want near you, and get paid every week.",
 };
 
 /** Register: business or worker, then a short form (owner, 01/11/2026). */
@@ -25,11 +28,11 @@ export default async function RegisterPage() {
   return (
     <div className="mx-auto max-w-3xl space-y-8">
       <div className="space-y-3 text-center">
-        <h1 className="text-4xl font-extrabold tracking-tight text-deep sm:text-5xl">
+        <h1 className="text-4xl font-extrabold tracking-tight text-balance text-deep sm:text-5xl">
           Create your free account
         </h1>
         <p className="text-lg text-muted-foreground">
-          How will you use {brand.name}? It takes a minute or two.
+          Are you hiring, or looking for work?
         </p>
       </div>
       <LaunchNote kind="signUp" className="mx-auto max-w-xl" />

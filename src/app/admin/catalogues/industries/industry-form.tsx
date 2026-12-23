@@ -32,7 +32,12 @@ export function IndustryForm({ values }: { values: IndustryFormValues }) {
 
   return (
     <form onSubmit={onSubmit} noValidate className="max-w-2xl space-y-6">
-      <FormField id="name" label="Name" error={errors?.name}>
+      <FormField
+        id="name"
+        label="Name"
+        hint="Shown in the app. The website has its own names for the main industries."
+        error={errors?.name}
+      >
         {(props) => (
           <Input {...props} name="name" defaultValue={values.name} required />
         )}

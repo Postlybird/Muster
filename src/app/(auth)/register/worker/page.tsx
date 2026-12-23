@@ -1,18 +1,29 @@
 import type { Metadata } from "next";
 
+import { brand } from "@/config/brand";
+import { formatCents } from "@/lib/format";
+import { lowestWeekdayPay } from "@/server/industries";
+
 import { RegisterPage } from "../register-page";
 
-export const metadata: Metadata = { title: "Sign up as a worker" };
+export const metadata: Metadata = {
+  title: `Casual Labouring & Cleaning Work ${brand.area}: Sign Up`,
+  description: `Sign up for casual labouring, restoration, cleaning and removals shifts in ${brand.area}. We employ you and look after your pay, super and tax.`,
+};
 
-export default function RegisterWorkerPage() {
+export default async function RegisterWorkerPage() {
+  const payFrom = await lowestWeekdayPay();
   return (
     <RegisterPage
       kind="worker"
       copy={{
         eyebrow: "For workers",
-        title: "Start finding work",
-        description:
-          "About 2 minutes, with no quiz or video interview. You'll see shifts near you straight away.",
+        title: `Find casual work in ${brand.area}`,
+        description: `Restoration, labouring, cleaning and removals shifts${
+          payFrom === null
+            ? ""
+            : `, from ${formatCents(payFrom)} an hour on weekdays, casual loading included, plus super`
+        }. You're our employee, so no ABN.`,
         switchText: "Hiring staff?",
         switchLink: {
           href: "/register/business",
@@ -22,15 +33,15 @@ export default function RegisterWorkerPage() {
         benefits: [
           {
             title: "Paid every week",
-            text: "Wages and super every week, with your casual loading and weekend rates.",
+            text: "Wages and super every week, with more for weekends, public holidays, overtime and call-outs.",
           },
           {
-            title: "Shifts near you",
-            text: "Only work you're qualified for, within the distance you choose.",
+            title: "Shifts you choose",
+            text: "Only work you're qualified for, within the distance you pick, with the pay shown before you say yes.",
           },
           {
             title: "Get ready in your own time",
-            text: "Add your ID, right to work and tickets whenever suits you. We check them, then you can start taking shifts.",
+            text: "Add your ID, right to work and any tickets when it suits you. We check them, then you can start taking shifts. A working holiday or student visa is fine if it lets you work.",
           },
         ],
       }}

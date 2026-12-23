@@ -4,7 +4,10 @@ import Link from "next/link";
 import { LegalPage } from "@/components/layout/legal-page";
 import { brand } from "@/config/brand";
 
-export const metadata: Metadata = { title: "Delete your account" };
+export const metadata: Metadata = {
+  title: "Delete your account",
+  description: `How to delete your ${brand.name} account, what goes straight away, and the records the law has us keep.`,
+};
 
 /**
  * How to delete an account, for people without the app to hand. Google Play

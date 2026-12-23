@@ -20,8 +20,9 @@ import {
 } from "lucide-react";
 
 /**
- * The icons an industry can have (its `icon` column). Admins choose one;
- * the website shows it on the industry's card and page.
+ * The icons an industry can have (its `icon` column). Admins choose one.
+ * Workers see it when they choose their work, and the website shows it on
+ * the card of an industry with no photo (src/config/industry-pages.ts).
  */
 export const INDUSTRY_ICONS: Record<
   string,

@@ -24,34 +24,34 @@ export async function loadPricing(scope: PricingScope) {
 }
 
 /**
- * Today's standard weekday pay for a work type at level 1, in cents, so the
- * website's pictures of the app follow the current rates. Null when the work
- * type has no standard rate card in effect.
+ * Today's standard weekday pay at level 1, in cents, so the website follows
+ * the current rates: the lowest of these work types'. Null when none has a
+ * standard rate card in effect.
  */
 export async function standardWeekdayPay(
-  categoryCode: string,
+  ...categoryCodes: string[]
 ): Promise<number | null> {
-  const client = createAdminClient();
-  const { data: category } = await client
-    .from("categories")
-    .select("id")
-    .eq("code", categoryCode)
-    .maybeSingle();
-  if (!category) return null;
-  const { data: cards } = await client
+  const { data } = await createAdminClient()
     .from("rate_cards")
-    .select("*")
-    .eq("category_id", category.id)
+    .select("*, categories!inner(code)")
+    .in("categories.code", categoryCodes)
     .is("business_id", null)
     .eq("level", 1)
     .is("archived_at", null);
-  const card = pickRateCard(cards ?? [], {
-    businessId: "",
-    categoryId: category.id,
-    level: 1,
-    date: sydneyDateKey(new Date()),
-  });
-  return card ? hourlyPayCents(rateCardFromRow(card), "ordinary") : null;
+  const cards = data ?? [];
+  const date = sydneyDateKey(new Date());
+  const pay = [...new Set(cards.map((card) => card.category_id))].flatMap(
+    (categoryId) => {
+      const card = pickRateCard(cards, {
+        businessId: "",
+        categoryId,
+        level: 1,
+        date,
+      });
+      return card ? [hourlyPayCents(rateCardFromRow(card), "ordinary")] : [];
+    },
+  );
+  return pay.length > 0 ? Math.min(...pay) : null;
 }
 
 /**

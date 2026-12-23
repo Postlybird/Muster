@@ -116,16 +116,17 @@ function ReadyList({
 }
 
 /**
- * The home page's picture of the app: workers ready to book, one of them's
+ * The sign-in page's picture of the app: workers ready to book, one of them's
  * profile, and a booking going through, on the brand's blue curve. The
- * people are illustrative; it's one image to screen
- * readers. It lays itself out by its own width, so it fits a narrow column
- * (sign-in) as well as the home page's.
+ * people are illustrative, so it's one image to screen readers and search
+ * engines leave its words out of what they show. It lays itself out by its
+ * own width.
  */
 export function HeroVisual({ className }: { className?: string }) {
   const { laura, jack, priya, daniel, mei } = PEOPLE;
   return (
     <div
+      data-nosnippet
       role="img"
       aria-label={`Workers ready to book in ${brand.name}, and a worker's profile with their stars, reliability, tags and checks.`}
       className={cn("@container relative isolate pb-6", className)}

@@ -31,11 +31,12 @@ const credentialCodes = new Set(CREDENTIAL_TYPES.map((c) => c.code));
 const categoryCodes = new Set(CATEGORIES.map((c) => c.code));
 const ppeCodes = new Set(PPE_ITEMS.map((p) => p.code));
 
-/** The focus (owner, 02/11/2026): four industries and eight work types. */
+/** The focus (owner, 02/11/2026): four industries and nine work types. */
 const FOCUS_INDUSTRIES = [
+  // Our speciality leads (owner, 23/12/2026).
+  "restoration",
   "construction",
   "cleaning",
-  "restoration",
   "warehousing_logistics",
 ];
 const FOCUS_WORK_TYPES = [

@@ -53,7 +53,7 @@ function FinishSigningUp() {
       </h2>
       <p>
         Two quick things: your mobile, and your suburb and the work you want.
-        Then you&apos;ll see shifts near you and the pay.
+        Then you can see shifts near you as they come up, with the pay.
       </p>
       <Button asChild size="lg" className="w-full sm:w-auto">
         <Link href="/worker/onboarding/start">Continue</Link>

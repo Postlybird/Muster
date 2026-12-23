@@ -3,7 +3,7 @@ import type { StateCode } from "@/domain/pay";
 /**
  * Launch catalogues: the BRIEF.md appendix for restoration and cleaning, and
  * starting work types for the other industries (30/10/2026). The focus
- * (owner, 02/11/2026) is four industries and eight work types; the rest are
+ * (owner, 02/11/2026) is four industries and nine work types; the rest are
  * added archived, for admins to bring back. Admins can edit all of it.
  */
 
@@ -355,43 +355,45 @@ export type SeedIndustry = {
 };
 
 /**
- * The focus (owner, 02/11/2026) comes first, in the website's order; the
- * other industries are kept, archived, for admins to bring back.
+ * The focus (owner, 02/11/2026) comes first, in the website's order, led by
+ * our speciality (owner, 23/12/2026); the other industries are kept,
+ * archived, for admins to bring back.
  */
 export const INDUSTRIES: SeedIndustry[] = [
+  {
+    code: "restoration",
+    name: "Emergency response and restoration",
+    summary:
+      "Labourers and technicians for water, fire, storm and mould damage.",
+    description:
+      "Labour for emergency response and restoration is our speciality. We supply labourers and technicians for water, flood, fire, storm and mould damage to restoration companies, insurance builders and facility managers. You run the job, and they work under your direction.",
+    icon: "droplets",
+  },
   {
     code: "construction",
     name: "Construction and labouring",
     summary:
-      "General labourers with a White Card, for building sites, fit-outs and clean-ups.",
+      "Site clean-ups, carrying materials, loading skips and helping the trades.",
     description:
-      "General labourers for building sites, civil works, fit-outs and clean-ups: carrying materials, loading skips and helping the trades. Every worker holds a White Card.",
+      "Labour hire for construction sites, civil works, fit-outs and clean-ups, with general labourers booked by the shift. Ask for a White Card, and only labourers who hold one can take the shift.",
     icon: "hard-hat",
   },
   {
     code: "cleaning",
     name: "Cleaning",
-    summary: "Commercial and builders cleaners.",
+    summary:
+      "Offices, venues and sites, and new or renovated spaces ready to hand over.",
     description:
       "Commercial cleaners for offices, venues and sites, and builders cleaners who get new and renovated spaces ready to hand over.",
     icon: "sparkles",
   },
   {
-    code: "restoration",
-    name: "Restoration",
-    summary:
-      "Restoration labourers and technicians for water, fire, mould and storm damage.",
-    description:
-      "Restoration labourers and technicians for water, fire, mould and storm damage: strip-outs, drying equipment, pack-outs and clean-ups, including urgent call-outs. Ask for IICRC tickets on a job when you need certified technicians.",
-    icon: "droplets",
-  },
-  {
     code: "warehousing_logistics",
     name: "Warehousing and logistics",
     summary:
-      "Pick-packers, storepersons, forklift drivers and removalist offsiders.",
+      "Lifting, carrying and loading furniture and boxes alongside a removalist.",
     description:
-      "Pick-packers, storepersons, forklift drivers and removalist offsiders for warehouses, distribution centres and peak seasons. Forklift shifts go only to licensed drivers.",
+      "Removalist offsiders for home and office moves, working with your removalist.",
     icon: "package",
   },
   {
@@ -491,7 +493,7 @@ export const CATEGORIES: SeedCategory[] = [
     // Skilled restoration work (owner, 04/11/2026): jobs that need a
     // certified technician ask for IICRC tickets.
     description:
-      "Skilled water, fire, mould and storm damage work: drying, moisture readings, and mould and fire clean-ups. Jobs can ask for IICRC tickets.",
+      "Drying, moisture readings, and fire and mould clean-ups. IICRC tickets are needed only on jobs that ask for them.",
     policeCheckRequired: false,
     minEngagementHours: 4,
     requiredCredentials: [],
@@ -556,7 +558,7 @@ export const CATEGORIES: SeedCategory[] = [
     industry: "cleaning",
     name: "Commercial cleaner",
     description:
-      "Cleaning offices, builds and commercial sites, including post-construction and post-restoration cleans.",
+      "Cleaning offices, venues and other commercial sites, including cleans after restoration work.",
     policeCheckRequired: false,
     minEngagementHours: 4,
     // NSW contract cleaning long service levy (owner, 14/11/2026).

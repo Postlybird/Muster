@@ -10,8 +10,9 @@ export const brand = {
     "Connecting great businesses with great people, one shift at a time.",
   /** Where we take work for now: Sydney (owner's choice, 31/10/2026). */
   area: "Sydney",
+  /** Who we are, for search engines and the phone's app list. */
   description:
-    "Connecting great businesses with great people, one shift at a time. Sydney businesses book checked, job-ready staff in minutes; workers pick up shifts on their phone and get paid every week.",
+    "Sydney labour hire company specialising in emergency response and restoration labour. We employ every worker and run the payroll.",
   /**
    * Our one email address (owner, 15/12/2026): the website, the apps and the
    * documents give it, and replies to our emails go to it.

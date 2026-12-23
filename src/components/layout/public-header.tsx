@@ -1,16 +1,17 @@
 import Link from "next/link";
 
 import { Button } from "@/components/ui/button";
-import { brand } from "@/config/brand";
 
 import { BrandMark } from "./brand-mark";
 import { Container } from "./container";
 import { PublicMenu } from "./public-menu";
 
+/** Restoration, our speciality, comes first (owner, 23/12/2026). */
 const links = [
-  { href: "/#how-it-works", label: "How it works" },
-  { href: "/#why-shifta", label: `Why ${brand.name}` },
+  { href: "/industries/restoration", label: "Restoration" },
   { href: "/industries", label: "Industries" },
+  { href: "/#how-it-works", label: "How it works" },
+  { href: "/#workers", label: "For workers" },
   { href: "/faq", label: "Questions" },
   { href: "/contact", label: "Contact" },
 ];

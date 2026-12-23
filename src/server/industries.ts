@@ -5,7 +5,7 @@ import { cache } from "react";
 import { industrySlug } from "@/lib/industries";
 import { createClient } from "@/lib/supabase/server";
 
-import { workTypesWithRates } from "./pricing";
+import { standardWeekdayPay, workTypesWithRates } from "./pricing";
 
 export type PublicWorkType = {
   /** The work type's code, which doesn't change when it's renamed. */
@@ -75,9 +75,26 @@ export const listIndustries = cache(async (): Promise<PublicIndustry[]> => {
   }));
 });
 
-/** One industry by its page address, or null. */
+/**
+ * One industry by its page address, or null. With no list at all, something
+ * is wrong on our side, so say so: search engines drop a page that's "not
+ * found", but come back after an error.
+ */
 export async function getIndustry(
   slug: string,
 ): Promise<PublicIndustry | null> {
-  return (await listIndustries()).find((i) => i.slug === slug) ?? null;
+  const industries = await listIndustries();
+  if (industries.length === 0) throw new Error("There are no industries");
+  return industries.find((i) => i.slug === slug) ?? null;
+}
+
+/**
+ * Today's lowest weekday pay for the work people can book, in cents ("from
+ * $34.09 an hour"). Null when no rate card is in effect.
+ */
+export async function lowestWeekdayPay(): Promise<number | null> {
+  const bookable = (await listIndustries()).flatMap((industry) =>
+    industry.workTypes.filter((workType) => workType.bookable),
+  );
+  return standardWeekdayPay(...bookable.map((workType) => workType.code));
 }

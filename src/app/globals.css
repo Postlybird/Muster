@@ -26,7 +26,7 @@
   --primary-foreground: var(--brand-primary-foreground, #ffffff);
   /* Hover goes darker, so white text keeps its contrast. */
   --primary-hover: #185bb8;
-  /* Light blue for big brand areas, like the home page's first screen. */
+  /* Light blue for big brand areas, like the band atop inner pages. */
   --primary-soft: #eaf2fd;
   /* Deep blue for headlines and the footer. */
   --deep: #123a6e;
@@ -64,9 +64,8 @@
 
 @theme inline {
   --font-sans:
-    "Figtree Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI",
-    sans-serif;
-  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+    var(--font-figtree-extended), var(--font-figtree), ui-sans-serif, system-ui,
+    -apple-system, "Segoe UI", sans-serif;
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -125,9 +124,17 @@
   }
   html {
     -webkit-text-size-adjust: 100%;
+    /* Links to part of a page stop below its sticky header. */
+    scroll-padding-top: 7.5rem;
   }
   body {
     @apply bg-background text-foreground antialiased;
+  }
+  /* No single word left on a paragraph's last line. */
+  p,
+  li,
+  dd {
+    text-wrap: pretty;
   }
   /* Visible keyboard focus everywhere (WCAG 2.4.7). */
   :focus-visible {

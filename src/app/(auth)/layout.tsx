@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { BrandMark } from "@/components/layout/brand-mark";
+import { Container } from "@/components/layout/container";
 
 /**
  * Sign-in pages: the website's logo along the top, and the page below.
@@ -11,7 +12,7 @@ export default function AuthLayout({ children }: LayoutProps<"/">) {
   return (
     <div className="flex flex-1 flex-col">
       <header className="border-b bg-card">
-        <div className="mx-auto flex h-18 w-full max-w-6xl items-center justify-between gap-4 px-4 sm:h-20">
+        <Container className="flex h-18 items-center justify-between gap-4 sm:h-20">
           <BrandMark size="lg" />
           <Link
             href="/"
@@ -19,10 +20,10 @@ export default function AuthLayout({ children }: LayoutProps<"/">) {
           >
             Back to the website
           </Link>
-        </div>
+        </Container>
       </header>
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-10 sm:py-16">
-        {children}
+      <main className="flex-1">
+        <Container className="py-10 sm:py-16">{children}</Container>
       </main>
     </div>
   );

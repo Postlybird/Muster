@@ -7,17 +7,18 @@ import { brand } from "@/config/brand";
 import { listIndustries } from "@/server/industries";
 
 export const metadata: Metadata = {
-  title: "Industries we cover",
-  description: `Checked, job-ready labourers, cleaners, restoration labourers and technicians, and warehouse and removals staff. ${brand.tagline}`,
+  title: `Labour Hire ${brand.area} by Industry`,
+  description: `The labour we supply in ${brand.area}: emergency response and restoration, construction, commercial and builders cleaning, and removals.`,
 };
 
 export default async function IndustriesPage() {
   const industries = await listIndustries();
   return (
-    <main className="flex-1">
-      <PageBand title="Industries we cover">
-        Labouring, cleaning, restoration, and warehouses and removals. Choose an
-        industry to see the work we cover and the tickets each job needs.
+    <main className="flex-1 bg-card">
+      <PageBand title={`Labour hire in ${brand.area}, by industry`}>
+        Emergency response and restoration is our speciality. We also supply
+        labourers, cleaners and removalist offsiders. Choose an industry to see
+        who you can book.
       </PageBand>
       <Container className="py-12 sm:py-16">
         <IndustryCards industries={industries} headingLevel="h2" />

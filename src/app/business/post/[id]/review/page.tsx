@@ -118,7 +118,11 @@ export default async function ReviewStepPage({
       step="review"
       completed={job.steps}
       title="Check and post"
-      description="Check the details and the cost, then post. Workers who match are told straight away."
+      description={`Check the details and the cost, then post. ${
+        job.type === "urgent"
+          ? "Workers who match are told straight away."
+          : "Workers who match will see it in the app."
+      }`}
     >
       <div className="space-y-6">
         {problem ? (

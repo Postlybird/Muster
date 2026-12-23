@@ -90,7 +90,7 @@ The workflows also refuse to run from any branch but `main`.
 1. Create `main` from the tested commit (the owner's "release"). `live-deploy.yml` runs: migrations, the live sign-in settings (`deploy/shifta-live`, read back to check every code goes through the live site's send hooks), the real setup, the scheduled jobs' target, then the live build. Codes are sent once step 2 points the address at the live site.
 2. In Vercel, move www.shifta.com.au and shifta.com.au from the demo project to the live project, and give the demo project demo.shifta.com.au (a CNAME record at VentraIP).
 3. In `deploy/muster-dev/supabase/config.toml`, set `site_url` to https://demo.shifta.com.au and push: the demo's sign-in links and scheduled jobs follow it. Set the demo Vercel project's `NEXT_PUBLIC_SITE_URL` to match.
-4. Run `live-deploy.yml` again (Actions → "Deploy the live site" → Run workflow), so the scheduled jobs check passes against the live site.
+4. Run `live-deploy.yml` again (Actions → "Deploy the live site" → Run workflow), so the scheduled jobs check passes against the live site. Then follow "Being found on Google" below, the same day.
 5. The owner signs in on the live site once; run "Make an admin on the live site" with their email, hello@shifta.com.au. They set up an authenticator app at their next sign-in.
 6. The owner enters, in Admin → Settings: company details (the legal name, ABN and email are already there), bank account, margin, on-costs (including the workers' compensation rate) and anything else marked as a placeholder; and checks the approved documents in Admin → Agreements.
 7. Run-through with the owner's own email and mobile: sign-in code by email (the bot check first: it couldn't be tried from the build environment, where Cloudflare is blocked), the mobile saved at sign-up (no code while texts are off), a site address search, a test shift booked (open NSW for it, then close it again), and its messages. Then archive the test records.
@@ -105,6 +105,20 @@ The workflows also refuse to run from any branch but `main`.
     I send you its payroll file, its invoices and each worker's pay. You load the file into the provider's trial and check each worker's pay there against Shifta's, to the cent: hours, each rate, allowances, super and the total. Work out a few workers' pay by hand from the pay guides as well (or ask your accountant), so it's checked against the awards and not only against Shifta. Then practise fixing an underpayment in the trial (below) and look at the payslip and the super. Don't open for shifts until every worker matches; if one doesn't, send me the worker and both amounts.
 11. **The pilot** (owner, 16/12/2026), once icare's cover is in place and the example payroll matches: open NSW in Admin → Licences, but leave the launch notice on, so people who sign up meanwhile still wait for us and nobody is promised a quick check. Then follow "The first four weeks" below.
 12. **Opening for everyone**, after the pilot: in Admin → Settings, switch off the launch notice, then press "Email everyone that we're open". It tells each worker and business user once, 80 a press; on Resend's free plan (100 emails a day), press again the next day for the rest. Check the businesses and workers who've been waiting, as usual.
+
+### Being found on Google
+
+The same day www.shifta.com.au becomes the live site (free, about 30 minutes; owner, 23/12/2026). The demo asks search engines not to list it, and the live site doesn't, so nothing shows on Google before then.
+
+1. **Check the live site can be listed** (Claude): the home page has no `noindex`, and names its own address as canonical; https://www.shifta.com.au/robots.txt lets crawlers in and names the sitemap; https://www.shifta.com.au/sitemap.xml lists the pages at www.shifta.com.au.
+2. **shifta.com.au leads to www for good** (Claude or the owner): in Vercel, the live project → Settings → Domains, shifta.com.au redirects to www.shifta.com.au with "308 Permanent Redirect".
+3. **Google Search Console** (the owner): at search.google.com/search-console, signed in as hello@shifta.com.au, add a Domain property for shifta.com.au. Google shows a TXT record; add it at VentraIP, wait a few minutes and press Verify.
+4. **Send the sitemap** (the owner): in Search Console → Sitemaps, enter `https://www.shifta.com.au/sitemap.xml` and press Submit.
+5. **Ask for the two main pages** (the owner): paste `https://www.shifta.com.au/` in the box at the top of Search Console, press Enter, then "Request indexing". Do the same for `https://www.shifta.com.au/industries/restoration`.
+6. **Check what Google reads** (Claude or the owner): run both pages through https://search.google.com/test/rich-results. The home page should show no errors, and the restoration page its place on the site ("Breadcrumbs").
+7. **A week later**, Search Console → Pages says which pages are in. After a month, Performance shows what people searched for, which decides what to write next.
+
+What helps most after that is outside the website: a Google Business Profile with real reviews once shifts start, and links from businesses and directories people already use.
 
 ## The first four weeks
 

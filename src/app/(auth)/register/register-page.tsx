@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { LaunchNote } from "@/components/launch-note";
+import { brand, legalEntity } from "@/config/brand";
 import { getSessionUser } from "@/lib/auth";
 import type { RegisterKind } from "@/lib/register";
 import { roleHome } from "@/lib/roles";
@@ -31,12 +32,12 @@ export async function RegisterPage({
   if (user) redirect(roleHome[user.role]);
   return (
     <div className="grid gap-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:items-start lg:gap-20">
-      <div className="mx-auto w-full max-w-md space-y-8">
+      <div className="mx-auto w-full max-w-md space-y-8 lg:mx-0">
         <div className="space-y-3">
           <p className="text-sm font-semibold tracking-wide text-primary uppercase">
             {copy.eyebrow}
           </p>
-          <h1 className="text-4xl font-extrabold tracking-tight text-deep sm:text-5xl">
+          <h1 className="text-4xl font-extrabold tracking-tight text-balance text-deep sm:text-5xl">
             {copy.title}
           </h1>
           <p className="text-lg text-muted-foreground">{copy.description}</p>
@@ -66,21 +67,29 @@ export async function RegisterPage({
           </p>
         </div>
 
-        <p className="text-xs text-muted-foreground">
-          By continuing you agree to our{" "}
-          <Link href="/terms" className="underline">
-            terms
-          </Link>{" "}
-          and confirm you&apos;ve read our{" "}
-          <Link href="/privacy" className="underline">
-            privacy policy
-          </Link>{" "}
-          and{" "}
-          <Link href="/privacy#collection-notice" className="underline">
-            collection notice
-          </Link>
-          .
-        </p>
+        <div className="space-y-2 text-xs text-muted-foreground">
+          <p>
+            By continuing you agree to our{" "}
+            <Link href="/terms" className="underline">
+              terms
+            </Link>{" "}
+            and confirm you&apos;ve read our{" "}
+            <Link href="/privacy" className="underline">
+              privacy policy
+            </Link>{" "}
+            and{" "}
+            <Link href="/privacy#collection-notice" className="underline">
+              collection notice
+            </Link>
+            .
+          </p>
+          <p>
+            {legalEntity()}. Questions?{" "}
+            <a href={`mailto:${brand.supportEmail}`} className="underline">
+              {brand.supportEmail}
+            </a>
+          </p>
+        </div>
       </div>
 
       <section

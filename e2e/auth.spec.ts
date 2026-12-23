@@ -58,7 +58,10 @@ test.describe("sign-in", () => {
       .first()
       .click();
     await expect(
-      page.getByRole("heading", { level: 1, name: "Start finding work" }),
+      page.getByRole("heading", {
+        level: 1,
+        name: "Find casual work in Sydney",
+      }),
     ).toBeVisible();
     // Email only: there's no mobile sign-in (owner, 31/10/2026).
     await expect(page.getByLabel("Mobile number")).toHaveCount(0);

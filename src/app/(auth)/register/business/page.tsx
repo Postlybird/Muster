@@ -1,8 +1,13 @@
 import type { Metadata } from "next";
 
+import { brand } from "@/config/brand";
+
 import { RegisterPage } from "../register-page";
 
-export const metadata: Metadata = { title: "Sign up as a business" };
+export const metadata: Metadata = {
+  title: "Hire Staff: Register Your Business",
+  description: `Register your business to book restoration workers, labourers, cleaners and removalist offsiders in ${brand.area} by the shift. It's free to join.`,
+};
 
 export default function RegisterBusinessPage() {
   return (
@@ -12,22 +17,22 @@ export default function RegisterBusinessPage() {
         eyebrow: "For businesses",
         title: "Create your business account",
         description:
-          "Free to join and about a minute. Then post your first shift while we check your account.",
+          "It's free to join. Set up your first shift while we check your business, and we'll email you when you can post it.",
         switchText: "Looking for work?",
         switchLink: { href: "/register/worker", label: "Sign up as a worker" },
-        benefitsTitle: "Staff when you need them",
+        benefitsTitle: "What you get",
         benefits: [
           {
-            title: "Checked and ready to work",
-            text: "We check every worker's ID, right to work and tickets before their first shift.",
+            title: "Workers we've checked",
+            text: "We check every worker's ID and right to work before their first shift, and every ticket your job asks for.",
           },
           {
-            title: "No fees to join",
-            text: "No sign-up, monthly or placement fees: an hourly rate for each worker, shown before you post.",
+            title: "The full price first",
+            text: "An hourly rate for each worker, shown before you post. No joining, monthly or placement fees.",
           },
           {
-            title: "You're in control",
-            text: "Choose who comes, keep your favourites first in line, and block anyone you'd rather not have back.",
+            title: "Your choice of workers",
+            text: "Choose who comes, offer your favourites the work first, and block anyone you'd rather not have back.",
           },
         ],
       }}

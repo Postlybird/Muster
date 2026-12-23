@@ -1,149 +1,194 @@
-import { ArrowRight, Clock } from "lucide-react";
 import type { Metadata } from "next";
+import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import { BrandFeatures } from "@/components/home/brand-features";
+import { CallOuts } from "@/components/home/call-outs";
+import { YouAndShifta } from "@/components/home/you-and-shifta";
 import { IndustryCards } from "@/components/industries/industry-cards";
-import { IndustryIcon } from "@/components/industries/industry-icon";
+import { JsonLd } from "@/components/json-ld";
 import { Container } from "@/components/layout/container";
+import { SectionTitle } from "@/components/layout/section-title";
+import { QuestionList } from "@/components/questions";
 import { Button } from "@/components/ui/button";
 import { brand } from "@/config/brand";
+import { industryPage } from "@/config/industry-pages";
+import { launchWords } from "@/domain/launch";
+import { industryFacts } from "@/lib/structured-data";
 import { getIndustry, listIndustries } from "@/server/industries";
+import { launchNotice } from "@/server/launch";
 
 export async function generateMetadata({
   params,
 }: PageProps<"/industries/[industry]">): Promise<Metadata> {
   const industry = await getIndustry((await params).industry);
   if (!industry) return {};
+  const { title, what, how } = industryPage(industry);
+  const when = await launchNotice();
   return {
-    title: `${industry.name} staff`,
-    description: `${industry.summary} Checked, job-ready staff, booked in minutes. ${brand.tagline}`,
+    title,
+    description: `${what} ${when ? launchWords(when).start : how}`,
   };
 }
 
+/**
+ * An industry's page: who you can book, the jobs they help with, who does
+ * what, and its own questions. Restoration, our speciality, has the most.
+ */
 export default async function IndustryPage({
   params,
 }: PageProps<"/industries/[industry]">) {
   const industry = await getIndustry((await params).industry);
   if (!industry) notFound();
+  const { link, heading, photo, jobs, questions } = industryPage(industry);
+  const bookable = industry.workTypes.filter((type) => type.bookable);
+  const later = industry.workTypes.filter((type) => !type.bookable);
   const others = (await listIndustries()).filter(
     (other) => other.code !== industry.code,
   );
-  const lower = industry.name.toLowerCase();
 
   return (
-    <main className="flex-1">
+    <main className="flex-1 bg-card">
+      <JsonLd data={industryFacts(industry)} />
       <section aria-labelledby="industry-title" className="bg-primary-soft">
-        <Container className="grid items-center gap-10 py-14 sm:py-20 lg:grid-cols-[1fr_auto]">
+        <Container className="grid items-center gap-8 py-10 sm:py-14 lg:grid-cols-[minmax(0,6fr)_minmax(0,5fr)] lg:gap-14 lg:py-16">
           <div className="space-y-6">
-            <p className="flex items-center gap-2 font-semibold text-deep">
-              <IndustryIcon
-                name={industry.icon}
-                className="size-5 text-primary"
-              />
-              <Link
-                href="/industries"
-                className="underline-offset-4 hover:underline"
-              >
-                Industries
-              </Link>
-            </p>
+            <nav aria-label="Breadcrumb">
+              <ol className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium text-deep">
+                {[
+                  { href: "/", label: "Home" },
+                  { href: "/industries", label: "Industries" },
+                ].map((step) => (
+                  <li key={step.href} className="flex items-center gap-2">
+                    <Link
+                      href={step.href}
+                      className="underline underline-offset-4 hover:no-underline"
+                    >
+                      {step.label}
+                    </Link>
+                    <span aria-hidden>/</span>
+                  </li>
+                ))}
+                <li aria-current="page">{link}</li>
+              </ol>
+            </nav>
             <h1
               id="industry-title"
-              className="max-w-4xl text-4xl font-extrabold tracking-tight text-balance text-deep sm:text-5xl lg:text-6xl"
+              className="text-4xl font-extrabold tracking-tight text-balance text-deep sm:text-5xl"
             >
-              {industry.name} staff, sorted.
+              {heading}
             </h1>
-            {industry.description ? (
-              <p className="max-w-2xl text-xl text-muted-foreground">
-                {industry.description}
-              </p>
-            ) : null}
-            <div className="flex flex-col gap-3 sm:flex-row">
-              <Button asChild size="lg">
-                <Link href="/register/business">
-                  Hire {lower} staff
-                  <ArrowRight aria-hidden />
-                </Link>
+            <p className="max-w-xl text-lg text-foreground sm:text-xl">
+              {industry.description || industry.summary}
+            </p>
+            <div className="grid grid-cols-2 gap-3 sm:flex">
+              <Button asChild size="lg" className="h-13 px-8">
+                <Link href="/register/business">Hire staff</Link>
               </Button>
-              <Button asChild size="lg" variant="outline">
-                <Link href="/register/worker">Find {lower} work</Link>
+              <Button asChild size="lg" variant="outline" className="h-13 px-8">
+                <Link href="/register/worker">Find work</Link>
               </Button>
             </div>
           </div>
-          {/* The industry's icon, big, with the logo's orange dot. */}
-          <div
-            aria-hidden
-            className="relative hidden size-72 items-center justify-center rounded-[3rem] bg-card shadow-soft lg:flex"
-          >
-            <IndustryIcon
-              name={industry.icon}
-              className="size-32 text-primary"
+          {photo ? (
+            <Image
+              src={photo.image}
+              alt={photo.alt}
+              sizes="(min-width: 1280px) 520px, (min-width: 1024px) 42vw, 92vw"
+              loading="eager"
+              className="aspect-[4/3] w-full rounded-3xl object-cover"
             />
-            <span className="absolute right-10 bottom-10 size-8 rounded-full bg-highlight" />
-          </div>
+          ) : null}
         </Container>
       </section>
 
-      <section
-        aria-labelledby="work-types-title"
-        className="bg-card py-16 sm:py-20"
-      >
-        <Container className="space-y-8">
-          <div className="max-w-3xl space-y-3">
-            <h2
-              id="work-types-title"
-              className="text-3xl font-extrabold tracking-tight text-deep sm:text-4xl"
-            >
-              Who you can book
-            </h2>
-            <p className="text-lg text-muted-foreground">
+      <section aria-labelledby="work-types-title" className="py-14 sm:py-20">
+        <Container className="grid gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:gap-16">
+          <SectionTitle id="work-types-title" title="Who you can book">
+            <p>
               You choose the tickets and licences each job needs. Only workers
               who hold them can take it, and we check every ticket.
             </p>
-          </div>
-          <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {industry.workTypes.map((workType) => (
-              <li
-                key={workType.name}
-                className="flex flex-col gap-3 rounded-3xl border bg-background p-6"
-              >
-                <h3 className="text-xl font-bold text-foreground">
-                  {workType.name}
-                </h3>
-                {workType.bookable ? null : (
-                  <p className="flex items-start gap-2 text-sm font-medium text-deep">
-                    <Clock
-                      className="mt-0.5 size-4 shrink-0 text-primary"
-                      aria-hidden
-                    />
-                    Coming soon: we&apos;re setting the pay rates, so it
-                    can&apos;t be booked yet. Workers can sign up now.
-                  </p>
-                )}
+          </SectionTitle>
+          <ul className="divide-y self-start border-y">
+            {bookable.map((workType) => (
+              <li key={workType.code} className="space-y-2 py-6">
+                <h3 className="text-xl font-bold text-deep">{workType.name}</h3>
                 {workType.description ? (
-                  <p className="text-muted-foreground">
+                  <p className="text-lg text-muted-foreground">
                     {workType.description}
                   </p>
                 ) : null}
               </li>
             ))}
+            {later.length > 0 ? (
+              <li className="space-y-2 py-6 text-muted-foreground">
+                <h3 className="font-bold text-deep">Coming later</h3>
+                <p>{later.map((workType) => workType.name).join(", ")}</p>
+                <p>
+                  We don&apos;t have the pay rates for this work yet, so it
+                  can&apos;t be booked. Workers can sign up now.
+                </p>
+              </li>
+            ) : null}
           </ul>
         </Container>
       </section>
 
-      <BrandFeatures title={`Built for ${lower} shifts.`} />
+      {jobs ? (
+        <section aria-labelledby="jobs-title" className="pb-14 sm:pb-20">
+          <Container className="space-y-10 sm:space-y-14">
+            <SectionTitle id="jobs-title" title={jobs.heading} />
+            <dl className="grid gap-x-10 gap-y-7 sm:grid-cols-2 xl:grid-cols-4">
+              {jobs.items.map((item) => (
+                <div key={item.title} className="space-y-1.5">
+                  <dt className="flex items-center gap-2.5 text-lg font-bold text-deep">
+                    <span
+                      aria-hidden
+                      className="size-2.5 rounded-full bg-highlight"
+                    />
+                    {item.title}
+                  </dt>
+                  <dd className="text-muted-foreground">{item.text}</dd>
+                </div>
+              ))}
+            </dl>
+            <CallOuts />
+          </Container>
+        </section>
+      ) : null}
+
+      {questions ? (
+        <section aria-labelledby="questions-title" className="pb-14 sm:pb-20">
+          <Container className="grid gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:gap-16">
+            <SectionTitle id="questions-title" title={questions.heading}>
+              <p>
+                <Link
+                  href="/faq"
+                  className="font-semibold text-primary underline underline-offset-4 hover:no-underline"
+                >
+                  See every question
+                </Link>{" "}
+                about hiring through {brand.name}.
+              </p>
+            </SectionTitle>
+            <QuestionList
+              questions={questions.items.map((item, index) => ({
+                id: `question-${index + 1}`,
+                question: item.question,
+                answer: <p>{item.answer}</p>,
+              }))}
+            />
+          </Container>
+        </section>
+      ) : null}
+
+      <YouAndShifta />
 
       {others.length > 0 ? (
-        <section aria-labelledby="others-title" className="py-16 sm:py-20">
+        <section aria-labelledby="others-title" className="py-14 sm:py-20">
           <Container className="space-y-8">
-            <h2
-              id="others-title"
-              className="text-3xl font-extrabold tracking-tight text-deep sm:text-4xl"
-            >
-              Other industries
-            </h2>
+            <SectionTitle id="others-title" title="Other labour we supply" />
             <IndustryCards industries={others} />
           </Container>
         </section>

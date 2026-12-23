@@ -49,8 +49,8 @@ export default async function QuickStartPage() {
           Two quick things
         </h1>
         <p className="text-lg text-muted-foreground">
-          Then you&apos;ll see shifts near you and the pay. You can add your ID
-          and tickets later, in your own time.
+          Then you can see shifts near you as they come up, with the pay. You
+          can add your ID and tickets later, in your own time.
         </p>
       </div>
       <QuickStartForm

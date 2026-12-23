@@ -119,7 +119,7 @@ test("Phase 1 acceptance: 10 workers and 3 businesses onboarded, 20 shifts fille
     first,
     last: `Muster-${tag}`,
     // The last four do restoration work, and add the White Card they hold.
-    industry: index < 6 ? "Cleaning" : "Restoration",
+    industry: index < 6 ? "Cleaning" : "Emergency response and restoration",
     category: index < 6 ? "Commercial cleaner" : "Restoration technician",
     ticket: index < 6 ? null : "White Card",
   }));

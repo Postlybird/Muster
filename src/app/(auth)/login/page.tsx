@@ -17,7 +17,10 @@ import { standardWeekdayPay } from "@/server/pricing";
 import { DemoSignIn } from "./demo-sign-in";
 import { LoginForm } from "./login-form";
 
-export const metadata: Metadata = { title: "Sign in" };
+export const metadata: Metadata = {
+  title: "Sign in",
+  description: `Sign in to ${brand.name} with a code we email you. No password to remember.`,
+};
 
 const copy = {
   worker: {
@@ -112,7 +115,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
 
   return (
     <div className="grid gap-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:items-start lg:gap-20">
-      <div className="mx-auto w-full max-w-md space-y-8">
+      <div className="mx-auto w-full max-w-md space-y-8 lg:mx-0">
         <div className="space-y-3">
           <p className="text-sm font-semibold tracking-wide text-primary uppercase">
             {text.eyebrow}

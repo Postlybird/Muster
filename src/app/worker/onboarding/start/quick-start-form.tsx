@@ -303,7 +303,7 @@ export function QuickStartForm({
                         <span className="flex-1 font-semibold">
                           {industry.name}
                         </span>
-                        <span className="text-sm text-muted-foreground">
+                        <span className="shrink-0 text-sm text-muted-foreground">
                           {count > 0 ? `${count} chosen` : null}
                         </span>
                         <ChevronDown

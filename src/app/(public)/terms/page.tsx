@@ -4,7 +4,10 @@ import Link from "next/link";
 import { LegalPage } from "@/components/layout/legal-page";
 import { brand, legalEntity } from "@/config/brand";
 
-export const metadata: Metadata = { title: "Terms of use" };
+export const metadata: Metadata = {
+  title: "Terms of use",
+  description: `The terms for using the ${brand.name} website and app, for workers and businesses.`,
+};
 
 function Section({
   id,
@@ -17,7 +20,7 @@ function Section({
 }) {
   return (
     <section aria-labelledby={id} className="space-y-3">
-      <h2 id={id} className="scroll-mt-20 text-xl font-semibold">
+      <h2 id={id} className="text-xl font-semibold">
         {title}
       </h2>
       {children}

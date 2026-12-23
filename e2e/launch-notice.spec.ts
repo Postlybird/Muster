@@ -37,9 +37,12 @@ test.describe("before we open for shifts", () => {
     await expect(page.locator("[data-site-banner]")).toContainText(
       "Shifts start in early 2027. Sign up now",
     );
-    await page.getByRole("tab", { name: "For workers" }).click();
-    await page.getByRole("tab", { name: "We check you" }).click();
-    await expect(page.getByText("Before shifts start")).toBeVisible();
+    await page.getByText("How quickly can I get someone?").click();
+    await expect(
+      page.getByText(
+        /^Shifts start in early 2027\. From then, matching workers can apply/,
+      ),
+    ).toBeVisible();
     await expectAccessible(page);
 
     await page.goto("/register/worker");

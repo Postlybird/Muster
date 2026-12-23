@@ -102,7 +102,7 @@ export function WorkTypesForm({
               >
                 <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-4 py-3 font-semibold [&::-webkit-details-marker]:hidden">
                   <span>{group.name}</span>
-                  <span className="flex items-center gap-2 text-sm font-normal text-muted-foreground">
+                  <span className="flex shrink-0 items-center gap-2 text-sm font-normal text-muted-foreground">
                     {count > 0
                       ? `${count} chosen`
                       : `${group.categories.length} work ${group.categories.length === 1 ? "type" : "types"}`}

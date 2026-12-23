@@ -2,95 +2,88 @@ import { expect, test } from "@playwright/test";
 
 import { expectAccessible } from "./helpers";
 
-test("the home page leads with general and skilled labour, and call-outs come later", async ({
+test("the home page says what we do, and leads with emergency response and restoration", async ({
   page,
 }) => {
   await page.goto("/");
-  await expect(
-    page.getByRole("heading", { level: 1, name: "Work, sorted." }),
-  ).toBeVisible();
-  await expect(
-    page
-      .getByText(
-        "Connecting great businesses with great people, one shift at a time.",
-      )
-      .first(),
-  ).toBeVisible();
-  // The pictures of the app carry no labels (owner, 01/11/2026).
-  await expect(page.getByRole("main")).not.toContainText(/example/i);
+  const main = page.getByRole("main");
 
-  // Our core service: general or skilled labour, from the live catalogue.
-  const staff = page.getByRole("region", {
-    name: "General or skilled labour, when you need it",
+  // The first screen: what we are, our speciality, and both ways in.
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "Labour hire in Sydney You get the crew. We do the payroll.",
+  );
+  const hero = page.getByRole("region", { name: /You get the crew/ });
+  await expect(hero).toContainText("emergency response and restoration labour");
+  await expect(hero.getByRole("link", { name: "Hire staff" })).toBeInViewport();
+  await expect(hero.getByRole("link", { name: "Find work" })).toBeInViewport();
+
+  // Our speciality comes first (owner, 23/12/2026), with call-outs for
+  // urgent jobs, then the other work people can book today.
+  const restoration = page.getByRole("region", {
+    name: "Labour for emergency response and restoration",
   });
-  await expect(
-    staff
-      .getByRole("region", { name: "General labour" })
-      .getByRole("listitem")
-      .filter({ hasText: "General labourer" }),
-  ).toBeVisible();
-  await expect(
-    staff
-      .getByRole("region", { name: "General labour" })
-      .getByRole("listitem")
-      .filter({ hasText: "Restoration labourer" }),
-  ).toBeVisible();
-  await expect(
-    staff
-      .getByRole("region", { name: "Skilled labour" })
-      .getByRole("listitem")
-      .filter({ hasText: "Restoration technician" }),
-  ).toBeVisible();
+  for (const damage of [
+    "Water and flood",
+    "Fire and smoke",
+    "Storm damage",
+    "Mould",
+  ])
+    await expect(
+      restoration.getByRole("term").filter({ hasText: damage }),
+    ).toBeVisible();
+  await expect(restoration).toContainText("the worker earns 20% more an hour");
+  const others = page.getByRole("region", {
+    name: "Labour hire for building sites, cleaning and removals",
+  });
+  await expect(others.getByRole("link")).toHaveText([
+    "General labourers",
+    "Commercial and builders cleaners",
+    "Removalist offsiders",
+  ]);
+  const restorationTop = (await restoration.boundingBox())!.y;
+  expect((await others.boundingBox())!.y).toBeGreaterThan(restorationTop);
   // Work still waiting for its pay rates isn't offered here yet.
+  await expect(main).not.toContainText(/forklift|pick-pack|warehouse/i);
+
+  // The workers' pay comes from today's rate cards.
   await expect(
-    staff.getByRole("listitem").filter({ hasText: "Forklift driver" }),
-  ).toHaveCount(0);
+    page.getByRole("region", {
+      name: "Casual work in Sydney, paid every week",
+    }),
+  ).toContainText(/From \$\d+\.\d\d an hour, plus super/);
 
-  // Call-outs are an add-on, further down, with the extra pay.
-  const callouts = page.getByRole("region", {
-    name: "Someone off sick? Send a call-out.",
-  });
-  await expect(callouts.getByRole("listitem")).toHaveCount(4);
-  await expect(callouts).toContainText("20% more an hour");
-  const staffTop = (await staff.boundingBox())!.y;
-  const calloutsTop = (await callouts.boundingBox())!.y;
-  expect(calloutsTop).toBeGreaterThan(staffTop);
-
-  // Each side's steps open with a tap.
-  const steps = page.getByRole("region", {
-    name: "Step by step, from sign-up to pay day",
-  });
-  await expect(
-    steps
-      .getByRole("tablist", { name: "Steps for businesses" })
-      .getByRole("tab"),
-  ).toHaveCount(6);
-  await steps.getByRole("tab", { name: "Post your shift" }).click();
-  await expect(
-    steps.getByRole("heading", { name: "Post your shift" }),
-  ).toBeVisible();
-  await expect(steps).toContainText("You see the full cost");
-
-  await steps.getByRole("tab", { name: "For workers" }).click();
-  await steps.getByRole("tab", { name: "Add your documents" }).click();
-  await expect(steps).toContainText("photo ID with a selfie");
-  await expectAccessible(page);
-  await steps.getByRole("link", { name: "Start your sign-up" }).click();
-  await expect(page).toHaveURL(/\/register\/worker$/);
-
-  // The footer's link for workers opens their side, from another page or
-  // from this one.
-  await page.goto("/#how-it-works-workers");
-  const forWorkers = page.getByRole("tab", { name: "For workers" });
-  const forBusinesses = page.getByRole("tab", { name: "For businesses" });
-  await expect(forWorkers).toHaveAttribute("aria-selected", "true");
-  const footer = page.getByRole("contentinfo");
-  await footer
-    .getByRole("link", { name: "How it works for businesses" })
+  // Nothing we can't promise, and no labels on the pictures.
+  await expect(main).not.toContainText(
+    /example|guarantee|instant|24\/7|in minutes|same.day/i,
+  );
+  await page
+    .getByRole("region", { name: "Questions about labour hire" })
+    .getByText("What does it cost?")
     .click();
-  await expect(forBusinesses).toHaveAttribute("aria-selected", "true");
-  await footer.getByRole("link", { name: "How it works for workers" }).click();
-  await expect(forWorkers).toHaveAttribute("aria-selected", "true");
+  await expect(main).toContainText(
+    "you see the full price for the hours you need, GST included",
+  );
+  await expectAccessible(page);
+});
+
+test("the footer's links open the home page at the right part", async ({
+  page,
+}) => {
+  await page.goto("/faq");
+  const footer = page.getByRole("contentinfo");
+  for (const [link, region] of [
+    ["How it works", "You run the job. We employ the crew."],
+    ["Pay and shifts", "Casual work in Sydney, paid every week"],
+  ] as const) {
+    await footer.getByRole("link", { name: link }).click();
+    await expect(
+      page.getByRole("region", { name: region }).getByRole("heading").first(),
+    ).toBeInViewport();
+  }
+  await footer.getByRole("link", { name: "Call-outs" }).click();
+  await expect(
+    page.getByRole("heading", { name: /Post a call-out/ }),
+  ).toBeInViewport();
 });
 
 test("every page offers sign in, and register as a business or worker", async ({
@@ -130,7 +123,7 @@ test("we're in Sydney for now, with no state-by-state pages", async ({
   page,
 }) => {
   await page.goto("/");
-  await expect(page.getByText(/On-demand staff · Sydney/i)).toBeVisible();
+  await expect(page.getByText("Labour hire in Sydney")).toBeVisible();
   await expect(page.locator("body")).not.toContainText(
     /Melbourne|Brisbane|Perth|Adelaide|Hobart|Darwin|Canberra|Locations/,
   );
@@ -143,14 +136,14 @@ test("each industry has a page with the work, and businesses choose the tickets"
 }) => {
   await page.goto("/");
   await page
-    .getByRole("region", { name: "Industries we cover" })
-    .getByRole("link", { name: "Restoration" })
+    .getByRole("main")
+    .getByRole("link", { name: "More about restoration labour hire" })
     .click();
   await expect(page).toHaveURL(/\/industries\/restoration$/);
   await expect(
     page.getByRole("heading", {
       level: 1,
-      name: "Restoration staff, sorted.",
+      name: "Emergency response and restoration labour hire in Sydney",
     }),
   ).toBeVisible();
   // Businesses choose the tickets each job needs (owner, 16/11/2026), so
@@ -163,25 +156,30 @@ test("each industry has a page with the work, and businesses choose the tickets"
     const workType = page.getByRole("listitem").filter({
       has: page.getByRole("heading", { name }),
     });
+    await expect(workType).toBeVisible();
     await expect(workType).not.toContainText("Needs:");
-    await expect(workType).not.toContainText("Coming soon");
   }
+  await expect(page.getByText("Coming later")).toHaveCount(0);
+  // We supply workers to businesses, and people with an emergency at home
+  // are told who to call.
+  await page.getByText("My own home is damaged. Can you help?").click();
+  await expect(page.getByText(/call the NSW SES on 132\s500/)).toBeVisible();
+  await expectAccessible(page);
 
   // Only the industries we focus on are listed, each with a link to its
-  // page, and work still waiting for its pay rates says so.
+  // page, and work still waiting for its pay rates is kept apart.
   await page.goto("/industries");
   const main = page.getByRole("main");
   await expect(main.getByRole("link", { name: "Hospitality" })).toHaveCount(0);
-  await main.getByRole("link", { name: "Warehousing and logistics" }).click();
-  const forklift = page
-    .getByRole("listitem")
-    .filter({ has: page.getByRole("heading", { name: "Forklift driver" }) });
-  await expect(forklift).toContainText("Coming soon");
+  await main.getByRole("link", { name: "Removalist offsiders" }).click();
+  await expect(
+    page.getByRole("heading", { level: 3, name: "Removalist offsider" }),
+  ).toBeVisible();
   await expect(
     page.getByRole("listitem").filter({
-      has: page.getByRole("heading", { name: "Removalist offsider" }),
+      has: page.getByRole("heading", { name: "Coming later" }),
     }),
-  ).not.toContainText("Coming soon");
+  ).toContainText(/Forklift driver.*can't be booked/);
   await expectAccessible(page);
 
   const archived = await page.goto("/industries/hospitality");
@@ -211,6 +209,58 @@ test("sign-up links to the collection notice", async ({ page }) => {
   await expect(
     page.getByRole("heading", { name: "Collection notice" }),
   ).toBeVisible();
+});
+
+test("search engines can read every public page, and the demo stays unlisted", async ({
+  request,
+}) => {
+  const sitemap = await (await request.get("/sitemap.xml")).text();
+  const paths = [...sitemap.matchAll(/<loc>(.+?)<\/loc>/g)].map(
+    ([, address]) => {
+      // The live site's addresses, wherever this copy is served.
+      expect(address).toMatch(/^https:\/\/www\.shifta\.com\.au\//);
+      return new URL(address!).pathname;
+    },
+  );
+  expect(paths).toContain("/industries/restoration");
+
+  const seen = new Set<string>();
+  for (const path of paths) {
+    const response = await request.get(path);
+    expect(response.status(), path).toBe(200);
+    // As a search engine first gets it, before any scripts run.
+    const html = await response.text();
+    const one = (what: RegExp) => {
+      const found = [...html.matchAll(what)];
+      expect(found, `${path}: ${what}`).toHaveLength(1);
+      return found[0]![1] ?? "";
+    };
+    one(/<h1[\s>]/g);
+    const title = one(/<title>(.+?)<\/title>/g);
+    expect(title, path).toMatch(/Shifta/);
+    const description = one(/<meta name="description" content="(.+?)"/g);
+    // Each page has words of its own, short enough to show in full.
+    expect(description.length, `${path}: ${description}`).toBeLessThan(170);
+    expect(seen, path).not.toContain(title);
+    expect(seen, path).not.toContain(description);
+    seen.add(title).add(description);
+    // Until launch, the demo asks not to be listed (owner, 01/11/2026).
+    expect(one(/<meta name="robots" content="(.+?)"/g), path).toBe(
+      "noindex, nofollow",
+    );
+    for (const [image] of html.matchAll(/<img [^>]+>/g))
+      expect(image, path).toMatch(/ alt="/);
+    for (const [, facts] of html.matchAll(
+      /<script type="application\/ld\+json">(.+?)<\/script>/g,
+    ))
+      expect(() => JSON.parse(facts!), path).not.toThrow();
+  }
+
+  // The company's facts on the home page match its footer.
+  const home = await (await request.get("/")).text();
+  expect(home).toContain('"@type":"Organization"');
+  expect(home).toContain('"iso6523Code":"0151:93704151360"');
+  expect(home).toContain("ABN <!-- -->93 704 151 360");
 });
 
 test("pages can't be framed by other sites, and only we use the camera or location", async ({

@@ -5,13 +5,17 @@ import { Container } from "@/components/layout/container";
 import { PageBand } from "@/components/layout/page-band";
 import { brand } from "@/config/brand";
 
-export const metadata: Metadata = { title: "Contact" };
+export const metadata: Metadata = {
+  title: "Contact Us",
+  description: `Questions about hiring labour in ${brand.area}, or working with us? Email ${brand.supportEmail}.`,
+};
 
 export default function ContactPage() {
   return (
-    <main className="flex-1">
+    <main className="flex-1 bg-card">
       <PageBand title="Contact us">
-        Questions about work, hiring, pay or invoices? We&apos;re here to help.
+        Email us about hiring, shifts, pay or invoices. If you&apos;re hiring,
+        tell us the suburb, the dates and how many workers you need.
       </PageBand>
       <Container className="py-12 sm:py-16">
         <ul className="grid max-w-4xl gap-6 sm:grid-cols-2">

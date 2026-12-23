@@ -1,13 +1,13 @@
 # The store listings
 
-What goes into App Store Connect and the Google Play Console for the phone apps (`docs/apps.md`), for the owner to check before submitting. The screenshots are in `docs/store/screenshots/` (`npm run app:screenshots` takes them again from the demo, without its banner; the people and businesses in them are the demo's made-up ones). Everything here describes only what the app really does.
+What goes into App Store Connect and the Google Play Console for the phone apps (`docs/apps.md`), for the owner to check before submitting. The screenshots are in `docs/store/screenshots/` (`npm run app:screenshots` takes them again from the demo, without its banner; the people and businesses in them are the demo's made-up ones). Take them again before submitting: the saved ones are from 14/11/2026, and one still says "We'll text you if you're booked", which the app no longer does. Everything here describes only what the app really does.
 
 ## The listing
 
 - **Name:** Shifta
 - **Subtitle (Apple, up to 30 characters):** Shifts and staff on demand
-- **Short description (Google, up to 80 characters):** Sydney businesses book checked staff in minutes. Workers pick up shifts.
-- **Promotional text (Apple, up to 170 characters):** Sydney businesses book checked, job-ready staff in minutes. Workers pick up shifts near them and get paid every week.
+- **Short description (Google, up to 80 characters):** Sydney labour hire: book checked workers by the shift, or pick up casual shifts.
+- **Promotional text (Apple, up to 170 characters):** Sydney labour hire, specialising in emergency response and restoration labour. Book checked workers by the shift, or pick up shifts near you and get paid every week.
 - **Category:** Business (both stores).
 - **Keywords (Apple, up to 100 characters):** shifts,casual work,jobs,labour hire,staff,cleaner,labourer,restoration,removalist,Sydney
 - **Support:** https://www.shifta.com.au/contact
@@ -17,24 +17,22 @@ What goes into App Store Connect and the Google Play Console for the phone apps 
 
 **Description:**
 
-> Shifta connects Sydney businesses with checked, job-ready workers, one shift at a time.
+> Shifta is labour hire in Sydney, by the shift. We specialise in emergency response and restoration labour, and supply general labourers, commercial and builders cleaners, and removalist offsiders too. We employ every worker.
 >
 > FOR WORKERS
-> • Sign up in about two minutes, then add your ID, right to work and tickets in your own time.
+> • Sign up, then add your ID, right to work and tickets in your own time.
 > • See shifts near you and the pay, then apply or accept.
 > • Get the address and reminders once you're booked.
 > • Clock in and out on site, and see how your pay adds up.
 > • Get paid every week. We employ you as a casual, so you're covered by the award.
 >
 > FOR BUSINESSES
-> • Post a shift in about a minute, or a call-out when you need someone fast.
+> • Post a shift, or a call-out when it's urgent, and see the full price first.
 > • Choose from the workers who apply, or let the first ones who accept take it.
 > • See who's arrived, approve hours and rate workers.
-> • Get one invoice a week, with a line for each rate.
+> • Get an itemised invoice each week.
 >
-> We check every worker's ID, right to work and tickets before they can take work.
->
-> Work in Sydney for general labourers, commercial and builders cleaners, restoration labourers and technicians, and removalist offsiders.
+> We check every worker's ID and right to work before their first shift, and every ticket a job asks for.
 
 ## Apple: App Privacy
 

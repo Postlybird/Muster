@@ -148,7 +148,7 @@ export async function quickSignUp(
   page: Page,
   {
     suburb = ["Parra", "Parramatta NSW 2150"],
-    industry = "Restoration",
+    industry = "Emergency response and restoration",
     workType = "Restoration technician",
   }: { suburb?: [string, string]; industry?: string; workType?: string } = {},
 ) {
