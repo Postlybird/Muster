@@ -19,11 +19,11 @@ export default async function RegisterWorkerPage() {
       copy={{
         eyebrow: "For workers",
         title: `Find casual work in ${brand.area}`,
-        description: `Restoration, labouring, cleaning and removals shifts${
+        description: `Restoration, labouring, cleaning and removals shifts, paid weekly.${
           payFrom === null
             ? ""
-            : `, from ${formatCents(payFrom)} an hour on weekdays, casual loading included, plus super`
-        }. You're our employee, so no ABN.`,
+            : ` From ${formatCents(payFrom)} an hour on weekdays, casual loading included, plus super.`
+        } You're our employee, so no ABN.`,
         switchText: "Hiring staff?",
         switchLink: {
           href: "/register/business",

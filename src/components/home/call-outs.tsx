@@ -30,9 +30,10 @@ export async function CallOuts() {
               ? `${launchWords(launchWhen).start} From then, at`
               : "At"}{" "}
             any hour, we message qualified workers nearby who take call-outs, by
-            app notification or email, and the first to accept are booked. If it
-            isn&apos;t filled in {settings.callout_alert_minutes} minutes, we
-            tell you and alert our team.
+            app notification or email. The first to accept are booked, or you
+            can choose from the workers who apply. If it isn&apos;t filled in{" "}
+            {settings.callout_alert_minutes} minutes, we tell you and alert our
+            team.
           </p>
           <p className="text-muted-foreground">
             Call-outs cost more, as the worker earns{" "}

@@ -107,7 +107,7 @@ export function ReviewForm({
         </div>
       ) : (
         <p className="text-sm text-muted-foreground">
-          If a worker&apos;s other shifts with us would put this one into
+          If a worker&apos;s booked shifts with us would put this one into
           overtime, you&apos;ll see it on their application, with what it adds,
           before you book them.
         </p>

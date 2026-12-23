@@ -15,8 +15,8 @@ const STEPS: { you: Side; us: Side }[] = [
       text: "The work, the site, the times, the hazards and any tickets it needs.",
     },
     us: {
-      title: "We show you the full price",
-      text: "Before you post, with GST included.",
+      title: "We estimate the cost",
+      text: "You see it before you post, GST included. Your invoice is for the hours approved.",
     },
   },
   {

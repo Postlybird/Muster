@@ -71,7 +71,7 @@ export default async function DeleteBusinessAccountPage() {
           ) : null}
           <li>
             We keep the records the law requires, like jobs, hours and invoices,
-            for 7 years. Only our team can see them.
+            for 7 years.
           </li>
           <li>To book workers with us again later, contact us.</li>
         </ul>

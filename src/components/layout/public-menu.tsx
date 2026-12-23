@@ -52,7 +52,7 @@ export function PublicMenu({ links }: { links: MenuLink[] }) {
         className="w-full gap-0 overflow-y-auto sm:max-w-sm"
       >
         <div className="flex h-18 shrink-0 items-center border-b px-4">
-          <BrandMark size="lg" />
+          <BrandMark size="lg" onClick={close} />
         </div>
         <SheetTitle className="sr-only">Menu</SheetTitle>
         <SheetDescription className="sr-only">

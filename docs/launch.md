@@ -103,7 +103,7 @@ The workflows also refuse to run from any branch but `main`.
     - each allowance, a short rest top-up and a late cancellation.
 
     I send you its payroll file, its invoices and each worker's pay. You load the file into the provider's trial and check each worker's pay there against Shifta's, to the cent: hours, each rate, allowances, super and the total. Work out a few workers' pay by hand from the pay guides as well (or ask your accountant), so it's checked against the awards and not only against Shifta. Then practise fixing an underpayment in the trial (below) and look at the payslip and the super. Don't open for shifts until every worker matches; if one doesn't, send me the worker and both amounts.
-11. **The pilot** (owner, 16/12/2026), once icare's cover is in place and the example payroll matches: open NSW in Admin → Licences, but leave the launch notice on, so people who sign up meanwhile still wait for us and nobody is promised a quick check. Then follow "The first four weeks" below.
+11. **The pilot** (owner, 16/12/2026), once icare's cover is in place, the example payroll matches and you've settled which restoration work we take (section 6 of `docs/launch-questions.md`): open NSW in Admin → Licences, but leave the launch notice on, so people who sign up meanwhile still wait for us and nobody is promised a quick check. Then follow "The first four weeks" below.
 12. **Opening for everyone**, after the pilot: in Admin → Settings, switch off the launch notice, then press "Email everyone that we're open". It tells each worker and business user once, 80 a press; on Resend's free plan (100 emails a day), press again the next day for the rest. Check the businesses and workers who've been waiting, as usual.
 
 ### Being found on Google
@@ -136,7 +136,7 @@ The first four weekly pay runs are a pilot (owner, 16/12/2026, after ChatGPT's r
 - **Every hours decision confirmed:** when you settle a query in Queues, both sides are told by message. Ring or message the worker and the business as well, to check each heard the outcome, even when Queues says they were told, and keep a simple list: the date, the worker, the business, the outcome and who you spoke to. If a message couldn't be saved, Queues says who.
 - **Late cancellations rung through:** ask the pilot businesses to ring the worker before they press Cancel within about 3 hours of the start, as the worker may already be on their way. The worker's mobile is on the job's page only while they're booked, so it's gone once the booking is cancelled (the Cancel box says so). If they've already cancelled, they ring you, and you ring the worker.
 - **Hours left alone during a pay run:** don't settle or correct hours while a pay run is being issued. If it happens, reload Admin → Pay runs and check that worker's lines again before issuing.
-- **Every call-out watched:** ask the pilot businesses to tell you when they post one. Follow it on Admin → Shift board (marked Urgent) until someone's booked, and check how many workers it reached. If nobody takes it, you're emailed after the "Call-out not taken after" time: ring the business.
+- **Every call-out watched:** ask the pilot businesses to tell you when they post one. Follow it on Admin → Shift board (marked Urgent) until someone's booked, and check how many workers it reached. If it isn't filled, you're emailed after the "Call-out not taken after" time: ring the business. If they chose to pick from applicants, someone may already have applied, so ask them to look at the job.
 - **Every invoice confirmed:** after each run, check its page on Admin → Pay runs says Done, then confirm with each business that the invoice arrived, and that it's paid by its due date.
 - **Payment records kept:** from the first pay run, keep every payroll file, the provider's pay reports and payslips, and the bank records of what was paid, for 7 years.
 - **Anything wrong:** tell me before the next pay run. A worker paid too little is put right as below.
@@ -171,6 +171,37 @@ Paid hours are locked in Shifta, and an invoice that's gone out never changes. S
 4. **Keep the record:** the payslip shows the amount. Note the cause and the shifts in the provider, and on the matter in Admin → Queues if it came from one.
 5. **Fix the cause:** for a rate card or setting, tell me and I'll check it; for a mistake in the app, I'll fix it with a test.
 6. **If the business should have paid more too** (say, hours approved short), it's your call: absorb it, or agree it with the business and charge it on a separate invoice. Shifta can't add to an invoice that's gone out; its credit notes only lower what's owed.
+
+## Pausing a kind of work
+
+If the insurer or SafeWork NSW says to stop a kind of work, say all restoration work (23/12/2026, after Codex's review of the home page):
+
+1. **Stop new jobs:** in Admin → Catalogues → Work categories, open the work type, switch off "Active" near the bottom and press "Save changes". The list then shows it as Hidden. For restoration, do Restoration labourer and Restoration technician. Nobody can post them, the website's menu and the home page's sections stop offering restoration, and its own page says we're not taking bookings for it. Call-outs stay on the home page, as they aren't only for restoration.
+   - **Some words stay:** the link at the bottom of every page and restoration's card on the industry pages (both lead to the page that says so), the sign-up pages, the picture on the sign-in page, the Industries page's description on Google, the cleaning page's answer about a flood or fire, the app stores' listing, and the picture that shows when someone shares a link. Ask me to change them. For any other kind of work, ask me to change the website too: only restoration's words follow the switch.
+   - **Strip-outs have no switch of their own.** They're part of Restoration labourer, with pack-outs and moving equipment, so switching it off stops them all. To stop only strip-outs, leave it on, agree that with each business that books it, and ask me to take strip-outs off the website.
+2. **Look after what's already posted:** jobs already up stay open to workers, and bookings stand. Find them in Admin → Shift board: choose "30 days", press "Show shifts" and look down the Work column. A business's name opens its page, with its people's mobiles and each site's contact. Ring each one and ask it to cancel anything that shouldn't go ahead, shifts more than 30 days away included, as the board doesn't show those.
+   - **If a shift starts within 12 hours,** the Cancel box tells them each booking is charged 3 hours. Say you'll take it off, and issue a credit note once the invoice is out (Admin → Invoices → the invoice → Credit notes) for the cancellation's amount plus 10% GST, as the invoice's lines are before GST. The worker is still paid.
+   - **Can't reach one?** Put the business on hold on its page: nobody else can be booked on its shifts until you take it off hold. Bookings already made stand, so ring those workers yourself. Admin shows how many are booked but not who, so open Supabase → the live project → SQL Editor, paste this and press Run. It only reads, and lists everyone booked on work you've switched off, with their mobiles:
+
+     ```sql
+     select to_char(s.starts_at at time zone 'Australia/Sydney', 'DD/MM/YYYY HH24:MI') as starts,
+       c.name as work, coalesce(b.trading_name, b.legal_name) as business,
+       concat_ws(' ', coalesce(w.preferred_name, w.legal_first_name), w.legal_last_name) as worker,
+       p.phone as mobile
+     from assignments a
+     join shifts s on s.id = a.shift_id
+     join jobs j on j.id = s.job_id
+     join categories c on c.id = j.category_id
+     join businesses b on b.id = j.business_id
+     join workers w on w.id = a.worker_id
+     join profiles p on p.id = w.profile_id
+     where a.status = 'confirmed' and s.ends_at > now() and not c.active
+     order by s.starts_at;
+     ```
+
+   - **If Queues then asks about a possible no-show** for someone you told not to go, don't choose "They didn't come": it goes on their record. Tell me instead.
+3. **Only for a long pause,** switch off the industry too, the same way (Admin → Catalogues → Industries). That alone doesn't stop the work. Its page then says "not found", and Google drops it, so for a short pause leave the industry on.
+4. **To start again,** switch them back on the same way: restoration is first again straight away. Workers who saved their Work types page while it was off, or signed up then, need to add it. If you'd raised someone above level 1, set that again (Admin → Workers → the worker → Work types and levels).
 
 ## Releasing after that
 

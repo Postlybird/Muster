@@ -35,7 +35,8 @@ insert into public.sites (id, business_id, name, address_line1, suburb, state, p
 
 -- J1: open, starts in 3 hours. J2: starts in 3 days. J3: starts in 3 hours,
 -- with an applicant. J4: a call-out posted 30 minutes ago that nobody has
--- taken. J5: a call-out posted 5 minutes ago.
+-- taken. J5: a call-out posted 5 minutes ago. J6: as J4, but the business
+-- picks, and someone has applied.
 insert into public.jobs (id, business_id, site_id, category_id, status, posted_at, no_known_hazards,
   fill_mode, type) values
   ('f1111111-0000-0000-0000-000000000001', 'b1111111-0000-0000-0000-000000000001',
@@ -52,7 +53,10 @@ insert into public.jobs (id, business_id, site_id, category_id, status, posted_a
    now() - interval '30 minutes', true, 'auto', 'urgent'),
   ('f5555555-0000-0000-0000-000000000005', 'b1111111-0000-0000-0000-000000000001',
    'd1111111-0000-0000-0000-000000000001', 'e1111111-0000-0000-0000-000000000001', 'posted',
-   now() - interval '5 minutes', true, 'auto', 'urgent');
+   now() - interval '5 minutes', true, 'auto', 'urgent'),
+  ('f6666666-0000-0000-0000-000000000006', 'b1111111-0000-0000-0000-000000000001',
+   'd1111111-0000-0000-0000-000000000001', 'e1111111-0000-0000-0000-000000000001', 'posted',
+   now() - interval '30 minutes', true, 'pick', 'urgent');
 insert into public.shifts (id, job_id, starts_at, ends_at, headcount) values
   ('a1111111-0000-0000-0000-000000000001', 'f1111111-0000-0000-0000-000000000001',
    now() + interval '3 hours', now() + interval '7 hours', 1),
@@ -63,9 +67,12 @@ insert into public.shifts (id, job_id, starts_at, ends_at, headcount) values
   ('a4444444-0000-0000-0000-000000000004', 'f4444444-0000-0000-0000-000000000004',
    now() + interval '2 hours', now() + interval '6 hours', 1),
   ('a5555555-0000-0000-0000-000000000005', 'f5555555-0000-0000-0000-000000000005',
+   now() + interval '2 hours', now() + interval '6 hours', 1),
+  ('a6666666-0000-0000-0000-000000000006', 'f6666666-0000-0000-0000-000000000006',
    now() + interval '2 hours', now() + interval '6 hours', 1);
 insert into public.applications (shift_id, worker_id)
-values ('a3333333-0000-0000-0000-000000000003', :'worker_a');
+values ('a3333333-0000-0000-0000-000000000003', :'worker_a'),
+       ('a6666666-0000-0000-0000-000000000006', :'worker_a');
 insert into public.shift_matches (shift_id, worker_id, eligible, visible_from, notified_at)
 values ('a4444444-0000-0000-0000-000000000004', :'worker_a', true, now() - interval '30 minutes',
         now() - interval '29 minutes');
@@ -129,9 +136,10 @@ select throws_ok(
 -- The scheduled job
 reset role;
 select results_eq(
-  $$ select job_id, waited_minutes >= 30, reach from public.flag_unfilled_callouts() $$,
-  $$ values ('f4444444-0000-0000-0000-000000000004'::uuid, true, 1) $$,
-  'a call-out nobody has taken after 20 minutes is flagged, with how many it reached'
+  $$ select job_id, waited_minutes >= 30, reach from public.flag_unfilled_callouts() order by job_id $$,
+  $$ values ('f4444444-0000-0000-0000-000000000004'::uuid, true, 1),
+            ('f6666666-0000-0000-0000-000000000006'::uuid, true, 0) $$,
+  'a call-out not filled after 20 minutes is flagged, first in or picking, with how many it reached'
 );
 select is_empty(
   $$ select * from public.flag_unfilled_callouts() $$,

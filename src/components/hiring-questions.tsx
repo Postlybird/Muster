@@ -17,11 +17,11 @@ export const hiringQuestions = ({
     answer: (
       <p>
         An hourly rate for each worker, which covers their pay and super, the
-        costs of employing them, and our fee. Before you post, you see the full
-        price for the hours you need, GST included. Your invoice is for the
-        hours worked, at least four a shift, plus any award allowances.
-        Weekends, public holidays, nights, overtime and call-outs cost more.
-        There are no sign-up, monthly or placement fees.
+        costs of employing them, and our fee. Before you post, you see the
+        estimated cost of the hours you need, GST included. Your invoice is for
+        the hours approved, at least four a shift for each worker, plus any
+        award allowances. Overtime, nights, weekends, public holidays and
+        call-outs cost more. There are no sign-up, monthly or placement fees.
       </p>
     ),
   },
@@ -35,9 +35,10 @@ export const hiringQuestions = ({
           : "Matching"}{" "}
         workers can apply as soon as you post the job. If it&apos;s urgent, post
         a call-out: at any hour, we message qualified workers nearby who take
-        call-outs, and the first to accept are booked. We can&apos;t promise to
-        fill every shift. New here? We check every business before its first job
-        goes live, so sign up before you need us.
+        call-outs. The first to accept are booked, or you can choose from the
+        workers who apply. We can&apos;t promise to fill every shift. New here?
+        We check every business before its first job goes live, so sign up
+        before you need us.
       </p>
     ),
   },

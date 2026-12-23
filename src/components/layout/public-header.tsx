@@ -1,14 +1,15 @@
 import Link from "next/link";
 
 import { Button } from "@/components/ui/button";
+import { leadsWithRestoration } from "@/server/industries";
 
 import { BrandMark } from "./brand-mark";
 import { Container } from "./container";
 import { PublicMenu } from "./public-menu";
 
-/** Restoration, our speciality, comes first (owner, 23/12/2026). */
-const links = [
-  { href: "/industries/restoration", label: "Restoration" },
+/** Our speciality comes first (owner, 23/12/2026) while people can book it. */
+const RESTORATION = { href: "/industries/restoration", label: "Restoration" };
+const PAGES = [
   { href: "/industries", label: "Industries" },
   { href: "/#how-it-works", label: "How it works" },
   { href: "/#workers", label: "For workers" },
@@ -21,7 +22,10 @@ const links = [
  * phones and tablets they're in the menu, with signing in and registering
  * (owner, 01/11/2026).
  */
-export function PublicHeader() {
+export async function PublicHeader() {
+  const links = (await leadsWithRestoration())
+    ? [RESTORATION, ...PAGES]
+    : PAGES;
   return (
     <header
       data-site-header

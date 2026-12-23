@@ -13,7 +13,7 @@ const ORGANISATION = { "@id": url("/#organization") };
 const AREA = { "@type": "City", name: brand.area };
 
 /** The home page: the site's name in search results, and the company. */
-export function siteFacts() {
+export function siteFacts({ restoration }: { restoration: boolean }) {
   return [
     {
       "@context": "https://schema.org",
@@ -33,7 +33,8 @@ export function siteFacts() {
       legalName: brand.legalName,
       url: url("/"),
       logo: url("/icons/icon-512.png"),
-      description: brand.description,
+      // It names restoration, so it's left out while the home page is without it.
+      ...(restoration && { description: brand.description }),
       email: brand.supportEmail,
       // 0151 is the international code for an ABN.
       iso6523Code: `0151:${brand.abn.replaceAll(" ", "")}`,

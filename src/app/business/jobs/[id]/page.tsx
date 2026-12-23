@@ -198,7 +198,9 @@ export default async function JobPage({
           <p className="text-sm">
             {stillOpen.length === 0
               ? details.shifts.some((shift) => shift.status === "open")
-                ? "It's past the start time, and no one took it."
+                ? details.shifts.length > 1
+                  ? "A shift started before it was filled. Anyone booked is under Booked."
+                  : "It's past the start time, and it wasn't filled."
                 : "Filled. Who's coming is under Booked."
               : job.callout_alerted_at
                 ? "It isn't filled yet, so our team is looking for someone too."
@@ -316,8 +318,9 @@ export default async function JobPage({
           </h2>
           <p className="text-sm">
             {formatCents(job.estimate_cents + (job.estimate_gst_cents ?? 0))}{" "}
-            including GST, when posted. We invoice weekly for the hours actually
-            worked.
+            including GST, when posted. We invoice weekly for the hours
+            approved, or the shift&apos;s minimum hours if that&apos;s more,
+            with any overtime and allowances.
             {job.callout_started_at
               ? ` Since it became a call-out, the open shifts cost ${settings?.urgent_loading_pct.bill ?? 20}% more per hour.`
               : ""}

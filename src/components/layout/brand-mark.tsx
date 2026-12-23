@@ -29,6 +29,7 @@ export function BrandMark({
   tone = "brand",
   size = "md",
   className,
+  onClick,
 }: {
   href?: string;
   /** "light" for the logo on a dark background. */
@@ -36,10 +37,12 @@ export function BrandMark({
   /** "lg" for the website's header and footer. */
   size?: "md" | "lg";
   className?: string;
+  onClick?: () => void;
 }) {
   return (
     <Link
       href={href}
+      onClick={onClick}
       className={cn(
         "flex shrink-0 items-center",
         tone === "light" ? "text-deep-foreground" : "text-deep",

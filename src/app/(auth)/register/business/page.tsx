@@ -16,8 +16,7 @@ export default function RegisterBusinessPage() {
       copy={{
         eyebrow: "For businesses",
         title: "Create your business account",
-        description:
-          "It's free to join. Set up your first shift while we check your business, and we'll email you when you can post it.",
+        description: `Book checked workers in ${brand.area} for restoration, building sites, cleaning and removals. It's free to join, and you can set up your first shift while we check your business.`,
         switchText: "Looking for work?",
         switchLink: { href: "/register/worker", label: "Sign up as a worker" },
         benefitsTitle: "What you get",
@@ -27,8 +26,8 @@ export default function RegisterBusinessPage() {
             text: "We check every worker's ID and right to work before their first shift, and every ticket your job asks for.",
           },
           {
-            title: "The full price first",
-            text: "An hourly rate for each worker, shown before you post. No joining, monthly or placement fees.",
+            title: "A cost estimate first",
+            text: "See your estimated cost, GST included, before you post. No joining, monthly or placement fees.",
           },
           {
             title: "Your choice of workers",

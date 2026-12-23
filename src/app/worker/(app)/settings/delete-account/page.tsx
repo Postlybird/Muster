@@ -41,7 +41,9 @@ export default async function DeleteWorkerAccountPage() {
           <li>You&apos;re still paid for any hours you&apos;ve worked.</li>
           <li>
             We keep the records the law requires, like your shifts, hours and
-            pay, for 7 years. Only our team can see them.
+            pay, for 7 years. Businesses you worked for can still see their own
+            records of you, like your name, mobile number and the hours you
+            worked for them.
           </li>
           <li>To work with us again later, contact us.</li>
         </ul>

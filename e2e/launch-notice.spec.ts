@@ -37,6 +37,13 @@ test.describe("before we open for shifts", () => {
     await expect(page.locator("[data-site-banner]")).toContainText(
       "Shifts start in early 2027. Sign up now",
     );
+    const callouts = page.locator("#call-outs");
+    await expect(callouts).toContainText(
+      "Shifts start in early 2027. From then, at any hour, we message",
+    );
+    await expect(callouts).toContainText(
+      "you can choose from the workers who apply",
+    );
     await page.getByText("How quickly can I get someone?").click();
     await expect(
       page.getByText(

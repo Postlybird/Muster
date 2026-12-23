@@ -47,7 +47,9 @@ export default function DeleteAccountInfoPage() {
           </li>
           <li>
             We keep the records the law requires, like shifts, hours, pay and
-            invoices, for 7 years. Only our team can see them.
+            invoices, for 7 years. Businesses you worked for can still see their
+            own records of you, like your name, mobile number and the hours you
+            worked for them.
           </li>
           <li>
             If you&apos;re the only owner of a business account, the business
@@ -64,8 +66,8 @@ export default function DeleteAccountInfoPage() {
         >
           {brand.supportEmail}
         </a>{" "}
-        from the address on your account, and we&apos;ll delete it for you. More
-        about what we keep is in our{" "}
+        from the address on your account, and we&apos;ll help you delete it.
+        More about what we keep is in our{" "}
         <Link href="/privacy" className="text-primary underline">
           privacy policy
         </Link>

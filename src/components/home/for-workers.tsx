@@ -18,7 +18,13 @@ const POINTS = [
 ];
 
 /** The workers' side of the page: what it's like, and what it pays. */
-export function ForWorkers({ fromCents }: { fromCents: number | null }) {
+export function ForWorkers({
+  fromCents,
+  restoration,
+}: {
+  fromCents: number | null;
+  restoration: boolean;
+}) {
   return (
     <section
       id="workers"
@@ -32,7 +38,10 @@ export function ForWorkers({ fromCents }: { fromCents: number | null }) {
             label="Looking for work?"
             title={`Casual work in ${brand.area}, paid every week`}
           >
-            <p>Restoration, labouring, cleaning and removals, by the shift.</p>
+            <p>
+              {restoration ? "Restoration, labouring" : "Labouring"}, cleaning
+              and removals, by the shift.
+            </p>
           </SectionTitle>
           {fromCents === null ? null : (
             <p className="text-muted-foreground">
@@ -69,7 +78,7 @@ export function ForWorkers({ fromCents }: { fromCents: number | null }) {
           src={photo}
           alt="A smiling worker in a hi-vis vest and gloves tipping a hard hat"
           sizes="(min-width: 1280px) 560px, (min-width: 768px) 45vw, 92vw"
-          className="order-first aspect-square w-full rounded-3xl object-cover md:order-none"
+          className="aspect-square w-full rounded-3xl object-cover"
         />
       </Container>
     </section>

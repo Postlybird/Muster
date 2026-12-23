@@ -40,7 +40,7 @@ export async function RegisterPage({
           <h1 className="text-4xl font-extrabold tracking-tight text-balance text-deep sm:text-5xl">
             {copy.title}
           </h1>
-          <p className="text-lg text-muted-foreground">{copy.description}</p>
+          <p className="text-muted-foreground sm:text-lg">{copy.description}</p>
         </div>
 
         <LaunchNote kind="signUp" />

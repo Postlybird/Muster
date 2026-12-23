@@ -89,6 +89,22 @@ export async function getIndustry(
 }
 
 /**
+ * Whether the website leads with restoration, our speciality: while people
+ * can book it. A list that couldn't be read doesn't count, so a passing
+ * fault never takes it off the site.
+ */
+export async function leadsWithRestoration(): Promise<boolean> {
+  const industries = await listIndustries();
+  return (
+    industries.length === 0 ||
+    industries.some(
+      ({ code, workTypes }) =>
+        code === "restoration" && workTypes.some(({ bookable }) => bookable),
+    )
+  );
+}
+
+/**
  * Today's lowest weekday pay for the work people can book, in cents ("from
  * $34.09 an hour"). Null when no rate card is in effect.
  */

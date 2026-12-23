@@ -353,7 +353,7 @@ test("a call-out that starts unfilled says workers can't take it now (Codex targ
   await expect(
     page
       .getByRole("region", { name: "Call-out" })
-      .getByText("It's past the start time, and no one took it."),
+      .getByText("It's past the start time, and it wasn't filled."),
   ).toBeVisible();
 });
 

@@ -294,7 +294,7 @@ export const SETTINGS = {
   }),
   callout_alert_minutes: define({
     label: "Call-out not taken after",
-    help: "If nobody has accepted a call-out after this many minutes, we tell the business and our team.",
+    help: "If a call-out still needs someone after this many minutes, we tell the business and our team.",
     group: "on_the_day",
     schema: z.number().int().min(5).max(240),
     defaultValue: 20,

@@ -208,6 +208,12 @@ export default async function ReviewStepPage({
                   : `${details.shifts.length} shifts`}{" "}
                 ({formatHours(estimate.totals.paidMinutes)} in all).
               </p>
+              <p className="text-sm text-muted-foreground">
+                We invoice weekly for the hours approved, at least{" "}
+                {estimate.quotes[0]!.rules.minEngagementMinutes / 60} hours a
+                shift for each worker, with any overtime and allowances they
+                earn.
+              </p>
               <details className="rounded-md border bg-card">
                 <summary className="flex min-h-11 cursor-pointer items-center px-3 text-sm font-medium text-primary underline-offset-4 hover:underline">
                   How we worked this out
@@ -281,10 +287,12 @@ export default async function ReviewStepPage({
                     </TableFooter>
                   </Table>
                   <p className="text-sm text-muted-foreground">
-                    Weekend, public holiday, night and overtime rates are
-                    included, as are allowances the award pays on every shift.
-                    We invoice weekly for the hours actually worked, with any
-                    allowances they earn.
+                    Any weekend, public holiday, night and overtime rates these
+                    hours reach are included, as are allowances the award pays
+                    on every shift.
+                    {details.shifts.length > 1
+                      ? ` Each shift is priced on its own, so if one worker does several and goes past ${settings.weekly_overtime_after_hours} ordinary hours in a week, the overtime is extra.`
+                      : ""}
                   </p>
                 </div>
               </details>

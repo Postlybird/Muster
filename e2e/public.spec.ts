@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { expectAccessible } from "./helpers";
+import { expectAccessible, pageLoaded } from "./helpers";
 
 test("the home page says what we do, and leads with emergency response and restoration", async ({
   page,
@@ -14,8 +14,12 @@ test("the home page says what we do, and leads with emergency response and resto
   );
   const hero = page.getByRole("region", { name: /You get the crew/ });
   await expect(hero).toContainText("emergency response and restoration labour");
-  await expect(hero.getByRole("link", { name: "Hire staff" })).toBeInViewport();
-  await expect(hero.getByRole("link", { name: "Find work" })).toBeInViewport();
+  const hire = hero.getByRole("link", { name: "Hire staff" });
+  await expect(hire).toBeInViewport();
+  await expect(hire).toHaveAttribute("href", "/register/business");
+  const find = hero.getByRole("link", { name: "Find work" });
+  await expect(find).toBeInViewport();
+  await expect(find).toHaveAttribute("href", "/register/worker");
 
   // Our speciality comes first (owner, 23/12/2026), with call-outs for
   // urgent jobs, then the other work people can book today.
@@ -61,9 +65,116 @@ test("the home page says what we do, and leads with emergency response and resto
     .getByText("What does it cost?")
     .click();
   await expect(main).toContainText(
-    "you see the full price for the hours you need, GST included",
+    "you see the estimated cost of the hours you need, GST included",
   );
   await expectAccessible(page);
+});
+
+test("no page promises a fixed price, or that the first to accept is the only way a call-out is filled (Codex, 78 and 79)", async ({
+  page,
+  request,
+}) => {
+  const sitemap = await (await request.get("/sitemap.xml")).text();
+  const said = { estimate: new Set<string>(), callouts: new Set<string>() };
+  for (const [, address] of sitemap.matchAll(/<loc>(.+?)<\/loc>/g)) {
+    const path = new URL(address!).pathname;
+    await page.goto(path);
+    await pageLoaded(page);
+    // Folded answers count too: allTextContents() reads them closed.
+    const texts = await page
+      .locator("main :is(p, li, dt, dd, h2, h3, summary)")
+      .allTextContents();
+    for (const words of texts) {
+      // What's shown before posting is an estimate: the invoice is for the
+      // hours approved, with any overtime and allowances.
+      expect(words, path).not.toMatch(
+        /\b(full|fixed|exact|final) (price|cost)\b/i,
+      );
+      if (/\bestimate/i.test(words)) said.estimate.add(path);
+      // Our legal pages change only with the owner's OK.
+      if (path === "/privacy") continue;
+      if (/call-?out/i.test(words) && /first\b[^.]*\baccept/i.test(words)) {
+        expect(words, path).toMatch(/\b(choose|pick)\b/i);
+        said.callouts.add(path);
+      }
+    }
+  }
+  // So it can't pass by finding nothing.
+  expect([...said.estimate]).toEqual(
+    expect.arrayContaining(["/", "/faq", "/register/business"]),
+  );
+  expect([...said.callouts]).toEqual(
+    expect.arrayContaining(["/", "/industries/restoration", "/faq"]),
+  );
+});
+
+test("both ways in, and a word for workers, show without scrolling, and nothing scrolls sideways, on phones from 320 × 568 up", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "It sets its own widths");
+  // The smallest phone's whole screen, then what's left under the browser's
+  // bars on others.
+  for (const [width, height] of [
+    [320, 568],
+    [360, 560],
+    [375, 553],
+    [390, 664],
+    [430, 740],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    for (const [path, firstScreen] of [
+      ["/", ["Hire staff", "Find work", "No ABN needed."]],
+      ["/industries/restoration", ["Hire staff", "Find work"]],
+      ["/faq", []],
+    ] as const) {
+      await page.goto(path);
+      const at = `${path} at ${width} × ${height}`;
+      for (const words of firstScreen)
+        await expect(
+          page.getByRole("main").getByText(words).first(),
+          `${words} on ${at}`,
+        ).toBeInViewport({ ratio: 1 });
+      expect(
+        await page.evaluate(
+          () =>
+            document.documentElement.scrollWidth -
+            document.documentElement.clientWidth,
+        ),
+        at,
+      ).toBe(0);
+    }
+  }
+});
+
+test("the phone menu leaves the page where it is, and opens the right part of it", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "Computers have the links across the top");
+  await page.goto("/");
+  await page.evaluate(() => window.scrollTo(0, 1500));
+  const menu = page.getByRole("button", { name: "Menu" });
+  await menu.click();
+  const dialog = page.getByRole("dialog", { name: "Menu" });
+  await dialog.getByRole("button", { name: "Close menu" }).click();
+  await expect(menu).toBeFocused();
+  expect(await page.evaluate(() => Math.round(window.scrollY))).toBe(1500);
+
+  // The logo closes it too, like its other links.
+  await menu.click();
+  await dialog.getByRole("link", { name: "Shifta", exact: true }).click();
+  await expect(dialog).toBeHidden();
+
+  await menu.click();
+  await dialog.getByRole("link", { name: "For workers" }).click();
+  const workers = page.getByRole("region", {
+    name: "Casual work in Sydney, paid every week",
+  });
+  await expect(workers.getByRole("heading").first()).toBeInViewport({
+    ratio: 1,
+  });
+  await expect(workers.getByText(/^From \$/)).toBeInViewport({ ratio: 1 });
 });
 
 test("the footer's links open the home page at the right part", async ({

@@ -98,8 +98,8 @@ export function IndustryForm({ values }: { values: IndustryFormValues }) {
         <Label htmlFor="active" className="flex-col items-start gap-1">
           <span>Active</span>
           <span className="text-sm font-normal text-muted-foreground">
-            Turn off to take it off the website. Its work types stay as they
-            are.
+            Turn off to take it off the website. Its work can still be booked:
+            to stop that, switch off its work types too.
           </span>
         </Label>
         <Switch id="active" name="active" defaultChecked={values.active} />

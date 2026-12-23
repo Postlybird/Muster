@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { hiringQuestions } from "@/components/hiring-questions";
+import { CallOuts } from "@/components/home/call-outs";
 import { ForWorkers } from "@/components/home/for-workers";
 import { HomeHero } from "@/components/home/home-hero";
 import { Restoration } from "@/components/home/restoration";
@@ -14,7 +15,9 @@ import { QuestionList, type Question } from "@/components/questions";
 import { brand } from "@/config/brand";
 import { launchWords } from "@/domain/launch";
 import { siteFacts } from "@/lib/structured-data";
+import { cn } from "@/lib/utils";
 import {
+  leadsWithRestoration,
   listIndustries,
   lowestWeekdayPay,
   type PublicIndustry,
@@ -70,12 +73,15 @@ const questions = ({
 ];
 
 export async function generateMetadata(): Promise<Metadata> {
-  const when = await launchNotice();
+  const [when, restoration] = await Promise.all([
+    launchNotice(),
+    leadsWithRestoration(),
+  ]);
   return {
     title: {
-      absolute: `Labour Hire ${brand.area} | Emergency Response & Restoration | ${brand.name}`,
+      absolute: `Labour Hire ${brand.area} | ${restoration ? "Emergency Response & Restoration | " : ""}${brand.name}`,
     },
-    description: `${brand.area} labour hire specialising in emergency response and restoration, plus labourers, cleaners and removalist offsiders. ${when ? launchWords(when).start : "We employ them all."}`,
+    description: `${brand.area} labour hire${restoration ? " specialising in emergency response and restoration, plus" : ":"} labourers, cleaners and removalist offsiders. ${when ? launchWords(when).start : "We employ them all."}`,
   };
 }
 
@@ -88,21 +94,29 @@ const otherLabour = (industries: PublicIndustry[]) =>
   );
 
 export default async function HomePage() {
-  const [industries, settings, launchWhen, payFrom] = await Promise.all([
-    listIndustries(),
-    getAllSettings(),
-    launchNotice(),
-    lowestWeekdayPay(),
-  ]);
+  const [industries, settings, launchWhen, payFrom, restoration] =
+    await Promise.all([
+      listIndustries(),
+      getAllSettings(),
+      launchNotice(),
+      lowestWeekdayPay(),
+      leadsWithRestoration(),
+    ]);
   const others = otherLabour(industries);
 
   return (
     <main className="flex-1 bg-card">
-      <JsonLd data={siteFacts()} />
-      <HomeHero />
-      <Restoration />
+      <JsonLd data={siteFacts({ restoration })} />
+      <HomeHero restoration={restoration} />
+      {restoration ? <Restoration /> : null}
       {others.length > 0 ? (
-        <section aria-labelledby="labour-title" className="pb-14 sm:pb-20">
+        <section
+          aria-labelledby="labour-title"
+          className={cn(
+            "pb-14 sm:pb-20",
+            !restoration && "border-t pt-14 sm:pt-20",
+          )}
+        >
           <Container className="space-y-8 sm:space-y-10">
             <SectionTitle
               id="labour-title"
@@ -111,11 +125,13 @@ export default async function HomePage() {
               <p>One worker or a whole crew, for a day or a run of shifts.</p>
             </SectionTitle>
             <IndustryCards industries={others} />
+            {/* They sit with restoration while it leads. */}
+            {restoration ? null : <CallOuts />}
           </Container>
         </section>
       ) : null}
       <YouAndShifta />
-      <ForWorkers fromCents={payFrom} />
+      <ForWorkers fromCents={payFrom} restoration={restoration} />
       <section
         aria-labelledby="questions-title"
         className="border-t py-14 sm:py-20"

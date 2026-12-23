@@ -27,7 +27,7 @@ What goes into App Store Connect and the Google Play Console for the phone apps 
 > • Get paid every week. We employ you as a casual, so you're covered by the award.
 >
 > FOR BUSINESSES
-> • Post a shift, or a call-out when it's urgent, and see the full price first.
+> • Post a shift, or a call-out when it's urgent, and see the estimated cost first.
 > • Choose from the workers who apply, or let the first ones who accept take it.
 > • See who's arrived, approve hours and rate workers.
 > • Get an itemised invoice each week.

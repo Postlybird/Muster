@@ -178,7 +178,8 @@ export function WeeklyForm({
           <span className="text-base">Urgent call-outs</span>
           <span className="font-normal text-muted-foreground">
             {calloutReach(textsOn)} when urgent work nearby needs someone fast.
-            The first to accept gets it, and call-outs pay more.
+            The first to accept gets it, unless the business picks from those
+            who apply. Call-outs pay more.
           </span>
         </Label>
         <Switch

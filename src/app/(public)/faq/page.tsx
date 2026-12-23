@@ -29,9 +29,10 @@ export default async function FaqPage() {
       question: "Who employs me?",
       answer: (
         <p>
-          We do. You work as our casual employee, so we pay your wages, super
-          and workers&apos; compensation insurance. The business you&apos;re
-          sent to directs the work on site.
+          We do. You work as our casual employee: we pay your wages and super,
+          take out your tax, and workers&apos; compensation is our
+          responsibility. The business you&apos;re sent to directs the work on
+          site.
         </p>
       ),
     },
@@ -124,9 +125,10 @@ export default async function FaqPage() {
       question: "How do I clock in?",
       answer: (
         <p>
-          On your phone, at the site: we check you&apos;re within{" "}
-          {settings.geofence_radius_m} metres. No signal? It&apos;s saved and
-          sent when you&apos;re back online.
+          On your phone, at the site. We check you&apos;re close by, usually
+          within {settings.geofence_radius_m} metres, and ask why if you&apos;re
+          further away. No signal? It&apos;s saved and sent when you&apos;re
+          back online.
         </p>
       ),
     },
@@ -150,8 +152,8 @@ export default async function FaqPage() {
       answer: (
         <p>
           We&apos;re a labour hire provider. The workers are our employees and
-          we supply them to you. You direct the work on site; we look after pay,
-          super, workers&apos; compensation, tax and the checks.
+          we supply them to you. You direct the work on site. Pay, super,
+          workers&apos; compensation, tax and the checks are our responsibility.
         </p>
       ),
     },

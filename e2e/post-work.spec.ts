@@ -88,6 +88,12 @@ test("a manager posts a shift and sees the cost first", async ({ page }) => {
   // with no payroll tax until wages near the threshold), plus GST.
   await expect(page).toHaveURL(/\/review$/);
   await expect(page.getByText("$423.46")).toBeVisible();
+  // An estimate: the invoice follows the hours approved (Codex, 78).
+  await expect(
+    page.getByText(
+      /^We invoice weekly for the hours approved, at least 4 hours a shift/,
+    ),
+  ).toBeVisible();
   await expect(page.getByRole("radio", { name: /I'll choose/ })).toBeChecked();
   // First in: the business decides whether workers whose other shifts with
   // us would put this one into overtime may take it.
@@ -371,6 +377,9 @@ test("an urgent call-out texts workers nearby who opted in", async ({
   await page.goto("/business/post");
   await page.getByRole("button", { name: "Start" }).click();
   await page.getByRole("radio", { name: /Urgent call-out/ }).check();
+  await expect(
+    page.getByText(/^Someone off sick, or need an extra pair of hands\?/),
+  ).toContainText("or you can choose from those who apply");
   await page
     .getByLabel("Where?")
     .selectOption({ label: "Manly storm repairs (Manly)" });

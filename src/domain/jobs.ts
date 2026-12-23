@@ -15,7 +15,7 @@ export const JOB_TYPES = {
   urgent: {
     label: "Urgent call-out",
     description:
-      "Someone off sick, or need an extra pair of hands? We tell every available, qualified worker nearby who takes call-outs straight away, and the first to accept is booked. At the call-out rate.",
+      "Someone off sick, or need an extra pair of hands? We tell every available, qualified worker nearby who takes call-outs straight away. The first to accept is booked, or you can choose from those who apply. Call-outs cost more per hour.",
   },
 } as const;
 

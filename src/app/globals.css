@@ -125,9 +125,14 @@
   html {
     -webkit-text-size-adjust: 100%;
   }
-  /* On the website, links to part of a page stop below its sticky header. */
+  /* On the website, links to part of a page stop below its sticky header,
+     and coming back to a link or button in the header (closing the phone
+     menu, say) leaves the page where it is. */
   html:has([data-site-header]) {
     scroll-padding-top: 7.5rem;
+  }
+  [data-site-header] :is(a, button) {
+    scroll-margin-block: -7.5rem 7.5rem;
   }
   body {
     @apply bg-background text-foreground antialiased;
