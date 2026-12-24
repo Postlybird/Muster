@@ -124,7 +124,7 @@ export default async function HomePage() {
               or{" "}
               <Link
                 href="/contact"
-                className="font-semibold text-primary underline underline-offset-4 hover:no-underline"
+                className="font-semibold whitespace-nowrap text-primary underline underline-offset-4 hover:no-underline"
               >
                 get in touch
               </Link>

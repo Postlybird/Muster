@@ -282,7 +282,10 @@ export default async function FaqPage() {
       <PageBand title="Questions about labour hire">
         About hiring through {brand.name} and working with us. Can&apos;t find
         what you need?{" "}
-        <Link href="/contact" className="text-primary underline">
+        <Link
+          href="/contact"
+          className="whitespace-nowrap text-primary underline"
+        >
           Contact us
         </Link>
         .

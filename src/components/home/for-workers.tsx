@@ -70,7 +70,7 @@ export function ForWorkers({
               </li>
             ))}
           </ul>
-          <Button asChild size="lg" className="h-13 px-8">
+          <Button asChild size="lg" className="h-13 w-full px-8 sm:w-auto">
             <Link href="/register/worker">Find work</Link>
           </Button>
         </div>

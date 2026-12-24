@@ -50,11 +50,11 @@ export function WorkerProfile({
       aria-labelledby="profile-title"
       className="relative isolate pb-12 before:absolute before:inset-x-0 before:bottom-0 before:-z-10 before:h-2/5 before:bg-linear-to-r before:from-primary/65 before:via-primary before:to-deep lg:pb-18"
     >
-      <Container className="grid gap-10 xl:grid-cols-[4fr_9fr] xl:gap-12">
+      <Container className="grid gap-10 min-[72rem]:grid-cols-[16rem_1fr] xl:grid-cols-[4fr_9fr] xl:gap-12">
         <SectionTitle
           id="profile-title"
           title="Know who's turning up"
-          className="xl:pt-7"
+          className="min-[72rem]:pt-7"
         >
           <p>
             See their ratings, how often they turn up as booked and what
