@@ -1,8 +1,6 @@
 import Link from "next/link";
 
 import { brand, legalEntity } from "@/config/brand";
-import { industryPage } from "@/config/industry-pages";
-import { listIndustries } from "@/server/industries";
 
 import { BrandMark } from "./brand-mark";
 import { Container } from "./container";
@@ -13,6 +11,7 @@ const columns = [
     title: "Businesses",
     links: [
       { href: "/register/business", label: "Hire staff" },
+      { href: "/#labour", label: "Who you can hire" },
       { href: "/#how-it-works", label: "How it works" },
       { href: "/#call-outs", label: "Call-outs" },
     ],
@@ -36,18 +35,7 @@ const columns = [
 ];
 
 /** The end of every public page: the slogan, the two ways in, and the links. */
-export async function PublicFooter() {
-  const industries = await listIndustries();
-  const all = [
-    {
-      title: "Labour hire",
-      links: industries.map((industry) => ({
-        href: `/industries/${industry.slug}`,
-        label: industryPage(industry).link,
-      })),
-    },
-    ...columns,
-  ];
+export function PublicFooter() {
   return (
     <footer className="bg-deep text-deep-foreground [--ring:var(--deep-foreground)]">
       <Container>
@@ -74,9 +62,9 @@ export async function PublicFooter() {
           </div>
           <nav
             aria-label="Footer"
-            className="grid grid-cols-2 gap-x-6 gap-y-8 md:grid-cols-4"
+            className="grid grid-cols-2 gap-x-6 gap-y-8 md:grid-cols-3"
           >
-            {all.map((column) => (
+            {columns.map((column) => (
               <div key={column.title} className="space-y-1">
                 <h2 className="font-semibold">{column.title}</h2>
                 <ul>

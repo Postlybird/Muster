@@ -2,7 +2,6 @@ import "server-only";
 
 import { cache } from "react";
 
-import { industrySlug } from "@/lib/industries";
 import { createClient } from "@/lib/supabase/server";
 
 import { standardWeekdayPay, workTypesWithRates } from "./pricing";
@@ -11,18 +10,14 @@ export type PublicWorkType = {
   /** The work type's code, which doesn't change when it's renamed. */
   code: string;
   name: string;
-  description: string;
   /** False while it waits for its pay rates: it can't be booked yet. */
   bookable: boolean;
 };
 
 export type PublicIndustry = {
   code: string;
-  /** Its page: /industries/<slug>. */
-  slug: string;
   name: string;
   summary: string;
-  description: string;
   icon: string;
   workTypes: PublicWorkType[];
 };
@@ -38,7 +33,7 @@ export const listIndustries = cache(async (): Promise<PublicIndustry[]> => {
     supabase
       .from("industries")
       .select(
-        "code, name, summary, description, icon, categories(id, code, name, description, sort_order, active, archived_at)",
+        "code, name, summary, icon, categories(id, code, name, sort_order, active, archived_at)",
       )
       .eq("active", true)
       .is("archived_at", null)
@@ -56,10 +51,8 @@ export const listIndustries = cache(async (): Promise<PublicIndustry[]> => {
   }
   return (data ?? []).map((industry) => ({
     code: industry.code,
-    slug: industrySlug(industry.code),
     name: industry.name,
     summary: industry.summary,
-    description: industry.description,
     icon: industry.icon,
     workTypes: industry.categories
       .filter((c) => c.active && !c.archived_at)
@@ -69,24 +62,10 @@ export const listIndustries = cache(async (): Promise<PublicIndustry[]> => {
       .map((c) => ({
         code: c.code,
         name: c.name,
-        description: c.description,
         bookable: withRates ? withRates.has(c.id) : true,
       })),
   }));
 });
-
-/**
- * One industry by its page address, or null. With no list at all, something
- * is wrong on our side, so say so: search engines drop a page that's "not
- * found", but come back after an error.
- */
-export async function getIndustry(
-  slug: string,
-): Promise<PublicIndustry | null> {
-  const industries = await listIndustries();
-  if (industries.length === 0) throw new Error("There are no industries");
-  return industries.find((i) => i.slug === slug) ?? null;
-}
 
 /**
  * Whether the website leads with restoration, our speciality: while people

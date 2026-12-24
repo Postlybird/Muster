@@ -16,7 +16,6 @@ export default async function NewIndustryPage() {
           id: null,
           name: "",
           summary: "",
-          description: "",
           icon: "briefcase",
           active: true,
         }}

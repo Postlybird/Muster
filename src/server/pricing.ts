@@ -58,7 +58,7 @@ export async function standardWeekdayPay(
  * The work types that can be booked: those with a rate card in effect today
  * or later, the standard one or (with `businessId`) the business's own. Work
  * types still waiting for checked rates (owner, 02/11/2026: the warehouse
- * ones) can't be posted, and the website says they're coming soon. Ids only.
+ * ones) can't be posted, and the website leaves them out. Ids only.
  */
 export async function workTypesWithRates(
   businessId?: string,

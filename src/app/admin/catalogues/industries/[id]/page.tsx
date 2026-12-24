@@ -76,7 +76,6 @@ export default async function EditIndustryPage({
           id: industry.id,
           name: industry.name,
           summary: industry.summary,
-          description: industry.description,
           icon: industry.icon,
           active: industry.active,
         }}

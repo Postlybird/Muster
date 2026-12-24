@@ -5,22 +5,21 @@ import { hiringQuestions } from "@/components/hiring-questions";
 import { CallOuts } from "@/components/home/call-outs";
 import { ForWorkers } from "@/components/home/for-workers";
 import { HomeHero } from "@/components/home/home-hero";
-import { Restoration } from "@/components/home/restoration";
+import { Labour } from "@/components/home/labour";
+import { WorkerProfile } from "@/components/home/worker-profile";
 import { YouAndShifta } from "@/components/home/you-and-shifta";
-import { IndustryCards } from "@/components/industries/industry-cards";
 import { JsonLd } from "@/components/json-ld";
 import { Container } from "@/components/layout/container";
 import { SectionTitle } from "@/components/layout/section-title";
 import { QuestionList, type Question } from "@/components/questions";
 import { brand } from "@/config/brand";
+import { exampleShifts, labourBoxes } from "@/config/example-jobs";
 import { launchWords } from "@/domain/launch";
 import { siteFacts } from "@/lib/structured-data";
-import { cn } from "@/lib/utils";
 import {
   leadsWithRestoration,
   listIndustries,
   lowestWeekdayPay,
-  type PublicIndustry,
 } from "@/server/industries";
 import { launchNotice } from "@/server/launch";
 import { getAllSettings } from "@/server/settings";
@@ -85,14 +84,6 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-/** What people can book today, besides restoration, which has its own place. */
-const otherLabour = (industries: PublicIndustry[]) =>
-  industries.filter(
-    (industry) =>
-      industry.code !== "restoration" &&
-      industry.workTypes.some((workType) => workType.bookable),
-  );
-
 export default async function HomePage() {
   const [industries, settings, launchWhen, payFrom, restoration] =
     await Promise.all([
@@ -102,34 +93,15 @@ export default async function HomePage() {
       lowestWeekdayPay(),
       leadsWithRestoration(),
     ]);
-  const others = otherLabour(industries);
+  const boxes = labourBoxes(industries);
 
   return (
     <main className="flex-1 bg-card">
       <JsonLd data={siteFacts({ restoration })} />
       <HomeHero restoration={restoration} />
-      {restoration ? <Restoration /> : null}
-      {others.length > 0 ? (
-        <section
-          aria-labelledby="labour-title"
-          className={cn(
-            "pb-14 sm:pb-20",
-            !restoration && "border-t pt-14 sm:pt-20",
-          )}
-        >
-          <Container className="space-y-8 sm:space-y-10">
-            <SectionTitle
-              id="labour-title"
-              title="Labour hire for building sites, cleaning and removals"
-            >
-              <p>One worker or a whole crew, for a day or a run of shifts.</p>
-            </SectionTitle>
-            <IndustryCards industries={others} />
-            {/* They sit with restoration while it leads. */}
-            {restoration ? null : <CallOuts />}
-          </Container>
-        </section>
-      ) : null}
+      {boxes.length > 0 ? <Labour boxes={boxes} /> : null}
+      <WorkerProfile shifts={exampleShifts(industries)} />
+      <CallOuts />
       <YouAndShifta />
       <ForWorkers fromCents={payFrom} restoration={restoration} />
       <section

@@ -8,7 +8,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Switch } from "@/components/ui/switch";
-import { Textarea } from "@/components/ui/textarea";
 import { INDUSTRY_ICONS } from "@/config/industry-icons";
 
 import { saveIndustry } from "../actions";
@@ -17,7 +16,6 @@ export type IndustryFormValues = {
   id: string | null;
   name: string;
   summary: string;
-  description: string;
   icon: string;
   active: boolean;
 };
@@ -46,7 +44,7 @@ export function IndustryForm({ values }: { values: IndustryFormValues }) {
       <FormField
         id="summary"
         label="One line about it"
-        hint="On the industry's card on the website, like the kinds of staff."
+        hint="What the work is, on the home page under the industry's example job."
         error={errors?.summary}
       >
         {(props) => (
@@ -56,23 +54,6 @@ export function IndustryForm({ values }: { values: IndustryFormValues }) {
             defaultValue={values.summary}
             maxLength={140}
             required
-          />
-        )}
-      </FormField>
-
-      <FormField
-        id="description"
-        label="Description"
-        hint="A short paragraph at the top of the industry's page on the website."
-        error={errors?.description}
-      >
-        {(props) => (
-          <Textarea
-            {...props}
-            name="description"
-            defaultValue={values.description}
-            rows={4}
-            maxLength={600}
           />
         )}
       </FormField>
@@ -98,8 +79,8 @@ export function IndustryForm({ values }: { values: IndustryFormValues }) {
         <Label htmlFor="active" className="flex-col items-start gap-1">
           <span>Active</span>
           <span className="text-sm font-normal text-muted-foreground">
-            Turn off to take it off the website. Its work can still be booked:
-            to stop that, switch off its work types too.
+            Turn off to take its box off the home page. Its work can still be
+            booked: to stop that, switch off its work types too.
           </span>
         </Label>
         <Switch id="active" name="active" defaultChecked={values.active} />

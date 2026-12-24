@@ -32,8 +32,8 @@ export default async function IndustriesPage() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-muted-foreground">
-          Work categories are grouped by industry, and each active industry has
-          a page on the website.
+          Work categories are grouped by industry. The home page has a box for
+          each active industry with work people can book.
         </p>
         <Button asChild>
           <Link href="/admin/catalogues/industries/new">

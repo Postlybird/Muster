@@ -1,11 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  groupByIndustry,
-  industryCode,
-  industrySlug,
-  OTHER_WORK,
-} from "./industries";
+import { groupByIndustry, OTHER_WORK } from "./industries";
 
 const hospitality = { name: "Hospitality", sort_order: 10 };
 const retail = { name: "Retail", sort_order: 50 };
@@ -30,12 +25,5 @@ describe("groupByIndustry", () => {
       { name: "Bartender", industries: hospitality },
     ]);
     expect(groups.map((g) => g.name)).toEqual(["Hospitality", OTHER_WORK]);
-  });
-});
-
-describe("industry page addresses", () => {
-  it("use hyphens for the code's underscores, and back", () => {
-    expect(industrySlug("warehousing_logistics")).toBe("warehousing-logistics");
-    expect(industryCode("warehousing-logistics")).toBe("warehousing_logistics");
   });
 });

@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 import { expectAccessible, pageLoaded } from "./helpers";
 
-test("the home page says what we do, and leads with emergency response and restoration", async ({
+test("the home page says what we do, who people can hire and how the app works", async ({
   page,
 }) => {
   await page.goto("/");
@@ -21,31 +21,17 @@ test("the home page says what we do, and leads with emergency response and resto
   await expect(find).toBeInViewport();
   await expect(find).toHaveAttribute("href", "/register/worker");
 
-  // Our speciality comes first (owner, 23/12/2026), with call-outs for
-  // urgent jobs, then the other work people can book today.
-  const restoration = page.getByRole("region", {
-    name: "Labour for emergency response and restoration",
+  // Then a box for each kind of work people can book today, restoration
+  // first (owner, 24/12/2026).
+  const labour = page.getByRole("region", {
+    name: "Where do you need a hand?",
   });
-  for (const damage of [
-    "Water and flood",
-    "Fire and smoke",
-    "Storm damage",
-    "Mould",
-  ])
-    await expect(
-      restoration.getByRole("term").filter({ hasText: damage }),
-    ).toBeVisible();
-  await expect(restoration).toContainText("the worker earns 20% more an hour");
-  const others = page.getByRole("region", {
-    name: "Labour hire for building sites, cleaning and removals",
-  });
-  await expect(others.getByRole("link")).toHaveText([
-    "General labourers",
-    "Commercial and builders cleaners",
-    "Removalist offsiders",
+  await expect(labour.getByRole("tab")).toHaveText([
+    "Emergency response & restoration",
+    "Building sites",
+    "Cleaning",
+    "Removals",
   ]);
-  const restorationTop = (await restoration.boundingBox())!.y;
-  expect((await others.boundingBox())!.y).toBeGreaterThan(restorationTop);
   // Work still waiting for its pay rates isn't offered here yet.
   await expect(main).not.toContainText(/forklift|pick-pack|warehouse/i);
 
@@ -56,9 +42,25 @@ test("the home page says what we do, and leads with emergency response and resto
     }),
   ).toContainText(/From \$\d+\.\d\d an hour, plus super/);
 
-  // Nothing we can't promise, and no labels on the pictures.
+  // The pictures of the app say their people are made up, as their faces are
+  // real people's, and nobody is quoted.
+  const profile = page.getByRole("region", { name: "Know who's turning up" });
+  await expect(profile.getByText("Example profile")).toBeVisible();
+  await expect(profile).toContainText("Checked by Shifta");
+  await expect(
+    page.getByText("Example job", { exact: true }).filter({ visible: true }),
+  ).toHaveCount(1);
+  await expect(main.locator("blockquote, q")).toHaveCount(0);
+  await expect(main).not.toContainText(/[“”]/);
+
+  // Call-outs cost more, and why.
+  await expect(
+    page.getByRole("region", { name: /Post a call-out/ }),
+  ).toContainText("the worker earns 20% more an hour");
+
+  // Nothing we can't promise.
   await expect(main).not.toContainText(
-    /example|guarantee|instant|24\/7|in minutes|same.day/i,
+    /guarantee|instant|24\/7|in minutes|same.day/i,
   );
   await page
     .getByRole("region", { name: "Questions about labour hire" })
@@ -68,6 +70,46 @@ test("the home page says what we do, and leads with emergency response and resto
     "you see the estimated cost of the hours you need, GST included",
   );
   await expectAccessible(page);
+});
+
+test("pressing a kind of work shows an example job for it, and stays on the page", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const labour = page.getByRole("region", {
+    name: "Where do you need a hand?",
+  });
+  const shown = labour.getByRole("tabpanel");
+  // It opens on other work than restoration, which the first screen is about
+  // (owner, 24/12/2026).
+  await expect(shown).toHaveAccessibleName("Building sites");
+  await expect(shown).toContainText("General labourer at");
+
+  await labour
+    .getByRole("tab", { name: "Emergency response & restoration" })
+    .click();
+  await expect(shown).toContainText("Restoration labourer at");
+  await expect(shown).toContainText("water, fire, storm and mould damage");
+  await expect(shown.getByText(/^\w+ [A-Z]\. accepted/)).toHaveCount(2);
+
+  // The arrow keys move between them too.
+  await page.keyboard.press("ArrowLeft");
+  await expect(labour.getByRole("tab", { name: "Removals" })).toBeFocused();
+  await expect(shown).toContainText("Removalist offsider at");
+  await expect(page).toHaveURL(/\/$/);
+  await expectAccessible(page);
+});
+
+test("the industry pages we took down lead to the kinds of work on the home page", async ({
+  page,
+}) => {
+  for (const old of ["/industries", "/industries/restoration"]) {
+    await page.goto(old);
+    await expect(page).toHaveURL(/\/#labour$/);
+    await expect(
+      page.getByRole("heading", { name: "Where do you need a hand?" }),
+    ).toBeInViewport();
+  }
 });
 
 test("no page promises a fixed price, or that the first to accept is the only way a call-out is filled (Codex, 78 and 79)", async ({
@@ -103,9 +145,7 @@ test("no page promises a fixed price, or that the first to accept is the only wa
   expect([...said.estimate]).toEqual(
     expect.arrayContaining(["/", "/faq", "/register/business"]),
   );
-  expect([...said.callouts]).toEqual(
-    expect.arrayContaining(["/", "/industries/restoration", "/faq"]),
-  );
+  expect([...said.callouts]).toEqual(expect.arrayContaining(["/", "/faq"]));
 });
 
 test("both ways in, and a word for workers, show without scrolling, and nothing scrolls sideways, on phones from 320 × 568 up", async ({
@@ -125,7 +165,6 @@ test("both ways in, and a word for workers, show without scrolling, and nothing 
     await page.setViewportSize({ width, height });
     for (const [path, firstScreen] of [
       ["/", ["Hire staff", "Find work", "No ABN needed."]],
-      ["/industries/restoration", ["Hire staff", "Find work"]],
       ["/faq", []],
     ] as const) {
       await page.goto(path);
@@ -185,6 +224,7 @@ test("the footer's links open the home page at the right part", async ({
   await page.goto("/faq");
   const footer = page.getByRole("contentinfo");
   for (const [link, region] of [
+    ["Who you can hire", "Where do you need a hand?"],
     ["How it works", "You run the job. We employ the crew."],
     ["Pay and shifts", "Casual work in Sydney, paid every week"],
   ] as const) {
@@ -244,63 +284,6 @@ test("we're in Sydney for now, with no state-by-state pages", async ({
   expect(gone?.status()).toBe(404);
 });
 
-test("each industry has a page with the work, and businesses choose the tickets", async ({
-  page,
-}) => {
-  await page.goto("/");
-  await page
-    .getByRole("main")
-    .getByRole("link", { name: "More about restoration labour hire" })
-    .click();
-  await expect(page).toHaveURL(/\/industries\/restoration$/);
-  await expect(
-    page.getByRole("heading", {
-      level: 1,
-      name: "Emergency response and restoration labour hire in Sydney",
-    }),
-  ).toBeVisible();
-  // Businesses choose the tickets each job needs (owner, 16/11/2026), so
-  // work types don't list any.
-  await expect(
-    page.getByText(/^You choose the tickets and licences each job needs\./),
-  ).toBeVisible();
-  // Restoration labourers and technicians (owner, 04/11/2026), both bookable.
-  for (const name of ["Restoration labourer", "Restoration technician"]) {
-    const workType = page.getByRole("listitem").filter({
-      has: page.getByRole("heading", { name }),
-    });
-    await expect(workType).toBeVisible();
-    await expect(workType).not.toContainText("Needs:");
-  }
-  await expect(page.getByText("Coming later")).toHaveCount(0);
-  // We supply workers to businesses, and people with an emergency at home
-  // are told who to call.
-  await page.getByText("My own home is damaged. Can you help?").click();
-  await expect(page.getByText(/call the NSW SES on 132\s500/)).toBeVisible();
-  await expectAccessible(page);
-
-  // Only the industries we focus on are listed, each with a link to its
-  // page, and work still waiting for its pay rates is kept apart.
-  await page.goto("/industries");
-  const main = page.getByRole("main");
-  await expect(main.getByRole("link", { name: "Hospitality" })).toHaveCount(0);
-  await main.getByRole("link", { name: "Removalist offsiders" }).click();
-  await expect(
-    page.getByRole("heading", { level: 3, name: "Removalist offsider" }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("listitem").filter({
-      has: page.getByRole("heading", { name: "Coming later" }),
-    }),
-  ).toContainText(/Forklift driver.*can't be booked/);
-  await expectAccessible(page);
-
-  const archived = await page.goto("/industries/hospitality");
-  expect(archived?.status()).toBe(404);
-  const missing = await page.goto("/industries/not-an-industry");
-  expect(missing?.status()).toBe(404);
-});
-
 test("questions are answered with the rules as they stand", async ({
   page,
 }) => {
@@ -312,6 +295,10 @@ test("questions are answered with the rules as they stand", async ({
   await expect(
     question.getByText(/Cancelling within \d+ hours of the start/),
   ).toBeVisible();
+  // We supply workers to businesses, so people with an emergency at home are
+  // told who to call.
+  await page.getByText("Do you do the restoration work yourselves?").click();
+  await expect(page.getByText(/call the NSW SES on 132\s500/)).toBeVisible();
   await expectAccessible(page);
 });
 
@@ -335,8 +322,8 @@ test("search engines can read every public page, and the demo stays unlisted", a
       return new URL(address!).pathname;
     },
   );
-  expect(paths).toContain("/industries/restoration");
-
+  // So it can't pass by reading nothing.
+  expect(paths).toContain("/register/business");
   const seen = new Set<string>();
   for (const path of paths) {
     const response = await request.get(path);

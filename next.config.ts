@@ -10,6 +10,18 @@ const nextConfig: NextConfig = {
   // The dev-only badge covers buttons at the bottom of phone-sized screens
   // in local browser tests. Build and runtime errors still show.
   devIndicators: false,
+  async redirects() {
+    return [
+      // The industry pages came off the website (owner, 24/12/2026): the
+      // home page's boxes say who people can book. Old links still work, and
+      // it isn't permanent, so the pages can come back.
+      {
+        source: "/industries/:path*",
+        destination: "/#labour",
+        permanent: false,
+      },
+    ];
+  },
   async headers() {
     return [
       // Every page: no other site can show ours in a frame (no page of

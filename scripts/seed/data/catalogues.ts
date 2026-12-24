@@ -344,9 +344,9 @@ export const PPE_ITEMS: { code: string; name: string }[] = [
 export type SeedIndustry = {
   code: string;
   name: string;
-  /** One line for lists and cards. */
+  /** One line, on the home page under the industry's example job. */
   summary: string;
-  /** A paragraph for the industry's page on the website. */
+  /** Shown nowhere since 24/12/2026; it goes with its column (PROGRESS.md). */
   description: string;
   /** An icon name from src/config/industry-icons.ts. */
   icon: string;
@@ -382,7 +382,7 @@ export const INDUSTRIES: SeedIndustry[] = [
     code: "cleaning",
     name: "Cleaning",
     summary:
-      "Offices, venues and sites, and new or renovated spaces ready to hand over.",
+      "Cleaning offices, venues and sites, and getting new or renovated spaces ready to hand over.",
     description:
       "Commercial cleaners for offices, venues and sites, and builders cleaners who get new and renovated spaces ready to hand over.",
     icon: "sparkles",

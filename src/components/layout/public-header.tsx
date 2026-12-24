@@ -1,16 +1,13 @@
 import Link from "next/link";
 
 import { Button } from "@/components/ui/button";
-import { leadsWithRestoration } from "@/server/industries";
 
 import { BrandMark } from "./brand-mark";
 import { Container } from "./container";
 import { PublicMenu } from "./public-menu";
 
-/** Our speciality comes first (owner, 23/12/2026) while people can book it. */
-const RESTORATION = { href: "/industries/restoration", label: "Restoration" };
-const PAGES = [
-  { href: "/industries", label: "Industries" },
+const LINKS = [
+  { href: "/#labour", label: "Who you can hire" },
   { href: "/#how-it-works", label: "How it works" },
   { href: "/#workers", label: "For workers" },
   { href: "/faq", label: "Questions" },
@@ -22,10 +19,7 @@ const PAGES = [
  * phones and tablets they're in the menu, with signing in and registering
  * (owner, 01/11/2026).
  */
-export async function PublicHeader() {
-  const links = (await leadsWithRestoration())
-    ? [RESTORATION, ...PAGES]
-    : PAGES;
+export function PublicHeader() {
   return (
     <header
       data-site-header
@@ -35,7 +29,7 @@ export async function PublicHeader() {
         <BrandMark size="lg" />
         <div className="flex items-center gap-1 sm:gap-2">
           <nav aria-label="Main" className="hidden items-center gap-1 lg:flex">
-            {links.map((link) => (
+            {LINKS.map((link) => (
               <Link
                 key={link.href}
                 href={link.href}
@@ -51,7 +45,7 @@ export async function PublicHeader() {
           <Button asChild size="sm" className="hidden sm:inline-flex">
             <Link href="/register">Register</Link>
           </Button>
-          <PublicMenu links={links} />
+          <PublicMenu links={LINKS} />
         </div>
       </Container>
     </header>

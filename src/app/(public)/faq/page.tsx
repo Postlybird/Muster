@@ -6,6 +6,7 @@ import { Container } from "@/components/layout/container";
 import { PageBand } from "@/components/layout/page-band";
 import { QuestionList, type Question } from "@/components/questions";
 import { brand } from "@/config/brand";
+import { leadsWithRestoration } from "@/server/industries";
 import { launchNotice } from "@/server/launch";
 import { getAllSettings } from "@/server/settings";
 
@@ -19,9 +20,10 @@ export const metadata: Metadata = {
  * the numbers stay right.
  */
 export default async function FaqPage() {
-  const [settings, launchWhen] = await Promise.all([
+  const [settings, launchWhen, restoration] = await Promise.all([
     getAllSettings(),
     launchNotice(),
+    leadsWithRestoration(),
   ]);
   const workers: Question[] = [
     {
@@ -61,9 +63,10 @@ export default async function FaqPage() {
             Affairs.
           </p>
           <p>
-            Add the tickets and licences you hold, like a White Card or IICRC
-            water, fire or mould tickets. Each business chooses what its jobs
-            need, and some ask for a National Police Check no older than{" "}
+            Add the tickets and licences you hold, like a White Card
+            {restoration ? " or IICRC water, fire or mould tickets" : null}.
+            Each business chooses what its jobs need, and some ask for a
+            National Police Check no older than{" "}
             {settings.police_check_max_age_months} months.
           </p>
         </>
@@ -168,6 +171,24 @@ export default async function FaqPage() {
         </p>
       ),
     },
+    ...(restoration
+      ? [
+          {
+            id: "restoration",
+            question: "Do you do the restoration work yourselves?",
+            answer: (
+              <p>
+                No. We supply restoration labourers and technicians to
+                restoration companies, insurance builders and facility managers,
+                and they run the job. Is your own home damaged? If a life is at
+                risk, call 000. For help in a flood or storm, call the NSW SES
+                on 132&nbsp;500. Then call your insurer or a restoration
+                company.
+              </p>
+            ),
+          },
+        ]
+      : []),
     ...hiringQuestions({
       launchWhen,
       noShowMinutes: settings.no_show_flag_minutes,
@@ -183,6 +204,27 @@ export default async function FaqPage() {
           holder can&apos;t take jobs that need it, and our team checks any
           shift they&apos;re already booked on.
         </p>
+      ),
+    },
+    {
+      id: "tickets",
+      question: "Which tickets and licences can I ask for?",
+      answer: (
+        <>
+          <p>
+            You choose them when you post, such as a White Card, first aid,
+            asbestos awareness, a driver licence or a police check. Only workers
+            who hold what you ask for, checked by our team, can take the shift.
+          </p>
+          {restoration ? (
+            <p>
+              For restoration, you can ask for IICRC tickets: water damage
+              (WRT), structural drying (ASD), mould (AMRT), fire and smoke
+              (FSRT) or odour control (OCT). Technicians don&apos;t all hold
+              them, so ask for the ones your job needs.
+            </p>
+          ) : null}
+        </>
       ),
     },
     {

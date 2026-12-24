@@ -21,8 +21,8 @@ import {
 
 /**
  * The icons an industry can have (its `icon` column). Admins choose one.
- * Workers see it when they choose their work, and the website shows it on
- * the card of an industry with no photo (src/config/industry-pages.ts).
+ * Workers see it when they choose their work, and the home page's boxes
+ * show it.
  */
 export const INDUSTRY_ICONS: Record<
   string,

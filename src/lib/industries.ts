@@ -25,13 +25,3 @@ export function groupByIndustry<T extends { industries: IndustryRef }>(
     .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name))
     .map(({ name, items: grouped }) => ({ name, items: grouped }));
 }
-
-/** "warehousing_logistics" → "warehousing-logistics", for page addresses. */
-export function industrySlug(code: string): string {
-  return code.replaceAll("_", "-");
-}
-
-/** The reverse of industrySlug(). */
-export function industryCode(slug: string): string {
-  return slug.replaceAll("-", "_");
-}

@@ -300,7 +300,6 @@ export async function setArchived(
 const industrySchema = z.object({
   name: z.string().trim().min(1, "Enter a name").max(60),
   summary: z.string().trim().min(1, "Enter a line about it").max(140),
-  description: z.string().trim().max(600),
   icon: z.enum(Object.keys(INDUSTRY_ICONS) as [string, ...string[]], {
     error: "Choose an icon",
   }),
@@ -316,7 +315,6 @@ export async function saveIndustry(
   const parsed = industrySchema.safeParse({
     name: formData.get("name") ?? "",
     summary: formData.get("summary") ?? "",
-    description: formData.get("description") ?? "",
     icon: formData.get("icon") ?? "",
     active: formBoolean(formData.get("active")),
   });
