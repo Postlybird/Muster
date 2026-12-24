@@ -139,6 +139,7 @@ The first four weekly pay runs are a pilot (owner, 16/12/2026, after ChatGPT's r
 - **Every call-out watched:** ask the pilot businesses to tell you when they post one. Follow it on Admin → Shift board (marked Urgent) until someone's booked, and check how many workers it reached. If it isn't filled, you're emailed after the "Call-out not taken after" time: ring the business. If they chose to pick from applicants, someone may already have applied, so ask them to look at the job.
 - **Every invoice confirmed:** after each run, check its page on Admin → Pay runs says Done, then confirm with each business that the invoice arrived, and that it's paid by its due date.
 - **Payment records kept:** from the first pay run, keep every payroll file, the provider's pay reports and payslips, and the bank records of what was paid, for 7 years.
+- **If messages or sign-in codes stop:** tell me straight away. One place to look is Vercel → the live project → Firewall. Its automatic guard against bots can also turn away our own system's calls to the site, which send the reminders, alerts and sign-in codes.
 - **Anything wrong:** tell me before the next pay run. A worker paid too little is put right as below.
 
 ### What to tell them
